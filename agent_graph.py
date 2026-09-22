@@ -213,9 +213,9 @@ _cache: Dict[str, Any] = {"revision": None, "graph": None, "meta": {}}
 
 def _compile(revision: str) -> Dict[str, Any]:
 
-    model = llm_provider.active_model()
+    chosen = integrations.active_llm()
 
-    if model is None:
+    if chosen is None:
         raise AgentUnavailable(
             "No language model is configured. Open the admin panel, add "
             "a provider under Integrations, and activate it - or set "
@@ -224,21 +224,20 @@ def _compile(revision: str) -> Dict[str, Any]:
 
     tools = build_tools()
 
-    try:
-        bound = model.bind_tools(tools)
-    except Exception as error:
-        # A provider with no tool-calling support can still hold a
-        # conversation; it just cannot compute a chart. Better than
-        # refusing to answer at all.
-        logger.error("provider does not support tools: %s", error)
-        bound = model
-        tools = []
-
     prompt = integrations.system_prompt()
 
     def call_model(state: MessagesState):
         messages = [SystemMessage(content=prompt)] + state["messages"]
-        return {"messages": [bound.invoke(messages)]}
+
+        # Walk the same busy/missing/permanent fallback chain the report
+        # path already uses (llm_provider.invoke_active), instead of a
+        # single model frozen at compile time. A stale or overloaded
+        # model name no longer breaks every chat message - it is simply
+        # skipped in favour of the next one in the chain.
+        response, _model_name = llm_provider.invoke_active(
+            messages, tools=tools
+        )
+        return {"messages": [response]}
 
     builder = StateGraph(MessagesState)
 

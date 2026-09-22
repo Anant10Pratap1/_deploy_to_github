@@ -414,10 +414,20 @@ def active_chain(resolved) -> List[str]:
     return chain
 
 
-def invoke_active(messages: Sequence[Any]) -> tuple[Any, str]:
+def invoke_active(
+    messages: Sequence[Any],
+    tools: Sequence[Any] | None = None,
+) -> tuple[Any, str]:
     """
     Send `messages` to whichever provider is active, walking that
     provider's fallback chain the same way the Gemini path does.
+
+    `tools`, when given, is bound to each candidate model before it is
+    invoked - so the conversational agent keeps its tools (the birth
+    chart calculator, any admin-configured endpoint) no matter which
+    model in the chain ends up answering. A model that cannot bind
+    tools at all falls back to answering without them rather than
+    failing the whole turn.
 
     Returns (response, model_name). Raises ModelMisconfigured or
     ModelUnavailable, exactly as invoke() does, so report_service needs
@@ -451,6 +461,17 @@ def invoke_active(messages: Sequence[Any]) -> tuple[Any, str]:
 
             try:
                 model = build_chat_model(chosen, model_name=name)
+
+                if tools:
+                    try:
+                        model = model.bind_tools(tools)
+                    except Exception as bind_error:
+                        logger.warning(
+                            "model %s does not support tool binding "
+                            "(%s) - answering without tools",
+                            name, bind_error,
+                        )
+
                 return model.invoke(messages), name
 
             except ModelMisconfigured:
