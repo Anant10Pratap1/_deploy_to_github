@@ -33,11 +33,18 @@ GEMINI_TEMPERATURE = float(os.getenv("GEMINI_TEMPERATURE", "0.4"))
 # Google returns 503 "this model is currently experiencing high demand"
 # on popular models at busy times. Rather than hanging, try these next,
 # in order. Comma-separated in .env to change them.
+#
+# gemini-2.5-flash and gemini-2.5-flash-lite were removed from this
+# default chain: Google now rejects both outright for new callers with
+# "is no longer available to new users" (HTTP 404), so they were pure
+# dead weight - every request wasted a full round trip finding that out
+# before ever reaching a model that could actually answer.
 GEMINI_FALLBACK_MODELS = [
     name.strip()
     for name in os.getenv(
         "GEMINI_FALLBACK_MODELS",
-        "gemini-3.5-flash,gemini-2.5-flash,gemini-2.5-flash-lite",
+        "gemini-3.5-flash,gemini-3.5-flash-lite,gemini-2.0-flash,"
+        "gemini-2.0-flash-lite",
     ).split(",")
     if name.strip()
 ]

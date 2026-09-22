@@ -139,8 +139,16 @@ PROVIDER_TYPES: Dict[str, ProviderType] = {
             ),
             FieldSpec(
                 "fallback_models", "Fallback models",
-                default="gemini-3.5-flash,gemini-2.5-flash",
-                help="Comma separated. Tried in order when a model is busy.",
+                default=(
+                    "gemini-3.5-flash,gemini-3.5-flash-lite,"
+                    "gemini-2.0-flash,gemini-2.0-flash-lite"
+                ),
+                help=(
+                    "Comma separated. Tried in order when a model is busy "
+                    "or its name no longer exists. gemini-2.5-flash and "
+                    "gemini-2.5-flash-lite are retired by Google (404 for "
+                    "new callers) - do not add them back."
+                ),
             ),
             FieldSpec("temperature", "Temperature", default="0.4"),
         ],
