@@ -543,7 +543,14 @@
     var profile = chart.birth_profile || {};
     var asc = chart.ascendant || {};
     var nak = asc.nakshatra || {};
-    var moon = (chart.planets || []).filter(function (p) {
+
+    // The engine returns planets as an object keyed by name (sun, moon, ...),
+    // not an array - normalize once here so the rest of this function can
+    // use plain array methods.
+    var planetList = chart.planets || {};
+    if (!Array.isArray(planetList)) { planetList = Object.values(planetList); }
+
+    var moon = planetList.filter(function (p) {
       return (p.name || "").toLowerCase() === "moon";
     })[0] || {};
 
@@ -562,7 +569,7 @@
       " local (" + esc(profile.timezone || "") + "), Julian day " +
       esc(profile.julian_day || "") + ".</p>";
 
-    var planets = chart.planets || [];
+    var planets = planetList;
 
     if (planets.length) {
       html += '<table class="dtable"><thead><tr><th>Graha</th><th>Rashi</th>' +
