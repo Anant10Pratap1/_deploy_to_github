@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Agent Demo — Sanatan Drishti</title>
+<meta name="description" content="Talk to the Sanatan Drishti Vedic astrology agent and watch it calculate a real sidereal birth chart, draw both kundli styles and write a full Jyotish reading.">
+<meta name="robots" content="index, follow">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Sanatan Drishti">
+<meta property="og:title" content="Live Agent Demo — Sanatan Drishti">
+<meta property="og:description" content="Talk to the agent and watch it calculate a real sidereal birth chart, draw both kundli styles and write a full Jyotish reading.">
+<meta property="og:locale" content="en_IN">
+<meta name="twitter:card" content="summary_large_image">
+
+<meta name="theme-color" content="#4a0f1f">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%234a0f1f'/><text y='72' x='50' text-anchor='middle' font-size='62' fill='%23e0b350'>&#2384;</text></svg>">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  /* ---------- status strip ---------- */
+  .status-strip { background:var(--wine-deep); color:var(--ivory);
+                  border-bottom:1px solid rgba(253,250,244,.14); }
+  .status-inner { max-width:var(--wrap); margin:0 auto; padding:11px 20px;
+                  display:flex; flex-wrap:wrap; gap:9px 22px; align-items:center;
+                  font-size:.83rem; }
+  .status-item  { display:flex; gap:7px; align-items:center;
+                  color:rgba(253,250,244,.78); }
+  .status-item b{ color:var(--gold-bright); font-weight:600; }
+  .dot          { width:7px; height:7px; border-radius:50%;
+                  background:var(--ok); display:inline-block; flex:none; }
+  .dot.bad      { background:#e06a6a; }
+  .dot.wait     { background:var(--gold); }
+
+  /* ---------- workspace ---------- */
+  .work         { display:grid; gap:20px; grid-template-columns:minmax(0,4fr) minmax(0,6fr);
+                  align-items:start; }
+  @media (max-width:980px){ .work { grid-template-columns:1fr; } }
+
+  .pane         { background:var(--parchment); border:1px solid var(--line);
+                  border-radius:var(--radius); box-shadow:var(--shadow);
+                  overflow:hidden; display:flex; flex-direction:column; }
+  .pane-head    { padding:13px 18px; border-bottom:1px solid var(--line);
+                  background:var(--ivory-warm); display:flex; gap:10px;
+                  align-items:baseline; justify-content:space-between; }
+  .pane-head h2 { margin:0; font-size:1rem; letter-spacing:.01em; }
+  .pane-head span{ font-size:.78rem; color:var(--ink-faint); }
+
+  /* ---------- chat ---------- */
+  .chat-log     { height:520px; overflow-y:auto; padding:18px;
+                  display:flex; flex-direction:column; gap:13px;
+                  scroll-behavior:smooth; }
+  .bubble       { max-width:88%; padding:11px 14px; border-radius:var(--radius-sm);
+                  font-size:.92rem; line-height:1.6; white-space:pre-wrap;
+                  word-wrap:break-word; }
+  .bubble.user  { align-self:flex-end; background:var(--wine); color:var(--ivory);
+                  border-bottom-right-radius:3px; }
+  .bubble.agent { align-self:flex-start; background:var(--ivory-warm);
+                  border:1px solid var(--line); border-bottom-left-radius:3px;
+                  white-space:normal; }
+  .bubble.agent h2, .bubble.agent h3 { font-size:.97rem; margin:.9em 0 .35em; }
+  .bubble.agent ul { margin:.4em 0 .4em 1.1em; padding:0; }
+  .bubble.agent p  { margin:.45em 0; }
+  .bubble.err   { align-self:flex-start; background:#fbeaea; color:var(--danger);
+                  border:1px solid #f0cfcf; }
+  .who          { font-size:.7rem; text-transform:uppercase; letter-spacing:.07em;
+                  color:var(--ink-faint); margin-bottom:3px; }
+
+  .typing span  { display:inline-block; width:6px; height:6px; border-radius:50%;
+                  background:var(--wine-soft); margin-right:4px;
+                  animation:blink 1.1s infinite; }
+  .typing span:nth-child(2){ animation-delay:.18s; }
+  .typing span:nth-child(3){ animation-delay:.36s; }
+  @keyframes blink { 0%,100%{opacity:.25} 50%{opacity:1} }
+
+  .chat-in      { display:flex; gap:9px; padding:14px 16px;
+                  border-top:1px solid var(--line); background:var(--ivory-warm); }
+  .chat-in input{ flex:1; min-width:0; padding:10px 12px; font:inherit; font-size:.93rem;
+                  border:1px solid var(--line-strong); border-radius:var(--radius-sm);
+                  background:var(--parchment); }
+  .chat-in input:focus { outline:2px solid var(--gold); outline-offset:1px; }
+
+  .chips        { display:flex; flex-wrap:wrap; gap:7px; padding:0 16px 14px; }
+  .chip         { font:inherit; font-size:.79rem; cursor:pointer;
+                  background:var(--parchment); border:1px solid var(--line-strong);
+                  border-radius:999px; padding:5px 12px; color:var(--ink-soft); }
+  .chip:hover   { border-color:var(--gold); color:var(--wine); background:var(--wine-mist); }
+
+  /* ---------- output tabs ---------- */
+  .out-tabs     { display:flex; gap:2px; padding:0 14px; background:var(--ivory-warm);
+                  border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .out-tab      { appearance:none; background:none; border:0; font:inherit;
+                  font-size:.85rem; cursor:pointer; padding:10px 13px;
+                  color:var(--ink-soft); border-bottom:2px solid transparent;
+                  margin-bottom:-1px; }
+  .out-tab[aria-selected="true"]{ color:var(--wine); font-weight:600;
+                  border-bottom-color:var(--gold); }
+  .out-body     { padding:18px; min-height:520px; max-height:760px; overflow-y:auto; }
+  .out-view     { display:none; }
+  .out-view.on  { display:block; }
+
+  .birth-bar    { display:grid; gap:9px; grid-template-columns:repeat(4,1fr);
+                  padding:14px 18px; border-bottom:1px solid var(--line); }
+  @media (max-width:760px){ .birth-bar { grid-template-columns:1fr 1fr; } }
+  .birth-bar label { display:block; font-size:.72rem; text-transform:uppercase;
+                  letter-spacing:.05em; color:var(--ink-faint); margin-bottom:3px; }
+  .birth-bar input{ width:100%; padding:7px 9px; font:inherit; font-size:.88rem;
+                  border:1px solid var(--line-strong); border-radius:6px;
+                  background:var(--parchment); }
+  .birth-run    { grid-column:1/-1; display:flex; gap:9px; flex-wrap:wrap;
+                  align-items:center; }
+
+  .dtable       { width:100%; border-collapse:collapse; font-size:.85rem; }
+  .dtable th    { text-align:left; font-size:.7rem; text-transform:uppercase;
+                  letter-spacing:.05em; color:var(--ink-faint); padding:7px 9px;
+                  border-bottom:1px solid var(--line-strong); }
+  .dtable td    { padding:7px 9px; border-bottom:1px solid var(--line); }
+  .dtable tr.now td { background:var(--gold-pale); font-weight:600; }
+  .mono         { font-family:var(--mono); font-size:.86em; }
+
+  .kundli-pair  { display:grid; gap:18px; grid-template-columns:1fr 1fr; }
+  @media (max-width:760px){ .kundli-pair { grid-template-columns:1fr; } }
+  .kundli-pair figure { margin:0; text-align:center; }
+  .kundli-pair svg { max-width:100%; height:auto; }
+  .kundli-pair figcaption { font-size:.78rem; color:var(--ink-faint); margin-top:7px; }
+
+  .facts        { display:grid; gap:11px;
+                  grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+                  margin-bottom:20px; }
+  .fact         { background:var(--ivory-warm); border:1px solid var(--line);
+                  border-radius:var(--radius-sm); padding:11px 13px; }
+  .fact span    { display:block; font-size:.69rem; text-transform:uppercase;
+                  letter-spacing:.06em; color:var(--ink-faint); }
+  .fact b       { display:block; font-family:var(--serif); font-size:1.12rem;
+                  color:var(--wine); margin-top:2px; line-height:1.3; }
+
+  .empty        { color:var(--ink-faint); font-size:.9rem; text-align:center;
+                  padding:70px 20px; }
+  .empty strong { display:block; color:var(--ink); font-size:1rem;
+                  margin-bottom:6px; font-family:var(--serif); }
+
+  .note         { padding:11px 14px; border-radius:var(--radius-sm);
+                  font-size:.86rem; margin:0 0 14px; border-left:3px solid; }
+  .note-warn    { background:#fdf3e3; border-color:var(--warn); }
+  .note-bad     { background:#fbeaea; border-color:var(--danger); }
+  .note-info    { background:var(--wine-mist); border-color:var(--wine-soft); }
+
+  .cap-grid     { display:grid; gap:16px;
+                  grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true">&#2384;</span>
+      <span>Sanatan Drishti<small>Jyotish &middot; calculated</small></span>
+    </a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-label="Menu">&#9776;</button>
+    <nav class="nav-links" aria-label="Main">
+      <a href="/">Home</a><a href="/demo" aria-current="page">Live Demo</a><a href="/sample">Sample</a><a href="/how-it-works">How It Works</a><a href="/business">Business / API</a><a class="btn btn-primary btn-sm" href="/contact">Request a demo</a>
+    </nav>
+  </div>
+</header>
+
+<!-- live status, straight from the running server -->
+<div class="status-strip">
+  <div class="status-inner" id="status-strip">
+    <span class="status-item"><span class="dot wait"></span> Connecting to the agent…</span>
+  </div>
+</div>
+
+<main id="main">
+
+<section class="tight" style="padding-bottom:10px">
+  <div class="wrap">
+    <p class="eyebrow">Live demo</p>
+    <h1 style="margin:.1em 0 .25em">The agent, working on a real chart</h1>
+    <p class="lede" style="max-width:74ch">Ask on the left. Every
+      astronomical value the agent quotes is computed by the engine on
+      the right from actual ephemeris data &mdash; sidereal positions,
+      Lahiri ayanamsa, whole-sign houses. Nothing in the numbers is
+      generated text.</p>
+  </div>
+</section>
+
+<section class="tight" style="padding-top:14px">
+  <div class="wrap">
+    <div class="work">
+
+      <!-- ============== LEFT: the agent ============== -->
+      <div class="pane">
+        <div class="pane-head">
+          <h2>Talk to the agent</h2>
+          <span id="chat-model">&nbsp;</span>
+        </div>
+
+        <div class="chat-log" id="log">
+          <div>
+            <div class="who">Sanatan Drishti</div>
+            <div class="bubble agent">Namaste. I read Vedic birth charts
+              from calculated positions, never from guesswork. Give me a
+              name, date of birth, time and place and I will work out the
+              chart and read it &mdash; or ask me anything about Jyotish
+              and I will explain it.</div>
+          </div>
+        </div>
+
+        <div class="chips" id="chips">
+          <button class="chip" type="button" data-q="What can you do, and what data do you calculate?">What can you do?</button>
+          <button class="chip" type="button" data-q="Read the chart for Anaya Sharma, born 15-01-1990 at 3:30 PM in Lucknow, India.">Read a sample chart</button>
+          <button class="chip" type="button" data-q="Explain Vimshottari dasha and how you calculate it.">Explain dasha</button>
+          <button class="chip" type="button" data-q="What is a nakshatra and how many are there?">Nakshatras</button>
+        </div>
+
+        <form class="chat-in" id="chat-form">
+          <input id="msg" placeholder="Ask the agent…" autocomplete="off"
+                 aria-label="Your message" maxlength="1000">
+          <button class="btn btn-primary btn-sm" type="submit" id="send">Send</button>
+        </form>
+      </div>
+
+      <!-- ============== RIGHT: the engine ============== -->
+      <div class="pane">
+        <div class="pane-head">
+          <h2>Calculated output</h2>
+          <span>deterministic &mdash; no model involved</span>
+        </div>
+
+        <form class="birth-bar" id="birth-form">
+          <div><label for="b-name">Name</label>
+            <input id="b-name" value="Anaya Sharma" required></div>
+          <div><label for="b-date">Date of birth</label>
+            <input id="b-date" value="15-01-1990" placeholder="DD-MM-YYYY" required></div>
+          <div><label for="b-time">Time</label>
+            <input id="b-time" value="3:30 PM" placeholder="3:30 PM" required></div>
+          <div><label for="b-place">Place</label>
+            <input id="b-place" value="Lucknow, India" required></div>
+          <div class="birth-run">
+            <button class="btn btn-gold btn-sm" type="submit" id="run">Calculate the chart</button>
+            <button class="btn btn-ghost btn-sm" type="button" id="run-report">Write the full reading</button>
+            <span id="run-status" style="font-size:.82rem;color:var(--ink-faint)"></span>
+          </div>
+        </form>
+
+        <div class="out-tabs" role="tablist">
+          <button class="out-tab" role="tab" data-out="chart"  aria-selected="true">Chart</button>
+          <button class="out-tab" role="tab" data-out="kundli" aria-selected="false">Kundli</button>
+          <button class="out-tab" role="tab" data-out="dasha"  aria-selected="false">Dasha</button>
+          <button class="out-tab" role="tab" data-out="report" aria-selected="false">Reading</button>
+          <button class="out-tab" role="tab" data-out="json"   aria-selected="false">API response</button>
+        </div>
+
+        <div class="out-body">
+          <div class="out-view on" data-view="chart">
+            <div class="empty"><strong>Nothing calculated yet</strong>
+              Press <em>Calculate the chart</em> above. It takes a second
+              or two &mdash; the engine resolves the place, works out the
+              timezone for that date, and computes positions.</div>
+          </div>
+          <div class="out-view" data-view="kundli"><div class="empty">Calculate a chart to draw both kundli styles.</div></div>
+          <div class="out-view" data-view="dasha"><div class="empty">Calculate a chart to see the Vimshottari dasha timeline.</div></div>
+          <div class="out-view" data-view="report"><div class="empty"><strong>No reading yet</strong>Press <em>Write the full reading</em>. This one does use the model &mdash; it interprets the calculated values, and cannot change them.</div></div>
+          <div class="out-view" data-view="json"><div class="empty">The raw JSON your systems would receive appears here.</div></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- ============== capabilities ============== -->
+<section class="band">
+  <div class="wrap">
+    <div class="center">
+      <p class="eyebrow">What the agent is</p>
+      <h2>A calculation engine with language on top</h2>
+      <p class="lede">The order matters. The engine computes first; the
+        model is only allowed to interpret what the engine produced.
+        That is why every number in a reading can be checked against an
+        ephemeris.</p>
+    </div>
+
+    <div class="cap-grid" style="margin-top:38px">
+      <article class="card feature">
+        <h3><span class="icon" aria-hidden="true">&#9737;</span> Tool-using agent</h3>
+        <p>It decides when it needs a chart, asks for the four details it
+          is missing, calls the engine, and reads the result. It does not
+          answer astronomical questions from memory.</p>
+      </article>
+      <article class="card feature">
+        <h3><span class="icon" aria-hidden="true">&#9779;</span> Model-independent</h3>
+        <p>Gemini, OpenAI, Claude, or a model on your own hardware. The
+          provider is configuration, not code &mdash; switching takes
+          effect on the next message.</p>
+      </article>
+      <article class="card feature">
+        <h3><span class="icon" aria-hidden="true">&#9788;</span> Connects to your systems</h3>
+        <p>Register one of your own HTTP services and it becomes a tool
+          the agent can call, described in your words. No deployment on
+          our side, no code change.</p>
+      </article>
+      <article class="card feature">
+        <h3><span class="icon" aria-hidden="true">&#9881;</span> API-first</h3>
+        <p>Everything here is a REST endpoint with a key: the chart as
+          JSON, the kundli as embeddable SVG, the reading as Markdown.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="band-dark">
+  <div class="mandala" aria-hidden="true" style="width:520px;height:520px;top:-260px;left:-120px;opacity:.25"></div>
+  <div class="stars" aria-hidden="true"></div>
+  <div class="wrap center">
+    <p class="eyebrow">Next step</p>
+    <h2>Put this inside your product</h2>
+    <p class="lede">Tell us what you are building and we will walk
+      through the integration, the customisation and what it costs.</p>
+    <div class="hero-actions">
+      <a class="btn btn-gold" href="/contact">Request a demo</a>
+      <a class="btn btn-ghost" href="/business" style="color:var(--ivory);border-color:rgba(253,250,244,.4)">See the API</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="footer">
+  <div class="mandala" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="disclaimer">
+      <strong>What this is, plainly.</strong>
+      The planetary positions in every reading are astronomical
+      calculations and can be checked against any ephemeris. Their
+      meanings are traditional Jyotish interpretation, offered for
+      reflection. Nothing here is medical, legal or financial advice,
+      and no reading predicts a guaranteed event.
+    </div>
+    <div class="footer-bottom">
+      <span>&copy; 2026 Sanatan Drishti. All rights reserved.</span>
+      <span>This is a demonstration environment.</span>
+    </div>
+  </div>
+</footer>
+
+<script src="/static/app.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var log      = document.getElementById("log");
+  var input    = document.getElementById("msg");
+  var sendBtn  = document.getElementById("send");
+  var runStat  = document.getElementById("run-status");
+
+  var history  = [];       // sent back so the agent keeps context
+  var lastChart = null;
+  var busy     = false;
+
+  function esc(s) {
+    return String(s === null || s === undefined ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function view(name) {
+    return document.querySelector('[data-view="' + name + '"]');
+  }
+
+  function fail(response) {
+    return response.text().then(function (text) {
+      var data = {};
+      try { data = text ? JSON.parse(text) : {}; } catch (e) { data = {}; }
+      throw new Error(data.detail || ("HTTP " + response.status));
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // STATUS STRIP
+  // ------------------------------------------------------------------
+
+  fetch("/api/agent").then(function (r) { return r.json(); }).then(function (s) {
+
+    var bits = [];
+
+    bits.push('<span class="status-item"><span class="dot' +
+      (s.ready ? "" : " bad") + '"></span> Agent <b>' +
+      (s.ready ? "live" : "not configured") + "</b></span>");
+
+    if (s.model) {
+      bits.push('<span class="status-item">Model <b>' + esc(s.model) + "</b></span>");
+    }
+    if (s.provider) {
+      bits.push('<span class="status-item">Provider <b>' + esc(s.provider) + "</b></span>");
+    }
+
+    bits.push('<span class="status-item"><span class="dot' +
+      (s.engine === "ok" ? "" : " bad") + '"></span> Ephemeris engine <b>' +
+      (s.engine === "ok" ? "loaded" : "unavailable") + "</b></span>");
+
+    if (s.capabilities && s.capabilities.length) {
+      bits.push('<span class="status-item">Tools <b>' +
+        s.capabilities.length + "</b></span>");
+    }
+
+    document.getElementById("status-strip").innerHTML = bits.join("");
+
+    if (s.model) {
+      document.getElementById("chat-model").textContent = s.model;
+    }
+
+    if (!s.ready) {
+      addBubble("agent",
+        "No language model is configured on this server yet, so I cannot " +
+        "hold a conversation. The calculation engine on the right still " +
+        "works — try it.", true);
+    }
+
+  }).catch(function () {
+    document.getElementById("status-strip").innerHTML =
+      '<span class="status-item"><span class="dot bad"></span> Cannot reach the server</span>';
+  });
+
+  // ------------------------------------------------------------------
+  // CHAT
+  // ------------------------------------------------------------------
+
+  function addBubble(who, text, isError) {
+    var wrap = document.createElement("div");
+    var label = who === "user" ? "You" : "Sanatan Drishti";
+
+    var body;
+    if (who === "agent" && !isError && window.SD && SD.renderMarkdown) {
+      body = SD.renderMarkdown(text);
+    } else {
+      body = esc(text);
+    }
+
+    wrap.innerHTML = '<div class="who">' + label + '</div><div class="bubble ' +
+      (isError ? "err" : who) + '">' + body + "</div>";
+
+    log.appendChild(wrap);
+    log.scrollTop = log.scrollHeight;
+    return wrap;
+  }
+
+  function ask(text) {
+    if (!text || busy) { return; }
+
+    busy = true;
+    sendBtn.disabled = true;
+    input.value = "";
+
+    addBubble("user", text);
+
+    var waiting = document.createElement("div");
+    waiting.innerHTML = '<div class="who">Sanatan Drishti</div>' +
+      '<div class="bubble agent typing"><span></span><span></span><span></span></div>';
+    log.appendChild(waiting);
+    log.scrollTop = log.scrollHeight;
+
+    fetch("/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: text, history: history.slice(-16) })
+    }).then(function (r) {
+      return r.ok ? r.json() : fail(r);
+    }).then(function (data) {
+      waiting.remove();
+      addBubble("agent", data.response || "(no answer)");
+      history.push({ role: "user", content: text });
+      history.push({ role: "assistant", content: data.response || "" });
+    }).catch(function (error) {
+      waiting.remove();
+      addBubble("agent", error.message, true);
+    }).then(function () {
+      busy = false;
+      sendBtn.disabled = false;
+      input.focus();
+    });
+  }
+
+  document.getElementById("chat-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    ask(input.value.trim());
+  });
+
+  document.getElementById("chips").addEventListener("click", function (e) {
+    var chip = e.target.closest(".chip");
+    if (chip) { ask(chip.dataset.q); }
+  });
+
+  // ------------------------------------------------------------------
+  // OUTPUT TABS
+  // ------------------------------------------------------------------
+
+  document.querySelectorAll(".out-tab").forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      document.querySelectorAll(".out-tab").forEach(function (t) {
+        t.setAttribute("aria-selected", String(t === tab));
+      });
+      document.querySelectorAll(".out-view").forEach(function (v) {
+        v.classList.toggle("on", v.dataset.view === tab.dataset.out);
+      });
+    });
+  });
+
+  function showTab(name) {
+    var tab = document.querySelector('[data-out="' + name + '"]');
+    if (tab) { tab.click(); }
+  }
+
+  // ------------------------------------------------------------------
+  // THE ENGINE
+  // ------------------------------------------------------------------
+
+  function birthDetails() {
+    return {
+      name: document.getElementById("b-name").value.trim(),
+      date_of_birth: document.getElementById("b-date").value.trim(),
+      birth_time: document.getElementById("b-time").value.trim(),
+      birth_place: document.getElementById("b-place").value.trim()
+    };
+  }
+
+  function fact(label, value) {
+    if (value === undefined || value === null || value === "") { return ""; }
+    return '<div class="fact"><span>' + esc(label) + "</span><b>" +
+      esc(value) + "</b></div>";
+  }
+
+  function deg(value) {
+    return (typeof value === "number") ? value.toFixed(2) + "°" : esc(value);
+  }
+
+  function renderChart(chart) {
+
+    lastChart = chart;
+
+    var profile = chart.birth_profile || {};
+    var asc = chart.ascendant || {};
+    var nak = asc.nakshatra || {};
+    var moon = (chart.planets || []).filter(function (p) {
+      return (p.name || "").toLowerCase() === "moon";
+    })[0] || {};
+
+    // ---- Chart tab ----
+    var html = '<div class="facts">' +
+      fact("Ascendant", (asc.sign || "") + " " + deg(asc.degree_in_sign)) +
+      fact("Moon sign", moon.sign) +
+      fact("Lagna nakshatra", nak.name || nak.nakshatra) +
+      fact("Ayanamsa", deg(chart.ayanamsa)) +
+      fact("Resolved place", profile.resolved_place) +
+      fact("Timezone", profile.timezone) +
+      "</div>";
+
+    html += '<p class="small muted" style="margin:0 0 12px">Birth moment ' +
+      esc(profile.date_of_birth || "") + " " + esc(profile.birth_time || "") +
+      " local (" + esc(profile.timezone || "") + "), Julian day " +
+      esc(profile.julian_day || "") + ".</p>";
+
+    var planets = chart.planets || [];
+
+    if (planets.length) {
+      html += '<table class="dtable"><thead><tr><th>Graha</th><th>Rashi</th>' +
+        "<th>Degree</th><th>House</th><th>Nakshatra</th><th>Pada</th><th>Motion</th>" +
+        "</tr></thead><tbody>";
+
+      planets.forEach(function (p) {
+        var n = p.nakshatra || {};
+        html += "<tr><td><strong>" + esc(p.name) + "</strong></td><td>" +
+          esc(p.sign) + '</td><td class="mono">' + deg(p.degree) + "</td><td>" +
+          esc(p.house !== undefined ? p.house : "") + "</td><td>" +
+          esc(n.name || n.nakshatra || "") + "</td><td>" +
+          esc(n.pada !== undefined ? n.pada : "") + "</td><td>" +
+          (p.retrograde ? "retrograde" : "direct") + "</td></tr>";
+      });
+
+      html += "</tbody></table>";
+    }
+
+    view("chart").innerHTML = html;
+
+    // ---- Kundli tab ----
+    var k = chart.kundli || {};
+
+    view("kundli").innerHTML = (k.north_indian_svg || k.south_indian_svg)
+      ? '<div class="kundli-pair">' +
+        "<figure>" + (k.north_indian_svg || "") +
+        "<figcaption>North Indian &mdash; houses fixed, signs move</figcaption></figure>" +
+        "<figure>" + (k.south_indian_svg || "") +
+        "<figcaption>South Indian &mdash; signs fixed, houses move</figcaption></figure>" +
+        "</div>" +
+        '<p class="small muted" style="margin-top:16px">Both diagrams are ' +
+        "SVG drawn from the finished chart, so they cannot disagree with " +
+        "the tables. The business API returns these to embed directly.</p>"
+      : '<div class="empty">This chart produced no diagrams.</div>';
+
+    // ---- Dasha tab ----
+    var dasha = chart.dasha || {};
+    var sequence = dasha.sequence || [];
+    var current = dasha.current || {};
+
+    if (sequence.length) {
+      var d = '<div class="facts">' +
+        fact("Running now", current.lord) +
+        fact("Started", (current.started || "").slice(0, 10)) +
+        fact("Ends", (current.ends || "").slice(0, 10)) +
+        "</div>";
+
+      d += '<table class="dtable"><thead><tr><th>Mahadasha</th>' +
+        "<th>Begins</th><th>Years</th></tr></thead><tbody>";
+
+      sequence.forEach(function (period) {
+        var isNow = current.lord && period.lord === current.lord;
+        d += '<tr class="' + (isNow ? "now" : "") + '"><td>' + esc(period.lord) +
+          '</td><td class="mono">' + esc((period.start || "").slice(0, 10)) +
+          "</td><td>" + esc(period.years) + "</td></tr>";
+      });
+
+      view("dasha").innerHTML = d + "</tbody></table>";
+    } else {
+      view("dasha").innerHTML = '<div class="empty">No dasha sequence returned.</div>';
+    }
+
+    // ---- JSON tab ----
+    view("json").innerHTML =
+      '<p class="small muted" style="margin-top:0">This is what ' +
+      "<code>POST /v1/chart</code> returns to a business key, trimmed to " +
+      "the first part.</p><pre class=\"mono\" style=\"white-space:pre-wrap;" +
+      "font-size:.76rem;background:var(--ivory-warm);padding:14px;" +
+      "border-radius:8px;border:1px solid var(--line);overflow-x:auto\">" +
+      esc(JSON.stringify(chart, null, 2).slice(0, 6000)) + "\n…</pre>";
+  }
+
+  document.getElementById("birth-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+
+    var button = document.getElementById("run");
+    button.disabled = true;
+    runStat.textContent = "Resolving the place and computing positions…";
+
+    fetch("/api/chart", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(birthDetails())
+    }).then(function (r) {
+      return r.ok ? r.json() : fail(r);
+    }).then(function (chart) {
+      renderChart(chart);
+      runStat.textContent = "Calculated.";
+      showTab("chart");
+    }).catch(function (error) {
+      runStat.textContent = "";
+      view("chart").innerHTML = '<div class="note note-bad">' +
+        esc(error.message) + "</div>";
+      showTab("chart");
+    }).then(function () {
+      button.disabled = false;
+    });
+  });
+
+  document.getElementById("run-report").addEventListener("click", function () {
+
+    var button = this;
+    button.disabled = true;
+    runStat.textContent = "The model is writing the reading — this takes a moment…";
+    showTab("report");
+
+    view("report").innerHTML =
+      '<div class="bubble agent typing" style="max-width:none">' +
+      "<span></span><span></span><span></span></div>";
+
+    fetch("/api/report", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(birthDetails())
+    }).then(function (r) {
+      return r.ok ? r.json() : fail(r);
+    }).then(function (data) {
+
+      var head = "";
+
+      if (data.reading_unavailable) {
+        head = '<div class="note note-warn">The model was busy, so only ' +
+          "the calculated chart came back. The numbers are complete; the " +
+          "written reading is not. Try again in a moment.</div>";
+      } else if (data.model) {
+        head = '<div class="note note-info">Interpretation written by <strong>' +
+          esc(data.model) + "</strong> from the calculated values above. " +
+          "It cannot alter them.</div>";
+      }
+
+      var body = (window.SD && SD.renderMarkdown)
+        ? SD.renderMarkdown(data.report_markdown || "")
+        : "<pre>" + esc(data.report_markdown || "") + "</pre>";
+
+      view("report").innerHTML = head + '<div class="prose">' + body + "</div>";
+
+      if (data.chart) { renderChart(data.chart); showTab("report"); }
+
+      runStat.textContent = "Reading complete.";
+
+    }).catch(function (error) {
+      view("report").innerHTML = '<div class="note note-bad">' +
+        esc(error.message) + "</div>";
+      runStat.textContent = "";
+    }).then(function () {
+      button.disabled = false;
+    });
+  });
+
+  if (window.SD && SD.mobileNav) { SD.mobileNav(); }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,925 @@
+"""
+Sanatan Drishti - small persistent store (stdlib sqlite3, no new deps).
+
+Holds what the admin panel and the B2B API need:
+
+  api_keys   business keys, stored as a SHA-256 hash - the plaintext key
+             is shown exactly once, when it is created, and is never
+             recoverable from the database
+  usage      one row per billable call, for metering and the dashboard
+  reports    metadata only (who asked, which plan, did it succeed).
+             The birth details and the report text are NOT stored.
+
+Deliberately small. When this outgrows sqlite, the function signatures
+here are the seam to swap in Postgres.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import secrets
+import sqlite3
+import threading
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import config
+
+
+_lock = threading.Lock()
+
+_DB_PATH = Path(config.DATABASE_PATH).expanduser()
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS api_keys (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    key_hash    TEXT    NOT NULL UNIQUE,
+    prefix      TEXT    NOT NULL,
+    label       TEXT    NOT NULL,
+    plan        TEXT    NOT NULL DEFAULT 'business',
+    monthly_limit INTEGER NOT NULL DEFAULT 0,
+    active      INTEGER NOT NULL DEFAULT 1,
+    created_at  TEXT    NOT NULL,
+    last_used_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS usage (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    key_id      INTEGER,
+    identity    TEXT    NOT NULL,
+    endpoint    TEXT    NOT NULL,
+    plan        TEXT    NOT NULL,
+    ok          INTEGER NOT NULL,
+    error       TEXT,
+    created_at  TEXT    NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS usage_created_idx ON usage(created_at);
+CREATE INDEX IF NOT EXISTS usage_identity_idx ON usage(identity);
+
+-- A customer's claim that they have paid. Creating a row here grants
+-- NOTHING. Status goes created -> submitted -> verified, and only the
+-- move to verified (by an admin, or by a gateway signature the server
+-- checked) creates a subscription.
+CREATE TABLE IF NOT EXISTS payment_intents (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    reference     TEXT    NOT NULL UNIQUE,
+    plan_id       TEXT    NOT NULL,
+    email         TEXT    NOT NULL,
+    name          TEXT,
+    amount_inr    INTEGER NOT NULL,
+    method        TEXT    NOT NULL DEFAULT 'upi',
+    status        TEXT    NOT NULL DEFAULT 'created',
+    payer_reference TEXT,
+    provider      TEXT,
+    provider_order_id TEXT,
+    provider_payment_id TEXT,
+    note          TEXT,
+    created_at    TEXT    NOT NULL,
+    submitted_at  TEXT,
+    decided_at    TEXT,
+    decided_by    TEXT,
+    -- The access token waits here between the moment a payment is
+    -- verified and the moment the customer collects it, then the
+    -- column is cleared. It is the one place a token exists in plain
+    -- text, and only for that gap.
+    pending_token TEXT
+);
+
+CREATE INDEX IF NOT EXISTS intent_status_idx ON payment_intents(status);
+
+-- An active subscription. token_hash is the SHA-256 of the access
+-- token given to the customer once; the token itself is never stored.
+CREATE TABLE IF NOT EXISTS subscriptions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_hash  TEXT    NOT NULL UNIQUE,
+    email       TEXT    NOT NULL,
+    plan_id     TEXT    NOT NULL,
+    reference   TEXT,
+    source      TEXT    NOT NULL,
+    started_at  TEXT    NOT NULL,
+    expires_at  TEXT    NOT NULL,
+    active      INTEGER NOT NULL DEFAULT 1,
+    created_at  TEXT    NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS subscription_email_idx ON subscriptions(email);
+
+-- Demo and business enquiries
+CREATE TABLE IF NOT EXISTS enquiries (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT    NOT NULL,
+    email       TEXT    NOT NULL,
+    company     TEXT,
+    request_type TEXT   NOT NULL,
+    message     TEXT,
+    status      TEXT    NOT NULL DEFAULT 'new',
+    created_at  TEXT    NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS enquiry_created_idx ON enquiries(created_at);
+CREATE INDEX IF NOT EXISTS enquiry_status_idx ON enquiries(status);
+
+-- Integrations configured from the admin panel: model providers and
+-- your own HTTP services. `secret_enc` is ciphertext produced by
+-- vault.py - the plaintext key is never written here, and no endpoint
+-- ever returns this column.
+CREATE TABLE IF NOT EXISTS integrations (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider_key  TEXT    NOT NULL UNIQUE,
+    provider_type TEXT    NOT NULL,
+    label         TEXT    NOT NULL,
+    config_json   TEXT    NOT NULL DEFAULT '{}',
+    secret_enc    TEXT,
+    enabled       INTEGER NOT NULL DEFAULT 1,
+    created_at    TEXT    NOT NULL,
+    updated_at    TEXT    NOT NULL,
+    last_test_at  TEXT,
+    last_test_ok  INTEGER,
+    last_test_message TEXT
+);
+
+CREATE INDEX IF NOT EXISTS integration_type_idx ON integrations(provider_type);
+
+-- Small key/value settings the panel writes: which model is active,
+-- an overridden system prompt, the revision counter the agent watches.
+CREATE TABLE IF NOT EXISTS settings (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+"""
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+@contextmanager
+def _connect():
+    with _lock:
+        connection = sqlite3.connect(_DB_PATH, timeout=10)
+        connection.row_factory = sqlite3.Row
+        try:
+            yield connection
+            connection.commit()
+        finally:
+            connection.close()
+
+
+_initialised = False
+
+
+def ensure_schema() -> None:
+    """
+    Create any missing table, once per process.
+
+    This exists because of a specific failure. The settings and
+    integrations tables were added after the first deployments, and any
+    code path that read them before init() had run - or against a
+    database file created by an older build - raised a bare
+    "no such table: settings" from sqlite. That surfaced as an
+    unexplained HTTP 500 on /api/health, the one endpoint whose whole
+    job is to still answer when something is wrong.
+
+    CREATE TABLE IF NOT EXISTS is idempotent, so running it again costs
+    nothing and closes the gap for good.
+    """
+
+    global _initialised
+
+    if _initialised:
+        return
+
+    try:
+        init()
+        _initialised = True
+    except Exception:
+        # Deliberately quiet: the caller below falls back to a default,
+        # and lifespan already logs a genuine database failure loudly.
+        pass
+
+
+def _resilient(fn, default):
+    """
+    Run a read, and if the table is not there yet, create the schema and
+    try once more. Any second failure returns `default` rather than
+    propagating - a missing settings row must never be able to take
+    down the page that reports the system's health.
+    """
+
+    try:
+        return fn()
+    except sqlite3.OperationalError as error:
+        if "no such table" not in str(error).lower():
+            raise
+        ensure_schema()
+        try:
+            return fn()
+        except Exception:
+            return default
+
+
+def init() -> None:
+    global _initialised
+    # On a cloud host DATABASE_PATH is usually somewhere like
+    # /data/sanatan_drishti.db. If that folder does not exist yet,
+    # sqlite3 fails with "unable to open database file", which reads
+    # like a permissions problem and is not one. Create it first.
+    parent = Path(_DB_PATH).expanduser().resolve().parent
+    parent.mkdir(parents=True, exist_ok=True)
+
+    with _connect() as connection:
+        connection.executescript(SCHEMA)
+
+    _initialised = True
+
+
+# ======================================================================
+# API KEYS
+# ======================================================================
+
+KEY_PREFIX = "sd_live_"
+
+
+def hash_key(plaintext: str) -> str:
+    return hashlib.sha256(plaintext.encode("utf-8")).hexdigest()
+
+
+def create_api_key(
+    label: str,
+    plan: str = "business",
+    monthly_limit: int = 0,
+) -> Dict[str, Any]:
+    """
+    Returns the PLAINTEXT key once. It is not stored and cannot be
+    shown again - only its hash is kept.
+    """
+
+    plaintext = KEY_PREFIX + secrets.token_urlsafe(32)
+
+    prefix = plaintext[: len(KEY_PREFIX) + 6]
+
+    with _connect() as connection:
+        cursor = connection.execute(
+            "INSERT INTO api_keys "
+            "(key_hash, prefix, label, plan, monthly_limit, active, created_at) "
+            "VALUES (?, ?, ?, ?, ?, 1, ?)",
+            (hash_key(plaintext), prefix, label, plan, monthly_limit, _now()),
+        )
+        key_id = cursor.lastrowid
+
+    return {
+        "id": key_id,
+        "api_key": plaintext,
+        "prefix": prefix,
+        "label": label,
+        "plan": plan,
+        "monthly_limit": monthly_limit,
+        "warning": "Copy this key now. It cannot be shown again.",
+    }
+
+
+def lookup_api_key(plaintext: str) -> Optional[Dict[str, Any]]:
+    if not plaintext:
+        return None
+
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT * FROM api_keys WHERE key_hash = ? AND active = 1",
+            (hash_key(plaintext),),
+        ).fetchone()
+
+        if row is None:
+            return None
+
+        connection.execute(
+            "UPDATE api_keys SET last_used_at = ? WHERE id = ?",
+            (_now(), row["id"]),
+        )
+
+        return dict(row)
+
+
+def list_api_keys() -> List[Dict[str, Any]]:
+    with _connect() as connection:
+        rows = connection.execute(
+            "SELECT id, prefix, label, plan, monthly_limit, active, "
+            "created_at, last_used_at FROM api_keys ORDER BY id DESC"
+        ).fetchall()
+
+    return [dict(row) for row in rows]
+
+
+def revoke_api_key(key_id: int) -> bool:
+    with _connect() as connection:
+        cursor = connection.execute(
+            "UPDATE api_keys SET active = 0 WHERE id = ?", (key_id,)
+        )
+        return cursor.rowcount > 0
+
+
+# ======================================================================
+# USAGE
+# ======================================================================
+
+def record_usage(
+    identity: str,
+    endpoint: str,
+    plan: str,
+    ok: bool,
+    key_id: Optional[int] = None,
+    error: Optional[str] = None,
+) -> None:
+    with _connect() as connection:
+        connection.execute(
+            "INSERT INTO usage "
+            "(key_id, identity, endpoint, plan, ok, error, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (key_id, identity, endpoint, plan, 1 if ok else 0,
+             (error or "")[:500] or None, _now()),
+        )
+
+
+def usage_this_month(identity: str) -> int:
+    month = datetime.now(timezone.utc).strftime("%Y-%m")
+
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT COUNT(*) AS n FROM usage "
+            "WHERE identity = ? AND ok = 1 AND created_at LIKE ?",
+            (identity, f"{month}%"),
+        ).fetchone()
+
+    return int(row["n"])
+
+
+def usage_today(identity: str) -> int:
+    """
+    Successful calls by this identity since midnight UTC.
+
+    The monthly figure above is what the plan is sold on. This one
+    exists for a different reason: on a public site the language model
+    is billed to whoever runs the server, so a daily ceiling stops one
+    visitor - or one script - spending a month's model budget in an
+    afternoon. It is off unless FREE_DAILY_REPORT_LIMIT is set.
+    """
+
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT COUNT(*) AS n FROM usage "
+            "WHERE identity = ? AND ok = 1 AND created_at LIKE ?",
+            (identity, f"{day}%"),
+        ).fetchone()
+
+    return int(row["n"])
+
+
+def summary() -> Dict[str, Any]:
+    """Numbers for the admin dashboard."""
+
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    month = datetime.now(timezone.utc).strftime("%Y-%m")
+
+    with _connect() as connection:
+
+        def scalar(sql: str, args: tuple = ()) -> int:
+            row = connection.execute(sql, args).fetchone()
+            return int(row[0] or 0)
+
+        total = scalar("SELECT COUNT(*) FROM usage")
+        ok = scalar("SELECT COUNT(*) FROM usage WHERE ok = 1")
+        failed = scalar("SELECT COUNT(*) FROM usage WHERE ok = 0")
+        today_count = scalar(
+            "SELECT COUNT(*) FROM usage WHERE created_at LIKE ?",
+            (f"{today}%",),
+        )
+        month_count = scalar(
+            "SELECT COUNT(*) FROM usage WHERE created_at LIKE ?",
+            (f"{month}%",),
+        )
+        active_keys = scalar(
+            "SELECT COUNT(*) FROM api_keys WHERE active = 1"
+        )
+
+        by_plan = [
+            dict(row)
+            for row in connection.execute(
+                "SELECT plan, COUNT(*) AS n FROM usage "
+                "GROUP BY plan ORDER BY n DESC"
+            ).fetchall()
+        ]
+
+        daily = [
+            dict(row)
+            for row in connection.execute(
+                "SELECT substr(created_at, 1, 10) AS day, "
+                "COUNT(*) AS n FROM usage "
+                "GROUP BY day ORDER BY day DESC LIMIT 14"
+            ).fetchall()
+        ]
+
+        recent = [
+            dict(row)
+            for row in connection.execute(
+                "SELECT identity, endpoint, plan, ok, error, created_at "
+                "FROM usage ORDER BY id DESC LIMIT 25"
+            ).fetchall()
+        ]
+
+    return {
+        "total_calls": total,
+        "successful": ok,
+        "failed": failed,
+        "today": today_count,
+        "this_month": month_count,
+        "active_api_keys": active_keys,
+        "by_plan": by_plan,
+        "daily": list(reversed(daily)),
+        "recent": recent,
+    }
+
+
+# ======================================================================
+# PAYMENT INTENTS
+#
+# An intent is a record that someone SAYS they are paying. It is not
+# money and it is not access. Only verify_intent() creates access, and
+# only after a human or a verified gateway signature says the money
+# arrived.
+# ======================================================================
+
+def create_intent(
+    reference: str,
+    plan_id: str,
+    email: str,
+    name: Optional[str],
+    amount_inr: int,
+    method: str = "upi",
+    provider: Optional[str] = None,
+    provider_order_id: Optional[str] = None,
+) -> Dict[str, Any]:
+
+    with _connect() as connection:
+        connection.execute(
+            """
+            INSERT INTO payment_intents
+                (reference, plan_id, email, name, amount_inr, method,
+                 status, provider, provider_order_id, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, 'created', ?, ?, ?)
+            """,
+            (reference, plan_id, email, name, amount_inr, method,
+             provider, provider_order_id, _now()),
+        )
+
+    return get_intent(reference)
+
+
+def get_intent(reference: str) -> Optional[Dict[str, Any]]:
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT * FROM payment_intents WHERE reference = ?",
+            (reference.strip().upper(),),
+        ).fetchone()
+
+    return dict(row) if row else None
+
+
+def submit_intent_reference(
+    reference: str,
+    payer_reference: str,
+    note: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    The customer tells us the UTR their bank showed. This records the
+    claim and moves the intent to "submitted". It grants nothing.
+    """
+
+    with _connect() as connection:
+        connection.execute(
+            """
+            UPDATE payment_intents
+               SET payer_reference = ?, note = ?, status = 'submitted',
+                   submitted_at = ?
+             WHERE reference = ? AND status IN ('created', 'submitted')
+            """,
+            (payer_reference.strip(), note, _now(),
+             reference.strip().upper()),
+        )
+
+    return get_intent(reference)
+
+
+def list_intents(status: Optional[str] = None, limit: int = 100) -> List[Dict[str, Any]]:
+    query = "SELECT * FROM payment_intents"
+    params: tuple = ()
+
+    if status:
+        query += " WHERE status = ?"
+        params = (status,)
+
+    query += " ORDER BY id DESC LIMIT ?"
+    params = params + (limit,)
+
+    with _connect() as connection:
+        rows = connection.execute(query, params).fetchall()
+
+    return [dict(row) for row in rows]
+
+
+def decide_intent(
+    reference: str,
+    approved: bool,
+    decided_by: str,
+    provider_payment_id: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Mark an intent verified or rejected. Caller creates the subscription."""
+
+    with _connect() as connection:
+        connection.execute(
+            """
+            UPDATE payment_intents
+               SET status = ?, decided_at = ?, decided_by = ?,
+                   provider_payment_id = COALESCE(?, provider_payment_id)
+             WHERE reference = ?
+            """,
+            ("verified" if approved else "rejected", _now(), decided_by,
+             provider_payment_id, reference.strip().upper()),
+        )
+
+    return get_intent(reference)
+
+
+# ======================================================================
+# SUBSCRIPTIONS
+# ======================================================================
+
+def create_subscription(
+    token_hash: str,
+    email: str,
+    plan_id: str,
+    started_at: str,
+    expires_at: str,
+    source: str,
+    reference: Optional[str] = None,
+) -> Dict[str, Any]:
+
+    with _connect() as connection:
+        cursor = connection.execute(
+            """
+            INSERT INTO subscriptions
+                (token_hash, email, plan_id, reference, source,
+                 started_at, expires_at, active, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
+            """,
+            (token_hash, email, plan_id, reference, source,
+             started_at, expires_at, _now()),
+        )
+        subscription_id = cursor.lastrowid
+
+    return {
+        "id": subscription_id,
+        "email": email,
+        "plan_id": plan_id,
+        "expires_at": expires_at,
+    }
+
+
+def lookup_subscription(token_hash: str) -> Optional[Dict[str, Any]]:
+    """
+    Resolve an access token to a subscription, or None.
+
+    Expiry is checked here rather than by a scheduled job, so a lapsed
+    subscription stops working the moment it lapses.
+    """
+
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT * FROM subscriptions WHERE token_hash = ? AND active = 1",
+            (token_hash,),
+        ).fetchone()
+
+    if not row:
+        return None
+
+    record = dict(row)
+
+    if record["expires_at"] <= _now():
+        return None
+
+    return record
+
+
+def list_subscriptions(limit: int = 100) -> List[Dict[str, Any]]:
+    with _connect() as connection:
+        rows = connection.execute(
+            "SELECT id, email, plan_id, reference, source, started_at, "
+            "expires_at, active, created_at FROM subscriptions "
+            "ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+
+    now = _now()
+
+    return [
+        {**dict(row), "expired": dict(row)["expires_at"] <= now}
+        for row in rows
+    ]
+
+
+def revoke_subscription(subscription_id: int) -> bool:
+    with _connect() as connection:
+        cursor = connection.execute(
+            "UPDATE subscriptions SET active = 0 WHERE id = ?",
+            (subscription_id,),
+        )
+        return cursor.rowcount > 0
+
+
+def subscription_stats() -> Dict[str, Any]:
+    now = _now()
+
+    with _connect() as connection:
+        total = connection.execute(
+            "SELECT COUNT(*) FROM subscriptions WHERE active = 1"
+        ).fetchone()[0]
+
+        live = connection.execute(
+            "SELECT COUNT(*) FROM subscriptions "
+            "WHERE active = 1 AND expires_at > ?",
+            (now,),
+        ).fetchone()[0]
+
+        waiting = connection.execute(
+            "SELECT COUNT(*) FROM payment_intents WHERE status = 'submitted'"
+        ).fetchone()[0]
+
+    return {
+        "subscriptions_active": live,
+        "subscriptions_total": total,
+        "payments_awaiting_verification": waiting,
+    }
+
+
+def find_intent_by_order(provider_order_id: str) -> Optional[Dict[str, Any]]:
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT * FROM payment_intents WHERE provider_order_id = ?",
+            (provider_order_id,),
+        ).fetchone()
+
+    return dict(row) if row else None
+
+
+def stash_pending_token(reference: str, token: str) -> None:
+    """Hold the access token until the customer collects it."""
+    with _connect() as connection:
+        connection.execute(
+            "UPDATE payment_intents SET pending_token = ? WHERE reference = ?",
+            (token, reference.strip().upper()),
+        )
+
+
+def take_pending_token(reference: str) -> Optional[str]:
+    """
+    Hand the token over exactly once, then clear it. Returns None if it
+    has already been collected.
+    """
+
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT pending_token FROM payment_intents WHERE reference = ?",
+            (reference.strip().upper(),),
+        ).fetchone()
+
+        if row is None or not row["pending_token"]:
+            return None
+
+        token = row["pending_token"]
+
+        connection.execute(
+            "UPDATE payment_intents SET pending_token = NULL "
+            "WHERE reference = ?",
+            (reference.strip().upper(),),
+        )
+
+    return token
+
+
+# ======================================================================
+# ENQUIRIES (DEMO REQUESTS)
+# ======================================================================
+
+def create_enquiry(
+    name: str,
+    email: str,
+    company: str,
+    request_type: str,
+    message: str,
+    created_at: datetime,
+) -> Dict[str, Any]:
+    """Create a new demo/business enquiry."""
+    with _connect() as connection:
+        cursor = connection.execute(
+            """INSERT INTO enquiries
+            (name, email, company, request_type, message, status, created_at)
+            VALUES (?, ?, ?, ?, ?, 'new', ?)""",
+            (name, email, company, request_type, message, created_at.isoformat())
+        )
+        enquiry_id = cursor.lastrowid
+
+        return {
+            "id": enquiry_id,
+            "name": name,
+            "email": email,
+            "company": company,
+            "request_type": request_type,
+            "message": message,
+            "status": "new",
+            "created_at": created_at.isoformat(),
+        }
+
+
+def list_enquiries(limit: int = 100) -> List[Dict[str, Any]]:
+    """List all enquiries, newest first."""
+    with _connect() as connection:
+        rows = connection.execute(
+            "SELECT * FROM enquiries ORDER BY created_at DESC LIMIT ?",
+            (limit,)
+        ).fetchall()
+
+        return [dict(row) for row in rows]
+
+
+def get_enquiry(enquiry_id: int) -> Optional[Dict[str, Any]]:
+    """Get a specific enquiry."""
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT * FROM enquiries WHERE id = ?",
+            (enquiry_id,)
+        ).fetchone()
+
+        return dict(row) if row else None
+
+
+def update_enquiry_status(enquiry_id: int, status: str) -> bool:
+    """Update enquiry status (e.g., 'new' -> 'contacted' -> 'resolved')."""
+    with _connect() as connection:
+        cursor = connection.execute(
+            "UPDATE enquiries SET status = ? WHERE id = ?",
+            (status, enquiry_id)
+        )
+        return cursor.rowcount > 0
+
+
+# ======================================================================
+# SETTINGS
+# ======================================================================
+
+def get_setting(key: str, default: str = "") -> str:
+
+    def read():
+        with _connect() as connection:
+            row = connection.execute(
+                "SELECT value FROM settings WHERE key = ?", (key,)
+            ).fetchone()
+        return row["value"] if row else default
+
+    return _resilient(read, default)
+
+
+def set_setting(key: str, value: str) -> None:
+    ensure_schema()
+    with _connect() as connection:
+        connection.execute(
+            """
+            INSERT INTO settings (key, value, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at
+            """,
+            (key, value, _now()),
+        )
+
+
+def all_settings() -> Dict[str, str]:
+
+    def read():
+        with _connect() as connection:
+            rows = connection.execute(
+                "SELECT key, value FROM settings"
+            ).fetchall()
+        return {row["key"]: row["value"] for row in rows}
+
+    return _resilient(read, {})
+
+
+# ======================================================================
+# INTEGRATIONS
+# ======================================================================
+#
+# Everything below stores `secret_enc` exactly as handed over - already
+# encrypted by vault.py. Nothing here encrypts, decrypts or logs a
+# credential, which keeps the crypto in one file.
+
+def list_integrations() -> List[Dict[str, Any]]:
+
+    def read():
+        with _connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM integrations ORDER BY provider_key"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    return _resilient(read, [])
+
+
+def get_integration(provider_key: str) -> Optional[Dict[str, Any]]:
+
+    def read():
+        with _connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM integrations WHERE provider_key = ?",
+                (provider_key,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    return _resilient(read, None)
+
+
+def save_integration(
+    provider_key: str,
+    provider_type: str,
+    label: str,
+    config_json: str,
+    secret_enc: Optional[str],
+    enabled: int = 1,
+) -> None:
+    """Create or replace one integration, keeping its created_at."""
+
+    ensure_schema()
+
+    now = _now()
+
+    with _connect() as connection:
+        connection.execute(
+            """
+            INSERT INTO integrations (
+                provider_key, provider_type, label, config_json,
+                secret_enc, enabled, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(provider_key) DO UPDATE SET
+                provider_type = excluded.provider_type,
+                label         = excluded.label,
+                config_json   = excluded.config_json,
+                secret_enc    = excluded.secret_enc,
+                enabled       = excluded.enabled,
+                updated_at    = excluded.updated_at
+            """,
+            (
+                provider_key, provider_type, label, config_json,
+                secret_enc, enabled, now, now,
+            ),
+        )
+
+
+def delete_integration(provider_key: str) -> bool:
+    with _connect() as connection:
+        cursor = connection.execute(
+            "DELETE FROM integrations WHERE provider_key = ?",
+            (provider_key,),
+        )
+        return cursor.rowcount > 0
+
+
+def set_integration_enabled(provider_key: str, enabled: bool) -> bool:
+    with _connect() as connection:
+        cursor = connection.execute(
+            "UPDATE integrations SET enabled = ?, updated_at = ? "
+            "WHERE provider_key = ?",
+            (1 if enabled else 0, _now(), provider_key),
+        )
+        return cursor.rowcount > 0
+
+
+def record_integration_test(
+    provider_key: str, ok: bool, message: str
+) -> None:
+    """Remember the last connectivity test so the panel can show it."""
+
+    with _connect() as connection:
+        connection.execute(
+            """
+            UPDATE integrations
+               SET last_test_at = ?, last_test_ok = ?, last_test_message = ?
+             WHERE provider_key = ?
+            """,
+            (_now(), 1 if ok else 0, message[:500], provider_key),
+        )

@@ -1,0 +1,312 @@
+"""
+Sanatan Drishti - report generation.
+
+    user input
+      -> astro_service.compute_chart()          deterministic, Python
+      -> report_builder.build_facts_block()     facts, Python
+      -> Gemini                                 the reading, short
+      -> report_builder.build_kundli_section()  kundli SVG, Python
+      -> report_builder.build_technical_section()  numbers, Python
+
+Gemini never calculates a planetary position and never writes a number
+into the technical section. It receives the calculated values and
+writes the interpretation around them.
+
+The report has three parts:
+
+    1. The reading        short - about one page
+    2. Your Kundli        traditional North and South Indian charts
+    3. Technical data     every calculated value (paid plans)
+
+What a plan unlocks is decided in plans.py, not here.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List
+
+from langchain_core.messages import HumanMessage, SystemMessage
+
+import astro_service
+import llm_provider
+import plans
+import report_builder
+
+
+# ======================================================================
+# PROMPT
+# ======================================================================
+
+BASE_RULES = """
+You are Sanatan Drishti, a Vedic astrology (Jyotish) report writer.
+
+You are given CALCULATED CHART FACTS from a deterministic Python
+astronomy engine. Interpret them. Never compute, invent, adjust or
+"correct" an astronomical value.
+
+ABSOLUTE RULES
+
+1. Every longitude, degree, Rashi, Nakshatra, pada, house, motion,
+   retrograde status, angular separation, drishti, dasha period and
+   angle must come from the facts exactly as given.
+2. If something is not in the facts, say it was not calculated. Never
+   fill the gap. No invented yogas, divisional charts, transits,
+   marriage dates, death timing, or medical, legal or financial claims.
+3. Separate the two kinds of statement. CALCULATED = the astronomical
+   measurement. TRADITIONAL = what classical Jyotish reads into it.
+   Never say a planetary degree scientifically causes an event. Use
+   "traditionally read as", "classically associated with".
+4. Never guarantee a future event. Themes, tendencies and periods of
+   emphasis only.
+5. No fear-based language. No promise that a remedy forces an outcome.
+
+STYLE - THIS MATTERS
+
+The reading must be SHORT. About one page. The customer gets the full
+numbers in a separate technical section, so do not repeat tables here.
+
+- Every section is 2 to 4 bullets. No opening paragraph, except in
+  section 1 where a single two-sentence paragraph is allowed.
+- Each bullet: a bold label, then one or two lines. Name the placement
+  it rests on, e.g. "**Discipline** - Saturn in the 10th (Capricorn
+  12.4 deg) is traditionally read as...".
+- No wall of text. No restating the whole chart. No filler.
+- Plain, warm, respectful language. Write to the person, not about them.
+""".strip()
+
+
+def _sections_instruction(section_names: List[str]) -> str:
+
+    numbered = "\n".join(
+        f"## {index}. {name}"
+        for index, name in enumerate(section_names, start=1)
+    )
+
+    return f"""
+OUTPUT
+
+Markdown. Exactly these headings, in this order, nothing else:
+
+{numbered}
+
+Stop after the last section. Do not write a technical data section, do
+not draw a chart, and do not add a closing summary - those are added by
+the system.
+
+Section notes:
+- "Birth Profile": name, date, time (use the 12-hour AM/PM form given),
+  place with coordinates and timezone, and one line saying the chart is
+  sidereal (Lahiri) with whole-sign houses.
+- "Present Life": anchor in the mahadasha marked RUNNING NOW.
+- "Future / Destiny Themes": anchor in the upcoming mahadasha periods.
+  Give periods, never events.
+- "Dasha": two lines on what Vimshottari dasha is, the birth nakshatra
+  and starting lord, the mahadasha running now with its dates, and the
+  next two periods.
+- "Cautions": traditional cautions, plus one short line that this
+  report is for reflection and is not medical, legal or financial
+  advice.
+""".strip()
+
+
+REPORT_HEADER = """
+# \U0001f549️ Sanatan Drishti
+### Vedic Birth Chart Report
+""".strip()
+
+
+# ======================================================================
+# HELPERS
+# ======================================================================
+
+def _as_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+
+    if isinstance(content, list):
+        parts = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict) and item.get("text"):
+                parts.append(item["text"])
+        return "\n".join(parts)
+
+    return str(content)
+
+
+def _upgrade_notice(plan: plans.Plan, locked: List[str]) -> str:
+
+    pro = plans.PRO
+
+    lines = [
+        "---",
+        "",
+        "## The rest of your reading",
+        "",
+        f"Your chart above is fully calculated — nothing about it is "
+        f"a preview. The reading, though, stops after "
+        f"{len(plan.sections)} of {len(plans.ALL_SECTIONS)} sections on "
+        f"the {plan.name} plan.",
+        "",
+        "**Still locked:**",
+        "",
+    ]
+
+    for name in locked:
+        lines.append(f"- {name}")
+
+    lines += [
+        "",
+        f"**{pro.name}** — {pro.price_inr_display}/month "
+        f"({pro.price_usd_display} approx.) unlocks all "
+        f"{len(plans.ALL_SECTIONS)} sections, the full technical chart "
+        f"data, the dasha timeline and unlimited reports.",
+        "",
+        "[See plans](/pricing.html)",
+    ]
+
+    return "\n".join(lines)
+
+
+# ======================================================================
+# PUBLIC API
+# ======================================================================
+
+def generate_report(
+    name: str,
+    date_of_birth: str,
+    birth_time: str,
+    birth_place: str,
+    plan_id: str = "pro",
+    api_key: str | None = None,
+) -> Dict[str, Any]:
+    """
+    Returns {"report_markdown", "chart", "plan", "sections"}.
+
+    Raises astro_service.ChartError for bad user input.
+    """
+
+    plan = plans.get(plan_id)
+
+    chart = astro_service.compute_chart(
+        name,
+        date_of_birth,
+        birth_time,
+        birth_place,
+    )
+
+    facts = report_builder.build_facts_block(chart)
+
+    system_prompt = (
+        BASE_RULES
+        + "\n\n"
+        + _sections_instruction(plan.sections)
+    )
+
+    # invoke_active, not invoke: reports run on whichever provider the
+    # admin panel has activated, exactly like the chat agent does.
+    response, model_used = llm_provider.invoke_active(
+        [
+            SystemMessage(content=system_prompt),
+            HumanMessage(
+                content=(
+                    "CALCULATED CHART FACTS\n"
+                    "======================\n\n"
+                    f"{facts}\n\n"
+                    "======================\n\n"
+                    f"Write the short reading for "
+                    f"{chart['birth_profile']['name']} using only these "
+                    f"facts. Keep it to about one page."
+                )
+            ),
+        ],
+        api_key=api_key,
+    )
+
+    reading = _as_text(response.content).strip()
+
+    parts: List[str] = [REPORT_HEADER, reading]
+
+    if plan.kundli:
+        parts.append(report_builder.build_kundli_section(chart))
+
+    if plan.technical_chart:
+        parts.append(report_builder.build_technical_section(chart))
+
+    locked = [
+        section for section in plans.ALL_SECTIONS
+        if section not in plan.sections
+    ]
+
+    if locked:
+        parts.append(_upgrade_notice(plan, locked))
+
+    return {
+        "report_markdown": "\n\n".join(parts),
+        "chart": chart,
+        "plan": plan.id,
+        "sections": plan.sections,
+        "model": model_used,
+    }
+
+
+def generate_chart_only(
+    name: str,
+    date_of_birth: str,
+    birth_time: str,
+    birth_place: str,
+    plan_id: str = "pro",
+    reason: str | None = None,
+) -> Dict[str, Any]:
+    """
+    No language model at all. The kundli and every calculated value the
+    plan allows.
+
+    Used for testing, and - more importantly - as the answer when Gemini
+    is busy. The astronomy is ours and always works; only the written
+    interpretation depends on Google. A customer who asked for a chart
+    should get their chart.
+
+    `reason`, if given, is shown at the top so the customer understands
+    why the written reading is missing.
+    """
+
+    plan = plans.get(plan_id)
+
+    chart = astro_service.compute_chart(
+        name,
+        date_of_birth,
+        birth_time,
+        birth_place,
+    )
+
+    parts: List[str] = [REPORT_HEADER]
+
+    if reason:
+        parts.append(
+            '<div style="border-left:4px solid #c8811f;'
+            'background:#fdf6ec;padding:14px 18px;margin:18px 0;'
+            'border-radius:6px;line-height:1.55">'
+            "<strong>The written reading could not be generated just "
+            "now.</strong><br>"
+            f"{reason}<br><br>"
+            "Everything below is your real chart, calculated here from "
+            "ephemeris data. It is complete and correct &mdash; nothing "
+            "about it depends on the language model. Submit the form "
+            "again in a minute for the reading."
+            "</div>"
+        )
+
+    parts.append(report_builder.build_kundli_section(chart))
+
+    if plan.technical_chart:
+        parts.append(report_builder.build_technical_section(chart))
+
+    return {
+        "report_markdown": "\n\n".join(parts),
+        "chart": chart,
+        "plan": plan.id,
+        "sections": [],
+        "model": None,
+    }

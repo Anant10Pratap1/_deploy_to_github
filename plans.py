@@ -1,0 +1,290 @@
+"""
+Sanatan Drishti - plans and pricing.
+
+One place that defines what each tier costs and what it unlocks, so the
+website, the API and the admin panel can never disagree with each other.
+
+Currency note
+-------------
+The product is priced in Indian rupees. The dollar figure shown on the
+pricing page is a CONVERSION for reference, not a separate price, and
+it moves with the exchange rate. The rate below is a stored snapshot -
+update USD_PER_INR_RATE in .env (or here) when it drifts.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Dict, List
+
+import config
+
+
+# ======================================================================
+# EXCHANGE RATE
+# ======================================================================
+
+# INR per 1 USD. Snapshot taken 21 September 2026 (mid-market, Wise).
+DEFAULT_INR_PER_USD = 95.78
+
+# These used to be read from config.py. Removing the payment system
+# removed those settings, and the references left behind raised
+# AttributeError at import - which took the whole API down, because
+# deps.py imports this module. They are constants here now: nothing is
+# sold through the product any more, so the figures exist only for the
+# legacy marketing pages that still quote them.
+INR_PER_USD = DEFAULT_INR_PER_USD
+
+RATE_AS_OF = "21 September 2026"
+
+
+def inr_to_usd(amount_inr: float) -> float:
+    return round(amount_inr / INR_PER_USD, 2)
+
+
+def format_inr(amount: float) -> str:
+    """Indian digit grouping: 5000 -> 5,000 ; 150000 -> 1,50,000."""
+
+    whole = int(round(amount))
+
+    text = str(whole)
+
+    if len(text) <= 3:
+        return f"₹{text}"
+
+    head, tail = text[:-3], text[-3:]
+
+    groups = []
+
+    while len(head) > 2:
+        groups.insert(0, head[-2:])
+        head = head[:-2]
+
+    if head:
+        groups.insert(0, head)
+
+    return "₹" + ",".join(groups + [tail])
+
+
+# ======================================================================
+# WHAT EACH SECTION IS WORTH
+# ======================================================================
+
+ALL_SECTIONS = [
+    "Birth Profile",
+    "Lagna / Ascendant",
+    "Personality",
+    "Present Life",
+    "Future / Destiny Themes",
+    "Karma Yoga / Life Purpose",
+    "Career",
+    "Wealth",
+    "Marriage",
+    "Family",
+    "Spiritual / Sanatan Guidance",
+    "Cautions",
+    "Strengths and Potential",
+    "Dasha",
+]
+
+# The free tier gets a real, useful taste - enough to trust the
+# calculation - and stops before the sections people actually buy.
+FREE_SECTIONS = [
+    "Birth Profile",
+    "Lagna / Ascendant",
+    "Personality",
+]
+
+
+# ======================================================================
+# PLANS
+# ======================================================================
+
+@dataclass(frozen=True)
+class Plan:
+    id: str
+    name: str
+    tagline: str
+    price_inr_month: int
+    reports_per_month: int          # 0 = unlimited
+    sections: List[str]
+    kundli: bool
+    technical_chart: bool
+    api_access: bool
+    # "b2c" for individuals, "b2b" for businesses. The pricing page
+    # keeps the two apart so nobody has to work out which is which.
+    audience: str = "b2c"
+    # True when the price is a starting point that a conversation
+    # customises, rather than a fixed self-serve amount.
+    customisable: bool = False
+    features: List[str] = field(default_factory=list)
+
+    @property
+    def price_usd_month(self) -> float:
+        return inr_to_usd(self.price_inr_month)
+
+    @property
+    def price_inr_display(self) -> str:
+        return format_inr(self.price_inr_month)
+
+    @property
+    def price_usd_display(self) -> str:
+        return f"${self.price_usd_month:,.2f}"
+
+    def as_dict(self) -> Dict:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "tagline": self.tagline,
+            "price_inr_month": self.price_inr_month,
+            "price_inr_display": self.price_inr_display,
+            "price_usd_month": self.price_usd_month,
+            "price_usd_display": self.price_usd_display,
+            "reports_per_month": self.reports_per_month,
+            "sections": self.sections,
+            "locked_sections": [
+                section for section in ALL_SECTIONS
+                if section not in self.sections
+            ],
+            "kundli": self.kundli,
+            "technical_chart": self.technical_chart,
+            "api_access": self.api_access,
+            "audience": self.audience,
+            "customisable": self.customisable,
+            "features": self.features,
+        }
+
+
+FREE = Plan(
+    id="free",
+    name="Free",
+    tagline="See your real chart before you pay for anything.",
+    price_inr_month=0,
+    reports_per_month=3,
+    audience="b2c",
+    sections=FREE_SECTIONS,
+    kundli=True,
+    technical_chart=False,
+    api_access=False,
+    features=[
+        "Accurate sidereal chart calculation",
+        "North and South Indian kundli",
+        "Birth Profile, Lagna and Personality",
+        "3 reports per month",
+    ],
+)
+
+
+PREMIUM = Plan(
+    id="premium",
+    name="Personal Premium",
+    tagline="Your complete reading, and every number behind it.",
+    price_inr_month=500,
+    reports_per_month=0,
+    sections=ALL_SECTIONS,
+    kundli=True,
+    technical_chart=True,
+    api_access=False,
+    audience="b2c",
+    features=[
+        "All 14 interpretation sections",
+        "Full technical chart data",
+        "Vimshottari dasha timeline with dates",
+        "Graha drishti and complete angle tables",
+        "Planetary positions on the horizon at your birth moment",
+        "Unlimited reports for you and your family",
+        "Printable, PDF-ready layout",
+    ],
+)
+
+# The plan used to be called "pro". Old API keys and saved links still
+# say pro, so the name keeps working and resolves to the same plan.
+PRO = PREMIUM
+
+
+BUSINESS = Plan(
+    id="business",
+    name="Business / API",
+    tagline="Put Sanatan Drishti inside your own product.",
+    price_inr_month=5000,
+    reports_per_month=0,
+    sections=ALL_SECTIONS,
+    kundli=True,
+    technical_chart=True,
+    api_access=True,
+    audience="b2b",
+    customisable=True,
+    features=[
+        "REST API with your own secure key",
+        "Full report as Markdown, chart as JSON",
+        "Kundli SVG you can embed directly in your pages",
+        "Per-key usage metering and monthly limits",
+        "Integration support while you build",
+        "Customisation: sections, wording, formats, volume limits",
+    ],
+)
+
+
+# What a visitor to the public demo gets.
+#
+# FREE above was a paywall tier: three sections, then a payment page.
+# There is no payment page any more, and a business evaluating the
+# agent has to see the whole thing work - a truncated report
+# demonstrates the paywall, not the product. So the demo tier is the
+# complete report, with a monthly ceiling that exists only so one
+# script cannot spend the model budget in an afternoon.
+DEMO = Plan(
+    id="demo",
+    name="Public demo",
+    tagline="The complete agent, for evaluation.",
+    price_inr_month=0,
+    reports_per_month=25,
+    sections=ALL_SECTIONS,
+    kundli=True,
+    technical_chart=True,
+    api_access=False,
+    audience="b2c",
+    features=[
+        "Every interpretation section",
+        "North and South Indian kundli",
+        "Full technical chart data and dasha timeline",
+    ],
+)
+
+
+PLANS: Dict[str, Plan] = {
+    DEMO.id: DEMO,
+    FREE.id: FREE,
+    PREMIUM.id: PREMIUM,
+    BUSINESS.id: BUSINESS,
+    # Legacy name, same plan.
+    "pro": PREMIUM,
+}
+
+
+# The two self-serve plans an individual chooses between, and the one
+# business plan, kept apart deliberately - a company evaluating the API
+# should not have to read past personal pricing, and vice versa.
+B2C_PLANS = [FREE, PREMIUM]
+
+B2B_PLANS = [BUSINESS]
+
+
+def get(plan_id: str | None) -> Plan:
+    return PLANS.get((plan_id or "demo").lower(), DEMO)
+
+
+def public_catalogue() -> Dict:
+    return {
+        "currency": {
+            "inr_per_usd": INR_PER_USD,
+            "as_of": RATE_AS_OF,
+            "note": (
+                "Prices are charged in Indian rupees. The dollar figure "
+                "is an indicative conversion and moves with the rate."
+            ),
+        },
+        "plans": [plan.as_dict() for plan in (FREE, PREMIUM, BUSINESS)],
+        "b2c": [plan.as_dict() for plan in B2C_PLANS],
+        "b2b": [plan.as_dict() for plan in B2B_PLANS],
+    }

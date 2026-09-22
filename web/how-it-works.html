@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How It Works — Ephemeris, Lahiri Ayanamsa &amp; Whole-Sign Houses</title>
+<meta name="description" content="How your birth date, time and place become a sidereal Vedic chart: ephemeris positions, Lahiri ayanamsa, Lagna calculation, whole-sign houses and Vimshottari dasha.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://sanatandrishti.example/how-it-works">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Sanatan Drishti">
+<meta property="og:title" content="How It Works — Ephemeris, Lahiri Ayanamsa &amp; Whole-Sign Houses">
+<meta property="og:description" content="How your birth date, time and place become a sidereal Vedic chart: ephemeris positions, Lahiri ayanamsa, Lagna calculation, whole-sign houses and Vimshottari dasha.">
+<meta property="og:url" content="https://sanatandrishti.example/how-it-works">
+<meta property="og:locale" content="en_IN">
+
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="How It Works — Ephemeris, Lahiri Ayanamsa &amp; Whole-Sign Houses">
+<meta name="twitter:description" content="How your birth date, time and place become a sidereal Vedic chart: ephemeris positions, Lahiri ayanamsa, Lagna calculation, whole-sign houses and Vimshottari dasha.">
+
+<meta name="theme-color" content="#4a0f1f">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%234a0f1f'/><text y='72' x='50' text-anchor='middle' font-size='62' fill='%23e0b350'>&#2384;</text></svg>">
+<link rel="stylesheet" href="/static/app.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://sanatandrishti.example"},{"@type":"ListItem","position":2,"name":"How It Works","item":"https://sanatandrishti.example/how-it-works"}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true">&#2384;</span>
+      <span>Sanatan Drishti<small>Jyotish &middot; calculated</small></span>
+    </a>
+    <button class="nav-toggle" type="button" aria-expanded="false"
+            aria-label="Menu">&#9776;</button>
+    <nav class="nav-links" aria-label="Main">
+      <a href="/">Home</a><a href="/demo">Live Demo</a><a href="/report">Reports</a><a href="/sample">Sample</a><a href="/how-it-works" aria-current="page">How It Works</a><a href="/business">Business / API</a><a href="/faq">FAQ</a><a class="btn btn-primary btn-sm" href="/report">Get your chart</a>
+    </nav>
+  </div>
+</header>
+<main id="main">
+<section class="tight">
+  <div class="wrap-narrow">
+    <p class="eyebrow">Method</p>
+    <h1>How Sanatan Drishti calculates your chart</h1>
+    <p class="lede">No part of this is a secret. If you know Jyotish you
+      will recognise every step, and if you do not, this page is the
+      short version of what happens between your birth details and your
+      report.</p>
+  </div>
+</section>
+
+<section class="tight">
+  <div class="wrap-narrow">
+    <h2>1. Your birth moment becomes a precise instant</h2>
+    <p>Your birth place is resolved to coordinates, and the timezone
+      that applied <em>at that place on that date</em> is looked up
+      &mdash; which matters, because timezone rules have changed over
+      the decades. Your local birth time is converted to Universal Time
+      and then to a Julian Day, the continuous count astronomers use.</p>
+
+    <h2>2. Planetary positions come from an ephemeris</h2>
+    <p>For that instant, the geocentric position of each graha is
+      computed from astronomical position data: the Sun, Moon, Mars,
+      Mercury, Jupiter, Venus and Saturn, plus Rahu and Ketu as the mean
+      lunar nodes. These are the same positions an astronomer would
+      compute. Nothing is approximated from a table of dates.</p>
+
+    <h2>3. Tropical becomes sidereal</h2>
+    <p>Those positions are tropical &mdash; measured from the moving
+      equinox. Jyotish works sidereal, measured against the fixed stars.
+      The difference is the ayanamsa, currently around 24 degrees and
+      growing by about fifty arc seconds a year. We use the Lahiri
+      (Chitrapaksha) ayanamsa, the Indian government standard.</p>
+
+    <h2>4. The Lagna is derived from your exact minute</h2>
+    <p>The ascendant is the point of the ecliptic rising on the eastern
+      horizon at your birth moment. It depends on the local sidereal
+      time and the latitude of your birth place, and it moves about one
+      degree every four minutes &mdash; which is why birth time matters
+      more than any other input you give us.</p>
+
+    <div class="card card-quiet">
+      <h3>A correction worth knowing about</h3>
+      <p>The original engine in this project returned the Descendant
+        rather than the Ascendant &mdash; exactly 180 degrees out. It
+        was found by testing the formula against equator cases where the
+        right answer is known by geometry alone, and confirmed by
+        checking that the corrected value puts the Midheaven in the
+        tenth house, where it must be.</p>
+      <p class="small muted">Charts generated before that fix were
+        wrong. This is the kind of thing most sites would quietly
+        correct. We would rather you knew it is the sort of thing we
+        check for.</p>
+    </div>
+
+    <h2>5. Houses, nakshatras and dasha</h2>
+    <p>Houses are whole-sign: the rashi holding the Lagna is the first
+      house, the next rashi the second, and so on, as classical texts
+      use. Each graha's nakshatra and pada come from its sidereal
+      longitude. The Vimshottari dasha sequence starts from the Moon's
+      nakshatra lord and is run forward to find the period operating
+      now.</p>
+
+    <h2>6. Only then is anything written</h2>
+    <p>The calculated chart is handed to a language model as fixed
+      facts, with instructions that it may interpret them and may not
+      alter them. It cannot compute a position, adjust a degree, or
+      invent a yoga that the engine did not find. If something was not
+      calculated, the report says so rather than filling the gap.</p>
+
+    <p>This is also why a busy moment at the model provider costs you
+      the reading but never the chart: if the model cannot be reached,
+      you still receive your complete calculated kundli.</p>
+
+    <h2>What we do not do</h2>
+    <ul>
+      <li>No predictions of guaranteed events, and no dates for marriage
+        or death.</li>
+      <li>No medical, legal or financial advice.</li>
+      <li>No remedies sold as forcing an outcome.</li>
+      <li>No divisional charts or transit work that the engine does not
+        actually compute &mdash; if it is not calculated, it is not in
+        your report.</li>
+    </ul>
+
+    <div class="rule"><span>&#10058;</span></div>
+
+    <div class="center">
+      <a class="btn btn-primary" href="/report">Generate your chart</a>
+    </div>
+  </div>
+</section>
+</main><footer class="footer">
+  <div class="mandala" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <h4>Sanatan Drishti</h4>
+        <p>Vedic birth charts calculated from real ephemeris data &mdash;
+           sidereal positions, Lahiri ayanamsa, whole-sign houses &mdash;
+           and read in the traditional way.</p>
+        <ul></ul>
+      </div>
+      <div><h4>The agent</h4><ul><li><a href="/demo">Live demo</a></li><li><a href="/report">Generate a report</a></li><li><a href="/sample">See a sample</a></li></ul></div><div><h4>Understand</h4><ul><li><a href="/how-it-works">How it works</a></li><li><a href="/faq">Questions</a></li></ul></div><div><h4>Business</h4><ul><li><a href="/business">API and integration</a></li><li><a href="/business#endpoints">API reference</a></li><li><a href="/contact">Request a demo</a></li></ul></div>
+    </div>
+
+    <div class="disclaimer">
+      <strong>What this is, plainly.</strong>
+      The planetary positions in every report are astronomical
+      calculations and can be checked against any ephemeris. Their
+      meanings are traditional Jyotish interpretation, offered for
+      reflection. Nothing here is medical, legal or financial advice,
+      and no report predicts a guaranteed event.
+    </div>
+
+    <div class="footer-bottom">
+      <span>&copy; 2026 Sanatan Drishti. All rights reserved.</span>
+      <span>Charts calculated in India &middot; Prices in INR</span>
+    </div>
+  </div>
+</footer>
+<script src="/static/app.js"></script>
+
+</body>
+</html>

@@ -1,0 +1,58 @@
+# Sanatan Drishti - Render blueprint.
+#
+# With this file in the repository, Render's "New > Blueprint" reads it
+# and creates the service already configured. You still type the three
+# secrets by hand, because secrets do not belong in a repository.
+#
+# Full walkthrough: DEPLOY.md
+
+services:
+  - type: web
+    name: sanatan-drishti
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: singapore          # closest Render region to India
+    healthCheckPath: /api/health
+
+    envVars:
+      # Behind Render's load balancer every request arrives from the
+      # same internal address. Without this the free-plan quota would
+      # count every visitor in the world as one person, and the third
+      # report ever generated would be the last.
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"
+
+      # The free instance has no disk. This path is ordinary container
+      # storage: it works, and it is wiped on every restart and deploy.
+      # DEPLOY.md explains what that costs and when to fix it.
+      - key: DATABASE_PATH
+        value: /data/sanatan_drishti.db
+
+      # A ceiling per visitor per day, on top of the monthly free plan,
+      # so one script cannot spend a month of model budget in an hour.
+      - key: FREE_DAILY_REPORT_LIMIT
+        value: "3"
+
+      # Typed into the Render dashboard, never stored here.
+      # sync: false means "ask me, do not read it from this file".
+      #
+      # GEMINI_API_KEY   the agent's model. Optional if you would rather
+      #                  add a provider in the control panel after the
+      #                  first deploy - but then the agent is offline
+      #                  until you do.
+      # ADMIN_TOKEN      opens the control panel. At least 24 random
+      #                  characters, or the panel stays shut on a public
+      #                  address.
+      # SD_SECRET_KEY    encrypts the API keys you add in the panel.
+      #                  Set it, and you can change ADMIN_TOKEN later
+      #                  without losing those credentials.
+      # PUBLIC_BASE_URL  you only know this after the first deploy.
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: ADMIN_TOKEN
+        sync: false
+      - key: SD_SECRET_KEY
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false

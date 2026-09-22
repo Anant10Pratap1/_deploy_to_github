@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Generate Your Vedic Birth Chart &amp; Kundli | Sanatan Drishti</title>
+<meta name="description" content="Enter your date, time and place of birth for a sidereal Vedic chart with North and South Indian kundli and a traditional Jyotish reading. Free.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://sanatandrishti.example/report">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Sanatan Drishti">
+<meta property="og:title" content="Generate Your Vedic Birth Chart &amp; Kundli | Sanatan Drishti">
+<meta property="og:description" content="Enter your date, time and place of birth for a sidereal Vedic chart with North and South Indian kundli and a traditional Jyotish reading. Free.">
+<meta property="og:url" content="https://sanatandrishti.example/report">
+<meta property="og:locale" content="en_IN">
+
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Generate Your Vedic Birth Chart &amp; Kundli | Sanatan Drishti">
+<meta name="twitter:description" content="Enter your date, time and place of birth for a sidereal Vedic chart with North and South Indian kundli and a traditional Jyotish reading. Free.">
+
+<meta name="theme-color" content="#4a0f1f">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%234a0f1f'/><text y='72' x='50' text-anchor='middle' font-size='62' fill='%23e0b350'>&#2384;</text></svg>">
+<link rel="stylesheet" href="/static/app.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://sanatandrishti.example"},{"@type":"ListItem","position":2,"name":"Reports","item":"https://sanatandrishti.example/report"}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true">&#2384;</span>
+      <span>Sanatan Drishti<small>Jyotish &middot; calculated</small></span>
+    </a>
+    <button class="nav-toggle" type="button" aria-expanded="false"
+            aria-label="Menu">&#9776;</button>
+    <nav class="nav-links" aria-label="Main">
+      <a href="/">Home</a><a href="/demo">Live Demo</a><a href="/report" aria-current="page">Reports</a><a href="/sample">Sample</a><a href="/how-it-works">How It Works</a><a href="/business">Business / API</a><a href="/faq">FAQ</a><a class="btn btn-primary btn-sm" href="/report">Get your chart</a>
+    </nav>
+  </div>
+</header>
+<main id="main">
+<section class="tight">
+  <div class="wrap-narrow center">
+    <p class="eyebrow">Your chart</p>
+    <h1>Generate your Vedic birth chart</h1>
+    <p class="lede">Four details. Your kundli is calculated from
+      astronomical data for that exact moment, then read in the
+      traditional way.</p>
+  </div>
+</section>
+
+<section class="tight">
+  <div class="wrap-narrow">
+    <h2 class="center" style="font-size:1.3rem">Your birth details</h2>
+    <div class="card">
+      <form class="birth" id="birth-form" autocomplete="off" novalidate>
+  <div class="field">
+    <label for="name">Full name</label>
+    <input id="name" name="name" required autocomplete="name"
+           placeholder="e.g. Anant Pratap Singh">
+  </div>
+
+  <div class="row">
+    <div class="field">
+      <label for="dob">Date of birth</label>
+      <input id="dob" name="dob" type="date" required>
+    </div>
+
+    <div class="field">
+      <label for="time-hour">Time of birth</label>
+      <div class="time-group">
+        <select id="time-hour" data-time-hour required aria-label="Hour"></select>
+        <select id="time-minute" data-time-minute required aria-label="Minute"></select>
+        <div class="meridiem">
+          <input type="radio" name="meridiem" id="am" value="AM"
+                 data-time-meridiem checked>
+          <label for="am">AM</label>
+          <input type="radio" name="meridiem" id="pm" value="PM"
+                 data-time-meridiem>
+          <label for="pm">PM</label>
+        </div>
+      </div>
+      <span class="hint">As exact as you can &mdash; the Lagna moves
+        about one degree every four minutes.</span>
+    </div>
+  </div>
+
+  <div class="field">
+    <label for="pob">Place of birth</label>
+    <input id="pob" name="pob" required autocomplete="off"
+           placeholder="e.g. Lucknow, India">
+    <span class="hint">City and country. We look up the coordinates and
+      the historical timezone for that date.</span>
+  </div>
+
+  <button class="btn btn-primary btn-block" id="go" type="submit">
+    Generate my Sanatan Drishti report
+  </button>
+</form>
+      <div id="status" class="status"></div>
+    </div>
+
+    <p class="tiny muted center" style="margin-top:14px">
+      <span id="plan-note">Demonstration &mdash; your full kundli and
+      the complete reading.</span>
+      <a href="/demo">Try the live agent</a>.
+    </p>
+
+    <details class="faq" style="margin-top:22px" id="token-panel">
+      <summary>Already subscribed? Enter your access token</summary>
+      <div class="answer">
+        <p>Paste the token you received after your payment was
+          confirmed. It is kept in this browser only and sent to this
+          site alone.</p>
+        <div class="field">
+          <label for="token">Access token</label>
+          <input id="token" placeholder="sd_sub_..." autocomplete="off">
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn btn-primary btn-sm" type="button" id="save-token">
+            Unlock my full reports</button>
+          <button class="btn btn-ghost btn-sm" type="button" id="clear-token">
+            Forget it</button>
+        </div>
+        <div id="token-status" class="status"></div>
+      </div>
+    </details>
+  </div>
+</section>
+
+<section id="report-section" class="tight" style="display:none">
+  <div class="wrap">
+    <h2 class="center" style="font-size:1.3rem">Your report</h2>
+    <div class="toolbar no-print">
+      <button class="btn btn-ghost btn-sm" type="button" id="print">
+        Print / Save PDF</button>
+      <button class="btn btn-ghost btn-sm" type="button" id="copy">
+        Copy text</button>
+    </div>
+    <div class="card doc" id="doc"></div>
+    <div id="upsell"></div>
+  </div>
+</section>
+</main><footer class="footer">
+  <div class="mandala" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <h4>Sanatan Drishti</h4>
+        <p>Vedic birth charts calculated from real ephemeris data &mdash;
+           sidereal positions, Lahiri ayanamsa, whole-sign houses &mdash;
+           and read in the traditional way.</p>
+        <ul></ul>
+      </div>
+      <div><h4>The agent</h4><ul><li><a href="/demo">Live demo</a></li><li><a href="/report">Generate a report</a></li><li><a href="/sample">See a sample</a></li></ul></div><div><h4>Understand</h4><ul><li><a href="/how-it-works">How it works</a></li><li><a href="/faq">Questions</a></li></ul></div><div><h4>Business</h4><ul><li><a href="/business">API and integration</a></li><li><a href="/business#endpoints">API reference</a></li><li><a href="/contact">Request a demo</a></li></ul></div>
+    </div>
+
+    <div class="disclaimer">
+      <strong>What this is, plainly.</strong>
+      The planetary positions in every report are astronomical
+      calculations and can be checked against any ephemeris. Their
+      meanings are traditional Jyotish interpretation, offered for
+      reflection. Nothing here is medical, legal or financial advice,
+      and no report predicts a guaranteed event.
+    </div>
+
+    <div class="footer-bottom">
+      <span>&copy; 2026 Sanatan Drishti. All rights reserved.</span>
+      <span>Charts calculated in India &middot; Prices in INR</span>
+    </div>
+  </div>
+</footer>
+<script src="/static/app.js"></script>
+
+<script>
+(function () {
+  "use strict";
+
+  var form    = document.getElementById("birth-form");
+  var button  = document.getElementById("go");
+  var status  = document.getElementById("status");
+  var section = document.getElementById("report-section");
+  var doc     = document.getElementById("doc");
+  var upsell  = document.getElementById("upsell");
+  var planNote = document.getElementById("plan-note");
+  var raw = "";
+
+  SD.fillTimeSelects(
+    document.getElementById("time-hour"),
+    document.getElementById("time-minute")
+  );
+
+  // Default to a readable time rather than 1:00 AM.
+  document.getElementById("time-hour").value = "12";
+  document.getElementById("time-minute").value = "0";
+
+  function reflectPlan() {
+    if (!SD.getToken()) return;
+    SD.get("/api/me").then(function (me) {
+      if (me.plan === "free") return;
+      planNote.innerHTML = "<strong>" + me.plan_name + " unlocked</strong> " +
+        "\u2014 all " + me.sections + " sections and the full technical data.";
+    }).catch(function () { /* fall back to the free-plan wording */ });
+  }
+  reflectPlan();
+
+  document.getElementById("save-token").addEventListener("click", function () {
+    var value = document.getElementById("token").value.trim();
+    var box = document.getElementById("token-status");
+
+    if (!value) { SD.say(box, "err", "Paste your token first."); return; }
+
+    SD.busy(box, "Checking that token\u2026");
+    SD.setToken(value);
+
+    // Ask the server what this token is worth. /api/me is the endpoint
+    // that actually reads it - /api/chart is public and would accept
+    // anything, including nonsense.
+    SD.get("/api/me").then(function (me) {
+      if (me.plan === "free") {
+        SD.setToken("");
+        SD.say(box, "err",
+          "That token did not unlock anything. Check you pasted all of it.");
+        return;
+      }
+      SD.say(box, "ok",
+        "<strong>" + me.plan_name + " unlocked.</strong> All " +
+        me.sections + " sections" +
+        (me.expires_at ? ", until " + me.expires_at.slice(0, 10) : "") + ".");
+      reflectPlan();
+    }).catch(function (error) {
+      SD.setToken("");
+      SD.say(box, "err", error.message);
+    });
+  });
+
+  document.getElementById("clear-token").addEventListener("click", function () {
+    SD.setToken("");
+    document.getElementById("token").value = "";
+    SD.say(document.getElementById("token-status"), "info",
+           "Token removed from this browser.");
+    planNote.textContent =
+      "Free plan \u2014 your full kundli plus Birth Profile, Lagna and Personality.";
+  });
+
+  form.addEventListener("submit", function (event) {
+    event.preventDefault();
+
+    var birthTime = SD.readBirthTime(form);
+
+    if (!birthTime) {
+      SD.say(status, "err", "Please choose an hour, a minute and AM or PM.");
+      return;
+    }
+
+    var payload = {
+      name:          document.getElementById("name").value.trim(),
+      date_of_birth: document.getElementById("dob").value,
+      birth_time:    birthTime,
+      birth_place:   document.getElementById("pob").value.trim()
+    };
+
+    if (!payload.name || !payload.date_of_birth || !payload.birth_place) {
+      SD.say(status, "err", "Please fill in your name, date and place of birth.");
+      return;
+    }
+
+    button.disabled = true;
+    upsell.innerHTML = "";
+    SD.busy(status, "Looking up your birth place, computing the chart, " +
+                    "then writing the reading\u2026");
+    section.style.display = "none";
+
+    SD.post("/api/report", payload, null, 120000)
+      .then(function (data) {
+        raw = data.report_markdown;
+        doc.innerHTML = SD.renderMarkdown(raw);
+        section.style.display = "block";
+        status.className = "status";
+        status.innerHTML = "";
+
+        if (data.reading_unavailable) {
+          SD.say(status, "wait",
+            "Your chart is complete. The written reading could not be " +
+            "generated just now \u2014 submit again in a minute for it.");
+        }
+
+        showUpsell(data);
+        section.scrollIntoView({ behavior: "smooth", block: "start" });
+      })
+      .catch(function (error) {
+        SD.say(status, "err", error.message);
+      })
+      .finally(function () { button.disabled = false; });
+  });
+
+  function showUpsell(data) {
+    if (data.plan !== "free") return;
+
+    var locked = (data.chart && data.chart.locked_sections) || [];
+
+    SD.get("/api/plans").then(function (catalogue) {
+      var premium = catalogue.plans.filter(function (p) {
+        return p.id === "premium";
+      })[0];
+      if (!premium) return;
+
+      var items = premium.sections.filter(function (s) {
+        return data.sections.indexOf(s) === -1;
+      }).map(function (s) { return "<li>" + s + "</li>"; }).join("");
+
+      upsell.innerHTML =
+        '<div class="locked-panel">' +
+          "<h3>The rest of your reading</h3>" +
+          "<p>Your chart above is fully calculated \u2014 nothing about " +
+          "it is a preview. The reading stops after " + data.sections.length +
+          " of 14 sections on the free plan.</p>" +
+          '<ul class="locked-list">' + items + "</ul>" +
+          '<a class="btn btn-primary" href="/contact">' +
+            "Talk to us about full access</a>" +
+          '<p class="tiny muted" style="margin-top:12px">about ' +
+            premium.price_usd_display + " per month \u00b7 " +
+            "thirty days, no automatic renewal</p>" +
+        "</div>";
+    }).catch(function () { /* the report still stands on its own */ });
+  }
+
+  document.getElementById("print").addEventListener("click", function () {
+    window.print();
+  });
+
+  document.getElementById("copy").addEventListener("click", function () {
+    SD.copy(raw || doc.innerText, document.getElementById("copy"));
+  });
+})();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control Panel — Sanatan Drishti</title>
+<meta name="description" content="Operator panel.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#4a0f1f">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%234a0f1f'/><text y='72' x='50' text-anchor='middle' font-size='62' fill='%23e0b350'>&#2384;</text></svg>">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  .adm-shell   { max-width:1180px; margin:0 auto; padding:28px 20px 80px; }
+  .adm-head    { display:flex; flex-wrap:wrap; gap:14px; align-items:center;
+                 justify-content:space-between; margin-bottom:22px; }
+  .adm-head h1 { font-size:1.55rem; margin:0; }
+
+  .adm-tabs    { display:flex; flex-wrap:wrap; gap:4px; border-bottom:2px solid var(--line);
+                 margin-bottom:26px; }
+  .adm-tab     { appearance:none; background:none; border:0; cursor:pointer;
+                 font:inherit; font-size:.94rem; padding:11px 16px;
+                 color:var(--ink-soft); border-bottom:2px solid transparent;
+                 margin-bottom:-2px; border-radius:6px 6px 0 0; }
+  .adm-tab:hover   { background:var(--wine-mist); color:var(--wine); }
+  .adm-tab[aria-selected="true"] { color:var(--wine); font-weight:600;
+                 border-bottom-color:var(--gold); background:var(--wine-mist); }
+
+  .adm-panel   { display:none; }
+  .adm-panel.on{ display:block; }
+
+  .adm-grid    { display:grid; gap:16px;
+                 grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); }
+  .adm-stat    { background:var(--parchment); border:1px solid var(--line);
+                 border-radius:var(--radius); padding:16px 18px; }
+  .adm-stat b  { display:block; font-size:1.6rem; font-family:var(--serif);
+                 color:var(--wine); line-height:1.2; }
+  .adm-stat span{ display:block; font-size:.78rem; text-transform:uppercase;
+                 letter-spacing:.06em; color:var(--ink-faint); margin-bottom:5px; }
+  .adm-stat em { font-style:normal; font-size:.8rem; color:var(--ink-faint); }
+
+  .pill        { display:inline-block; font-size:.72rem; font-weight:600;
+                 letter-spacing:.04em; text-transform:uppercase;
+                 padding:3px 9px; border-radius:999px; vertical-align:middle; }
+  .pill-ok     { background:#e4f1ea; color:var(--ok); }
+  .pill-warn   { background:#fbeeda; color:var(--warn); }
+  .pill-bad    { background:#f9e4e4; color:var(--danger); }
+  .pill-mute   { background:var(--ivory-warm); color:var(--ink-faint); }
+
+  .int-card    { background:var(--parchment); border:1px solid var(--line);
+                 border-radius:var(--radius); padding:18px 20px; margin-bottom:14px; }
+  .int-card.active { border-color:var(--gold); box-shadow:0 0 0 2px rgba(200,149,43,.16); }
+  .int-top     { display:flex; flex-wrap:wrap; gap:10px; align-items:baseline;
+                 justify-content:space-between; }
+  .int-top h3  { margin:0; font-size:1.06rem; }
+  .int-meta    { font-size:.83rem; color:var(--ink-faint); margin:7px 0 0; }
+  .int-meta code { background:var(--ivory-warm); padding:1px 6px; border-radius:4px;
+                 font-family:var(--mono); font-size:.86em; }
+  .int-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
+
+  .field       { margin-bottom:15px; }
+  .field label { display:block; font-size:.86rem; font-weight:600;
+                 margin-bottom:5px; color:var(--ink); }
+  .field input, .field select, .field textarea {
+                 width:100%; padding:9px 11px; font:inherit; font-size:.93rem;
+                 border:1px solid var(--line-strong); border-radius:var(--radius-sm);
+                 background:var(--parchment); color:var(--ink); }
+  .field textarea { min-height:110px; resize:vertical; font-family:var(--mono);
+                 font-size:.84rem; line-height:1.55; }
+  .field input:focus, .field select:focus, .field textarea:focus {
+                 outline:2px solid var(--gold); outline-offset:1px; border-color:var(--gold); }
+  .field .hint { font-size:.79rem; color:var(--ink-faint); margin-top:4px; }
+
+  .adm-table   { width:100%; border-collapse:collapse; font-size:.9rem; }
+  .adm-table th{ text-align:left; font-size:.75rem; text-transform:uppercase;
+                 letter-spacing:.05em; color:var(--ink-faint);
+                 border-bottom:1px solid var(--line-strong); padding:8px 10px; }
+  .adm-table td{ padding:10px; border-bottom:1px solid var(--line);
+                 vertical-align:top; }
+
+  .note        { padding:12px 15px; border-radius:var(--radius-sm);
+                 font-size:.87rem; margin:14px 0; border-left:3px solid; }
+  .note-info   { background:var(--wine-mist); border-color:var(--wine-soft); }
+  .note-warn   { background:#fdf3e3; border-color:var(--warn); }
+  .note-bad    { background:#fbeaea; border-color:var(--danger); }
+  .note-ok     { background:#e9f3ee; border-color:var(--ok); }
+
+  .muted-empty { color:var(--ink-faint); font-size:.9rem; padding:20px 0; }
+  .row-2       { display:grid; gap:14px; grid-template-columns:1fr 1fr; }
+  @media (max-width:640px){ .row-2 { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true">&#2384;</span>
+      <span>Sanatan Drishti<small>control panel</small></span>
+    </a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-label="Menu">&#9776;</button>
+    <nav class="nav-links" aria-label="Main">
+      <a href="/">Home</a><a href="/demo">Agent Demo</a><a href="/business">Business / API</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+<div class="adm-shell">
+
+  <!-- ============================ GATE ============================ -->
+  <div id="gate" class="card" style="max-width:440px;margin:50px auto">
+    <h1 style="font-size:1.5rem;margin-top:0">Control panel</h1>
+    <p class="small muted">Manage model providers, connected services,
+      the agent's instructions and incoming enquiries. Your token is
+      held for this tab only and is never written to disk.</p>
+    <form id="gate-form" novalidate>
+      <div class="field">
+        <label for="admin-token">Admin token</label>
+        <input id="admin-token" type="password" required autocomplete="current-password">
+      </div>
+      <button class="btn btn-primary btn-block" type="submit">Open panel</button>
+    </form>
+    <div id="gate-status" class="status"></div>
+  </div>
+
+  <!-- ============================ PANEL ============================ -->
+  <div id="panel" hidden>
+
+    <div class="adm-head">
+      <h1>Control panel</h1>
+      <div style="display:flex;gap:8px;align-items:center">
+        <span id="agent-pill" class="pill pill-mute">checking…</span>
+        <button class="btn btn-ghost btn-sm" type="button" id="refresh">Refresh</button>
+        <button class="btn btn-ghost btn-sm" type="button" id="lock">Lock</button>
+      </div>
+    </div>
+
+    <div class="adm-tabs" role="tablist">
+      <button class="adm-tab" role="tab" data-tab="overview"     aria-selected="true">Overview</button>
+      <button class="adm-tab" role="tab" data-tab="integrations" aria-selected="false">Integrations</button>
+      <button class="adm-tab" role="tab" data-tab="agent"        aria-selected="false">Agent</button>
+      <button class="adm-tab" role="tab" data-tab="enquiries"    aria-selected="false">Enquiries</button>
+      <button class="adm-tab" role="tab" data-tab="keys"         aria-selected="false">API keys</button>
+    </div>
+
+    <!-- ---------------------- OVERVIEW ---------------------- -->
+    <section class="adm-panel on" data-panel="overview">
+      <div class="adm-grid" id="stats"></div>
+      <div id="health-notes"></div>
+    </section>
+
+    <!-- -------------------- INTEGRATIONS -------------------- -->
+    <section class="adm-panel" data-panel="integrations">
+
+      <div id="vault-note"></div>
+
+      <h2 style="font-size:1.15rem;margin:18px 0 6px">Model providers</h2>
+      <p class="small muted" style="margin-top:0">The agent runs on the
+        one marked <strong>Active</strong>. Switching takes effect on the
+        next message — no restart, no redeploy.</p>
+      <div id="llm-list"></div>
+
+      <h2 style="font-size:1.15rem;margin:30px 0 6px">Your own services</h2>
+      <p class="small muted" style="margin-top:0">Each enabled service
+        becomes a tool the agent can call, described by the text you
+        write. This is how it reaches your business systems without a
+        code change.</p>
+      <div id="endpoint-list"></div>
+
+      <div class="card" style="margin-top:28px">
+        <h2 style="font-size:1.1rem;margin-top:0">Add or update an integration</h2>
+        <form id="int-form" novalidate>
+          <div class="row-2">
+            <div class="field">
+              <label for="int-type">Kind</label>
+              <select id="int-type"></select>
+              <div class="hint" id="int-type-help"></div>
+            </div>
+            <div class="field">
+              <label for="int-key">Reference name</label>
+              <input id="int-key" placeholder="e.g. groq-llama" autocomplete="off">
+              <div class="hint">Letters, numbers, - and _. Reusing a name updates it.</div>
+            </div>
+          </div>
+          <div class="field">
+            <label for="int-label">Display name</label>
+            <input id="int-label" placeholder="What you want to call it" autocomplete="off">
+          </div>
+          <div id="int-fields"></div>
+          <div class="field" style="margin-bottom:10px">
+            <label style="font-weight:400;font-size:.88rem">
+              <input type="checkbox" id="int-enabled" checked style="width:auto;margin-right:7px">
+              Enabled
+            </label>
+          </div>
+          <button class="btn btn-primary" type="submit">Save integration</button>
+          <div id="int-status" class="status"></div>
+        </form>
+      </div>
+    </section>
+
+    <!-- ------------------------ AGENT ------------------------ -->
+    <section class="adm-panel" data-panel="agent">
+      <div id="agent-summary"></div>
+      <div class="card" style="margin-top:18px">
+        <h2 style="font-size:1.1rem;margin-top:0">Instructions</h2>
+        <p class="small muted">What the agent is told before every
+          conversation. Clear the box and save to return to the built-in
+          instructions — the default is never lost.</p>
+        <form id="agent-form" novalidate>
+          <div class="field">
+            <label for="agent-prompt">System prompt</label>
+            <textarea id="agent-prompt" spellcheck="false" style="min-height:420px"></textarea>
+          </div>
+          <button class="btn btn-primary" type="submit">Save instructions</button>
+          <button class="btn btn-ghost" type="button" id="agent-reset">Restore default</button>
+          <div id="agent-status" class="status"></div>
+        </form>
+      </div>
+    </section>
+
+    <!-- ---------------------- ENQUIRIES ---------------------- -->
+    <section class="adm-panel" data-panel="enquiries">
+      <div id="enq-list"></div>
+    </section>
+
+    <!-- ----------------------- API KEYS ---------------------- -->
+    <section class="adm-panel" data-panel="keys">
+      <div class="card" style="margin-bottom:18px">
+        <h2 style="font-size:1.1rem;margin-top:0">Issue a business key</h2>
+        <form id="key-form" novalidate>
+          <div class="row-2">
+            <div class="field">
+              <label for="key-label">Customer / label</label>
+              <input id="key-label" required autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="key-limit">Monthly call limit</label>
+              <input id="key-limit" type="number" min="0" value="0">
+              <div class="hint">0 means unlimited.</div>
+            </div>
+          </div>
+          <button class="btn btn-primary" type="submit">Create key</button>
+          <div id="key-status" class="status"></div>
+        </form>
+      </div>
+      <div id="key-list"></div>
+    </section>
+
+  </div>
+</div>
+</main>
+
+<script src="/static/app.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  // The token lives in this closure and nowhere else. Not localStorage,
+  // not sessionStorage, not the URL: an admin token that survives the
+  // tab is an admin token that survives a shared laptop.
+  var TOKEN = "";
+
+  var TYPES = [];
+  var STATE = { integrations: [], active: "", vault: null };
+
+  function h(extra) {
+    return Object.assign({ "X-Admin-Token": TOKEN }, extra || {});
+  }
+
+  function esc(s) {
+    return String(s === null || s === undefined ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function api(method, url, body) {
+    var opts = {
+      method: method,
+      headers: h(body ? { "Content-Type": "application/json" } : {})
+    };
+    if (body) { opts.body = JSON.stringify(body); }
+
+    return fetch(url, opts).then(function (response) {
+      return response.text().then(function (text) {
+        var data = {};
+        try { data = text ? JSON.parse(text) : {}; } catch (e) { data = { detail: text }; }
+        if (!response.ok) {
+          throw new Error(data.detail || ("HTTP " + response.status));
+        }
+        return data;
+      });
+    });
+  }
+
+  function say(el, message, kind) {
+    var node = typeof el === "string" ? document.getElementById(el) : el;
+    if (!node) { return; }
+    node.className = "note note-" + (kind || "info");
+    node.innerHTML = esc(message);
+    node.style.display = "block";
+  }
+
+  function clear(el) {
+    var node = typeof el === "string" ? document.getElementById(el) : el;
+    if (node) { node.style.display = "none"; node.innerHTML = ""; }
+  }
+
+  // ------------------------------------------------------------------
+  // GATE
+  // ------------------------------------------------------------------
+
+  document.getElementById("gate-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+
+    TOKEN = document.getElementById("admin-token").value.trim();
+
+    if (!TOKEN) { return; }
+
+    say("gate-status", "Checking…", "info");
+
+    api("GET", "/admin/summary").then(function () {
+      clear("gate-status");
+      document.getElementById("gate").hidden = true;
+      document.getElementById("panel").hidden = false;
+      document.getElementById("admin-token").value = "";
+      loadAll();
+    }).catch(function (error) {
+      TOKEN = "";
+      say("gate-status", error.message, "bad");
+    });
+  });
+
+  document.getElementById("lock").addEventListener("click", function () {
+    TOKEN = "";
+    document.getElementById("panel").hidden = true;
+    document.getElementById("gate").hidden = false;
+  });
+
+  document.getElementById("refresh").addEventListener("click", loadAll);
+
+  // ------------------------------------------------------------------
+  // TABS
+  // ------------------------------------------------------------------
+
+  document.querySelectorAll(".adm-tab").forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      document.querySelectorAll(".adm-tab").forEach(function (t) {
+        t.setAttribute("aria-selected", String(t === tab));
+      });
+      document.querySelectorAll(".adm-panel").forEach(function (p) {
+        p.classList.toggle("on", p.dataset.panel === tab.dataset.tab);
+      });
+    });
+  });
+
+  // ------------------------------------------------------------------
+  // LOADERS
+  // ------------------------------------------------------------------
+
+  function loadAll() {
+    loadOverview();
+    loadIntegrations();
+    loadAgent();
+    loadEnquiries();
+    loadKeys();
+  }
+
+  function stat(label, value, note) {
+    return '<div class="adm-stat"><span>' + esc(label) + "</span><b>" +
+      esc(value) + "</b>" + (note ? "<em>" + esc(note) + "</em>" : "") + "</div>";
+  }
+
+  function loadOverview() {
+    Promise.all([
+      api("GET", "/admin/summary"),
+      fetch("/api/health").then(function (r) { return r.json(); })
+    ]).then(function (both) {
+
+      var summary = both[0] || {};
+      var health = both[1] || {};
+      var agent = health.agent || {};
+
+      document.getElementById("stats").innerHTML =
+        stat("Agent", agent.ready ? "Ready" : "Not configured",
+             agent.model || "no model activated") +
+        stat("Astronomy engine", health.engine_ok ? "Loaded" : "Failed",
+             health.engine_ok ? "ephemeris available" : (health.engine_error || "")) +
+        stat("Calls this month", summary.calls_this_month != null
+             ? summary.calls_this_month : "0", "all endpoints") +
+        stat("Active API keys", summary.active_keys != null
+             ? summary.active_keys : "0", "business integrations") +
+        stat("Agent tools", (agent.tools || []).length,
+             (agent.tools || []).join(", ") || "chart engine only") +
+        stat("Public address", health.public_base_url || "local only",
+             health.version ? "v" + health.version : "");
+
+      var pill = document.getElementById("agent-pill");
+      pill.className = "pill " + (agent.ready ? "pill-ok" : "pill-bad");
+      pill.textContent = agent.ready
+        ? ("agent ready · " + (agent.model || "")) : "agent not configured";
+
+      var notes = document.getElementById("health-notes");
+      notes.innerHTML = "";
+
+      if (!agent.ready) {
+        notes.innerHTML +=
+          '<div class="note note-warn"><strong>No model is active.</strong> ' +
+          'Open <em>Integrations</em>, add a provider and press Activate. ' +
+          'The chart engine still works without one — only the written ' +
+          'interpretation needs a model.</div>';
+      }
+      if (!health.engine_ok) {
+        notes.innerHTML +=
+          '<div class="note note-bad"><strong>The astronomy engine did not ' +
+          'load.</strong> ' + esc(health.engine_error || "") + "</div>";
+      }
+    }).catch(function (error) {
+      say("health-notes", error.message, "bad");
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // INTEGRATIONS
+  // ------------------------------------------------------------------
+
+  function testPill(item) {
+    if (item.last_test_ok === true)  { return '<span class="pill pill-ok">tested ok</span>'; }
+    if (item.last_test_ok === false) { return '<span class="pill pill-bad">test failed</span>'; }
+    return '<span class="pill pill-mute">untested</span>';
+  }
+
+  function secretPill(item) {
+    if (item.secret_state === "set") {
+      return '<span class="pill pill-ok">key ' + esc(item.secret_masked) + "</span>";
+    }
+    if (item.secret_state === "needs_reentry") {
+      return '<span class="pill pill-bad">key unreadable</span>';
+    }
+    if (item.secret_field) {
+      return '<span class="pill pill-warn">no key</span>';
+    }
+    return "";
+  }
+
+  function renderIntegration(item, isActive) {
+
+    var bits = [];
+
+    bits.push('<div class="int-card' + (isActive ? " active" : "") + '">');
+    bits.push('<div class="int-top"><h3>' + esc(item.label) + "</h3><div>");
+
+    if (isActive)          { bits.push('<span class="pill pill-ok">active</span> '); }
+    if (!item.enabled)     { bits.push('<span class="pill pill-mute">disabled</span> '); }
+    if (!item.package_installed) {
+      bits.push('<span class="pill pill-bad">' + esc(item.package) + " missing</span> ");
+    }
+    bits.push(secretPill(item) + " " + testPill(item));
+    bits.push("</div></div>");
+
+    bits.push('<p class="int-meta"><code>' + esc(item.key) + "</code> · " +
+      esc(item.type_label) + " · from " + esc(item.source));
+
+    if (item.values && item.values.model) {
+      bits.push(" · model <code>" + esc(item.values.model) + "</code>");
+    }
+    if (item.values && item.values.url) {
+      bits.push(" · <code>" + esc(item.values.url) + "</code>");
+    }
+    if (item.values && item.values.tool_name) {
+      bits.push(" · tool <code>" + esc(item.values.tool_name) + "</code>");
+    }
+    bits.push("</p>");
+
+    if (item.last_test_message) {
+      bits.push('<p class="int-meta">Last test: ' + esc(item.last_test_message) + "</p>");
+    }
+    if (item.secret_state === "needs_reentry") {
+      bits.push('<div class="note note-bad">This credential cannot be ' +
+        'decrypted — the encryption passphrase changed. Enter the key again.</div>');
+    }
+
+    bits.push('<div class="int-actions">');
+    bits.push('<button class="btn btn-ghost btn-sm" data-test="' + esc(item.key) + '">Test</button>');
+
+    if (item.category === "llm" && !isActive && item.usable) {
+      bits.push('<button class="btn btn-primary btn-sm" data-activate="' +
+        esc(item.key) + '">Activate</button>');
+    }
+    if (item.editable) {
+      bits.push('<button class="btn btn-ghost btn-sm" data-edit="' + esc(item.key) + '">Edit</button>');
+      bits.push('<button class="btn btn-ghost btn-sm" data-del="' + esc(item.key) +
+        '" style="color:var(--danger)">Remove</button>');
+    } else {
+      bits.push('<span class="int-meta" style="align-self:center">' +
+        'Set by an environment variable. Add it here to override.</span>');
+    }
+    bits.push("</div></div>");
+
+    return bits.join("");
+  }
+
+  function loadIntegrations() {
+
+    Promise.all([
+      api("GET", "/admin/integrations"),
+      TYPES.length ? Promise.resolve({ types: TYPES })
+                   : api("GET", "/admin/integrations/types")
+    ]).then(function (both) {
+
+      var data = both[0];
+      TYPES = both[1].types || TYPES;
+
+      STATE.integrations = data.integrations || [];
+      STATE.active = data.active_llm || "";
+      STATE.vault = data.vault || {};
+
+      var vaultBox = document.getElementById("vault-note");
+
+      if (!STATE.vault.available) {
+        vaultBox.className = "note note-bad";
+        vaultBox.style.display = "block";
+        vaultBox.innerHTML = "<strong>Credentials cannot be stored.</strong> " +
+          esc(STATE.vault.cryptography_installed
+            ? "No encryption passphrase is set. Set SD_SECRET_KEY (or ADMIN_TOKEN) and restart."
+            : "The cryptography package is not installed on the server.");
+      } else if (!STATE.vault.dedicated_secret) {
+        vaultBox.className = "note note-warn";
+        vaultBox.style.display = "block";
+        vaultBox.innerHTML = "<strong>Using ADMIN_TOKEN to encrypt stored keys.</strong> " +
+          "That works, but changing the admin token will make saved credentials " +
+          "unreadable. Set <code>SD_SECRET_KEY</code> to a separate random value " +
+          "to rotate the admin token freely.";
+      } else {
+        vaultBox.style.display = "none";
+      }
+
+      var llm = [], endpoint = [];
+
+      STATE.integrations.forEach(function (item) {
+        var html = renderIntegration(item, item.key === STATE.active);
+        (item.category === "llm" ? llm : endpoint).push(html);
+      });
+
+      document.getElementById("llm-list").innerHTML = llm.length
+        ? llm.join("")
+        : '<p class="muted-empty">No model provider configured yet. ' +
+          'Add one below — Google Gemini is the quickest to start with.</p>';
+
+      document.getElementById("endpoint-list").innerHTML = endpoint.length
+        ? endpoint.join("")
+        : '<p class="muted-empty">No services connected. Add one below to ' +
+          'give the agent a new capability.</p>';
+
+      wireIntegrationButtons();
+      buildTypeSelect();
+
+    }).catch(function (error) {
+      say("vault-note", error.message, "bad");
+    });
+  }
+
+  function wireIntegrationButtons() {
+
+    document.querySelectorAll("[data-test]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        var key = button.dataset.test;
+        button.disabled = true;
+        button.textContent = "Testing…";
+        api("POST", "/admin/integrations/" + encodeURIComponent(key) + "/test")
+          .then(function (result) {
+            alert((result.ok ? "Works.\n\n" : "Failed.\n\n") + result.message);
+            loadIntegrations();
+          })
+          .catch(function (error) { alert(error.message); })
+          .then(function () { button.disabled = false; button.textContent = "Test"; });
+      });
+    });
+
+    document.querySelectorAll("[data-activate]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        api("POST", "/admin/integrations/" +
+            encodeURIComponent(button.dataset.activate) + "/activate")
+          .then(function () { loadIntegrations(); loadOverview(); loadAgent(); })
+          .catch(function (error) { alert(error.message); });
+      });
+    });
+
+    document.querySelectorAll("[data-del]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        var key = button.dataset.del;
+        if (!confirm("Remove the integration '" + key + "'?")) { return; }
+        api("DELETE", "/admin/integrations/" + encodeURIComponent(key))
+          .then(function () { loadIntegrations(); loadOverview(); })
+          .catch(function (error) { alert(error.message); });
+      });
+    });
+
+    document.querySelectorAll("[data-edit]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        var item = STATE.integrations.filter(function (i) {
+          return i.key === button.dataset.edit;
+        })[0];
+        if (!item) { return; }
+
+        document.getElementById("int-type").value = item.type;
+        renderTypeFields(item.type, item.values || {});
+        document.getElementById("int-key").value = item.key;
+        document.getElementById("int-label").value = item.label;
+        document.getElementById("int-enabled").checked = item.enabled;
+
+        document.querySelector('[data-tab="integrations"]').click();
+        document.getElementById("int-form").scrollIntoView({ behavior: "smooth" });
+      });
+    });
+  }
+
+  function buildTypeSelect() {
+    var select = document.getElementById("int-type");
+    if (select.options.length) { return; }
+
+    select.innerHTML = TYPES.map(function (t) {
+      return '<option value="' + esc(t.key) + '">' + esc(t.label) + "</option>";
+    }).join("");
+
+    select.addEventListener("change", function () {
+      renderTypeFields(select.value, {});
+      document.getElementById("int-key").value = select.value;
+    });
+
+    if (TYPES.length) {
+      renderTypeFields(TYPES[0].key, {});
+      document.getElementById("int-key").value = TYPES[0].key;
+    }
+  }
+
+  function typeSpec(key) {
+    return TYPES.filter(function (t) { return t.key === key; })[0];
+  }
+
+  function renderTypeFields(typeKey, values) {
+
+    var spec = typeSpec(typeKey);
+    var target = document.getElementById("int-fields");
+
+    if (!spec) { target.innerHTML = ""; return; }
+
+    document.getElementById("int-type-help").textContent = spec.summary || "";
+
+    var warn = "";
+
+    if (!spec.package_installed) {
+      warn = '<div class="note note-warn">This provider needs the ' +
+        "<code>" + esc(spec.package) + "</code> package, which is not " +
+        "installed on the server. You can still save it, but it will not " +
+        "run until the package is installed.</div>";
+    }
+
+    target.innerHTML = warn + spec.fields.map(function (f) {
+
+      var id = "f_" + f.name;
+      var current = values[f.name];
+      var isLong = f.name === "description";
+
+      var input = isLong
+        ? '<textarea id="' + id + '" style="min-height:90px;font-family:var(--sans);font-size:.92rem">' +
+          esc(current || f.default || "") + "</textarea>"
+        : '<input id="' + id + '" type="' + (f.secret ? "password" : "text") +
+          '" autocomplete="off" placeholder="' + esc(f.placeholder || "") +
+          '" value="' + esc(f.secret ? "" : (current !== undefined ? current : f.default)) + '">';
+
+      var hint = f.help || "";
+
+      if (f.secret) {
+        hint = (hint ? hint + " " : "") +
+          "Leave blank to keep the key already stored.";
+      }
+      if (f.env) {
+        hint += " Environment fallback: " + f.env + ".";
+      }
+
+      return '<div class="field"><label for="' + id + '">' + esc(f.label) +
+        (f.required ? " *" : "") + "</label>" + input +
+        (hint ? '<div class="hint">' + esc(hint) + "</div>" : "") + "</div>";
+    }).join("");
+  }
+
+  document.getElementById("int-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+
+    var typeKey = document.getElementById("int-type").value;
+    var spec = typeSpec(typeKey);
+
+    if (!spec) { return; }
+
+    var values = {};
+
+    spec.fields.forEach(function (f) {
+      var el = document.getElementById("f_" + f.name);
+      if (!el) { return; }
+      var value = el.value.trim();
+      // A blank secret means "keep what is stored", so it is omitted
+      // rather than sent as an empty string.
+      if (f.secret && !value) { return; }
+      values[f.name] = value;
+    });
+
+    var key = document.getElementById("int-key").value.trim() || typeKey;
+
+    say("int-status", "Saving…", "info");
+
+    api("PUT", "/admin/integrations/" + encodeURIComponent(key), {
+      type: typeKey,
+      label: document.getElementById("int-label").value.trim(),
+      enabled: document.getElementById("int-enabled").checked,
+      values: values
+    }).then(function () {
+      say("int-status", "Saved. Test it to confirm the credential works.", "ok");
+      loadIntegrations();
+      loadOverview();
+    }).catch(function (error) {
+      say("int-status", error.message, "bad");
+    });
+  });
+
+  // ------------------------------------------------------------------
+  // AGENT
+  // ------------------------------------------------------------------
+
+  var DEFAULT_PROMPT = "";
+
+  function loadAgent() {
+    api("GET", "/admin/agent").then(function (data) {
+
+      var s = data.status || {};
+      DEFAULT_PROMPT = data.default_prompt || "";
+
+      document.getElementById("agent-summary").innerHTML =
+        '<div class="adm-grid">' +
+        stat("Status", s.ready ? "Ready" : "Not configured", s.provider_label || "") +
+        stat("Model", s.model || "—", s.source ? "from " + s.source : "") +
+        stat("Tools", (s.tools || []).length, (s.tools || []).join(", ")) +
+        stat("Instructions", data.overridden ? "Customised" : "Default",
+             data.overridden ? "your own prompt" : "built in") +
+        "</div>";
+
+      document.getElementById("agent-prompt").value = data.system_prompt || "";
+    }).catch(function (error) {
+      say("agent-summary", error.message, "bad");
+    });
+  }
+
+  document.getElementById("agent-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    say("agent-status", "Saving…", "info");
+    api("PUT", "/admin/agent", {
+      system_prompt: document.getElementById("agent-prompt").value
+    }).then(function () {
+      say("agent-status", "Saved. The next message uses it.", "ok");
+      loadAgent();
+    }).catch(function (error) {
+      say("agent-status", error.message, "bad");
+    });
+  });
+
+  document.getElementById("agent-reset").addEventListener("click", function () {
+    document.getElementById("agent-prompt").value = DEFAULT_PROMPT;
+    say("agent-status", "Default restored in the box. Press Save to apply it.", "info");
+  });
+
+  // ------------------------------------------------------------------
+  // ENQUIRIES
+  // ------------------------------------------------------------------
+
+  var STATUSES = ["new", "contacted", "qualified", "closed"];
+
+  function loadEnquiries() {
+    api("GET", "/admin/enquiries").then(function (data) {
+
+      var rows = data.enquiries || [];
+      var target = document.getElementById("enq-list");
+
+      if (!rows.length) {
+        target.innerHTML = '<p class="muted-empty">No enquiries yet. ' +
+          'They arrive from the Contact page on the demo site.</p>';
+        return;
+      }
+
+      target.innerHTML =
+        '<table class="adm-table"><thead><tr>' +
+        "<th>Received</th><th>Who</th><th>Wants</th><th>Message</th><th>Status</th>" +
+        "</tr></thead><tbody>" +
+        rows.map(function (r) {
+          return "<tr><td>" + esc((r.created_at || "").slice(0, 16).replace("T", " ")) +
+            "</td><td><strong>" + esc(r.name) + "</strong><br>" +
+            '<a href="mailto:' + esc(r.email) + '">' + esc(r.email) + "</a>" +
+            (r.company ? "<br><span class='int-meta'>" + esc(r.company) + "</span>" : "") +
+            "</td><td>" + esc(r.request_type) + "</td><td>" +
+            esc((r.message || "").slice(0, 220)) + "</td><td>" +
+            '<select data-enq="' + r.id + '">' +
+            STATUSES.map(function (s) {
+              return '<option value="' + s + '"' +
+                (s === r.status ? " selected" : "") + ">" + s + "</option>";
+            }).join("") + "</select></td></tr>";
+        }).join("") + "</tbody></table>";
+
+      target.querySelectorAll("[data-enq]").forEach(function (select) {
+        select.addEventListener("change", function () {
+          api("PATCH", "/admin/enquiries/" + select.dataset.enq,
+              { status: select.value })
+            .catch(function (error) { alert(error.message); });
+        });
+      });
+
+    }).catch(function (error) {
+      say("enq-list", error.message, "bad");
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // API KEYS
+  // ------------------------------------------------------------------
+
+  function loadKeys() {
+    api("GET", "/admin/keys").then(function (data) {
+
+      var rows = data.keys || [];
+      var target = document.getElementById("key-list");
+
+      if (!rows.length) {
+        target.innerHTML = '<p class="muted-empty">No keys issued yet.</p>';
+        return;
+      }
+
+      target.innerHTML =
+        '<table class="adm-table"><thead><tr><th>Label</th><th>Prefix</th>' +
+        "<th>Limit</th><th>Created</th><th></th></tr></thead><tbody>" +
+        rows.map(function (k) {
+          return "<tr><td>" + esc(k.label) + "</td><td><code>" +
+            esc(k.prefix) + "…</code></td><td>" +
+            (k.monthly_limit ? esc(k.monthly_limit) : "unlimited") + "</td><td>" +
+            esc((k.created_at || "").slice(0, 10)) + "</td><td>" +
+            (k.active
+              ? '<button class="btn btn-ghost btn-sm" data-revoke="' + k.id +
+                '" style="color:var(--danger)">Revoke</button>'
+              : '<span class="pill pill-mute">revoked</span>') +
+            "</td></tr>";
+        }).join("") + "</tbody></table>";
+
+      target.querySelectorAll("[data-revoke]").forEach(function (button) {
+        button.addEventListener("click", function () {
+          if (!confirm("Revoke this key? Calls using it stop immediately.")) { return; }
+          api("DELETE", "/admin/keys/" + button.dataset.revoke)
+            .then(loadKeys)
+            .catch(function (error) { alert(error.message); });
+        });
+      });
+
+    }).catch(function (error) {
+      say("key-list", error.message, "bad");
+    });
+  }
+
+  document.getElementById("key-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+
+    api("POST", "/admin/keys", {
+      label: document.getElementById("key-label").value.trim(),
+      plan: "business",
+      monthly_limit: parseInt(document.getElementById("key-limit").value, 10) || 0
+    }).then(function (data) {
+      say("key-status",
+          "Copy this key now — it cannot be shown again:\n\n" + data.api_key, "ok");
+      document.getElementById("key-status").style.whiteSpace = "pre-wrap";
+      document.getElementById("key-label").value = "";
+      loadKeys();
+    }).catch(function (error) {
+      say("key-status", error.message, "bad");
+    });
+  });
+
+  if (window.SD && SD.mobileNav) { SD.mobileNav(); }
+})();
+</script>
+</body>
+</html>

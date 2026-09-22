@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Request a Demo — Sanatan Drishti</title>
+<meta name="description" content="Talk to us about putting the Sanatan Drishti Vedic astrology agent inside your product — API access, white-label, or a custom integration.">
+<meta name="robots" content="index, follow">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Sanatan Drishti">
+<meta property="og:title" content="Request a Demo — Sanatan Drishti">
+<meta property="og:description" content="Talk to us about putting the Sanatan Drishti Vedic astrology agent inside your product.">
+<meta property="og:locale" content="en_IN">
+<meta name="twitter:card" content="summary_large_image">
+
+<meta name="theme-color" content="#4a0f1f">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%234a0f1f'/><text y='72' x='50' text-anchor='middle' font-size='62' fill='%23e0b350'>&#2384;</text></svg>">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  .contact-grid { display:grid; gap:34px; grid-template-columns:minmax(0,5fr) minmax(0,4fr);
+                  align-items:start; }
+  @media (max-width:860px){ .contact-grid { grid-template-columns:1fr; } }
+
+  .field       { margin-bottom:17px; }
+  .field label { display:block; font-size:.87rem; font-weight:600;
+                 margin-bottom:5px; color:var(--ink); }
+  .field input, .field select, .field textarea {
+                 width:100%; padding:10px 12px; font:inherit; font-size:.94rem;
+                 border:1px solid var(--line-strong); border-radius:var(--radius-sm);
+                 background:var(--parchment); color:var(--ink); }
+  .field textarea { min-height:130px; resize:vertical; }
+  .field input:focus, .field select:focus, .field textarea:focus {
+                 outline:2px solid var(--gold); outline-offset:1px;
+                 border-color:var(--gold); }
+  .field .hint { font-size:.79rem; color:var(--ink-faint); margin-top:4px; }
+  .row-2       { display:grid; gap:14px; grid-template-columns:1fr 1fr; }
+  @media (max-width:560px){ .row-2 { grid-template-columns:1fr; } }
+
+  .note        { padding:13px 16px; border-radius:var(--radius-sm);
+                 font-size:.89rem; margin:16px 0 0; border-left:3px solid; }
+  .note-ok     { background:#e9f3ee; border-color:var(--ok); }
+  .note-bad    { background:#fbeaea; border-color:var(--danger); }
+
+  .side-list   { list-style:none; padding:0; margin:0; }
+  .side-list li{ padding:13px 0; border-bottom:1px solid var(--line);
+                 font-size:.92rem; }
+  .side-list li:last-child { border-bottom:0; }
+  .side-list b { display:block; font-family:var(--serif); color:var(--wine);
+                 font-size:1rem; margin-bottom:3px; }
+
+  .done        { text-align:center; padding:44px 20px; }
+  .done .tick  { width:58px; height:58px; border-radius:50%; margin:0 auto 18px;
+                 background:#e4f1ea; color:var(--ok); font-size:1.8rem;
+                 display:flex; align-items:center; justify-content:center; }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true">&#2384;</span>
+      <span>Sanatan Drishti<small>Jyotish &middot; calculated</small></span>
+    </a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-label="Menu">&#9776;</button>
+    <nav class="nav-links" aria-label="Main">
+      <a href="/">Home</a><a href="/demo">Live Demo</a><a href="/sample">Sample</a><a href="/how-it-works">How It Works</a><a href="/business">Business / API</a><a href="/contact" aria-current="page">Contact</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+<section>
+  <div class="wrap">
+
+    <p class="eyebrow">Get in touch</p>
+    <h1 style="margin:.1em 0 .3em">Request a demo</h1>
+    <p class="lede" style="max-width:70ch">Tell us what you are building
+      and we will show you the agent working against your use case, walk
+      through the API, and be straight about what fits and what does
+      not.</p>
+
+    <div class="contact-grid" style="margin-top:38px">
+
+      <div class="card">
+        <div id="form-wrap">
+          <form id="contact-form" novalidate>
+
+            <div class="row-2">
+              <div class="field">
+                <label for="name">Your name *</label>
+                <input id="name" required autocomplete="name">
+              </div>
+              <div class="field">
+                <label for="email">Work email *</label>
+                <input id="email" type="email" required autocomplete="email">
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="company">Company or organisation</label>
+              <input id="company" autocomplete="organization">
+            </div>
+
+            <div class="field">
+              <label for="requestType">What are you after? *</label>
+              <select id="requestType" required>
+                <option value="">Choose one…</option>
+                <option value="demo">A walkthrough of the agent</option>
+                <option value="api">API integration</option>
+                <option value="whitelabel">White-label in our own product</option>
+                <option value="partnership">Partnership</option>
+                <option value="other">Something else</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="message">What are you building?</label>
+              <textarea id="message" placeholder="Volumes, languages, where it would sit in your product, anything you are unsure about."></textarea>
+              <div class="hint">The more concrete this is, the more useful the first call will be.</div>
+            </div>
+
+            <button class="btn btn-primary btn-block" type="submit" id="submit">
+              Send enquiry</button>
+
+            <div id="status"></div>
+          </form>
+        </div>
+      </div>
+
+      <div>
+        <div class="card" style="margin-bottom:20px">
+          <h2 style="font-size:1.08rem;margin-top:0">What happens next</h2>
+          <ul class="side-list">
+            <li><b>We read it properly</b>Every enquiry reaches the
+              person who built the system, not a queue.</li>
+            <li><b>A short call</b>Thirty minutes, screen shared, your
+              questions against the live agent.</li>
+            <li><b>A straight answer</b>Including when the answer is
+              that this is not the right fit for you.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h2 style="font-size:1.08rem;margin-top:0">Try it first</h2>
+          <p class="small" style="margin-bottom:14px">You do not need to
+            talk to anyone to see it work. The live demo runs the real
+            engine and the real agent.</p>
+          <a class="btn btn-gold btn-block btn-sm" href="/demo">Open the live demo</a>
+          <a class="btn btn-ghost btn-block btn-sm" href="/business"
+             style="margin-top:9px">Read the API reference</a>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="footer">
+  <div class="mandala" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="footer-bottom">
+      <span>&copy; 2026 Sanatan Drishti. All rights reserved.</span>
+      <span>This is a demonstration environment.</span>
+    </div>
+  </div>
+</footer>
+
+<script src="/static/app.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var form = document.getElementById("contact-form");
+  var statusBox = document.getElementById("status");
+
+  function esc(s) {
+    return String(s === null || s === undefined ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function say(message, kind) {
+    statusBox.className = "note note-" + kind;
+    statusBox.innerHTML = esc(message);
+  }
+
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+
+    var payload = {
+      name: document.getElementById("name").value.trim(),
+      email: document.getElementById("email").value.trim(),
+      company: document.getElementById("company").value.trim(),
+      requestType: document.getElementById("requestType").value,
+      message: document.getElementById("message").value.trim()
+    };
+
+    if (!payload.name || !payload.email || !payload.requestType) {
+      say("Please fill in your name, email and what you are after.", "bad");
+      return;
+    }
+
+    var button = document.getElementById("submit");
+    button.disabled = true;
+    say("Sending…", "ok");
+
+    fetch("/api/enquiry", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }).then(function (response) {
+      return response.text().then(function (text) {
+        var data = {};
+        try { data = text ? JSON.parse(text) : {}; } catch (err) { data = {}; }
+        if (!response.ok) {
+          var detail = data.detail;
+          if (Array.isArray(detail)) { detail = "Please check the form fields."; }
+          throw new Error(detail || ("HTTP " + response.status));
+        }
+        return data;
+      });
+    }).then(function () {
+      document.getElementById("form-wrap").innerHTML =
+        '<div class="done"><div class="tick">&#10003;</div>' +
+        '<h2 style="margin:0 0 8px">Thank you, ' + esc(payload.name.split(" ")[0]) + '.</h2>' +
+        '<p class="small muted" style="max-width:44ch;margin:0 auto 20px">' +
+        "Your enquiry is in. We will reply to " + esc(payload.email) +
+        ", usually within a working day.</p>" +
+        '<a class="btn btn-gold btn-sm" href="/demo">Try the live demo meanwhile</a></div>';
+    }).catch(function (error) {
+      say(error.message, "bad");
+      button.disabled = false;
+    });
+  });
+
+  if (window.SD && SD.mobileNav) { SD.mobileNav(); }
+})();
+</script>
+</body>
+</html>

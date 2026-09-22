@@ -1,0 +1,102 @@
+# Sanatan Drishti - run on your own PC with Docker Desktop.
+#
+#   Easiest: double-click  _FIX_AND_START.bat
+#
+#   Or, from a terminal IN THIS FOLDER:
+#     docker compose up -d --build     start it (rebuild after a code change)
+#     docker compose logs -f           watch the logs
+#     docker compose down              stop it
+#
+# Open it at http://localhost:8000  - NOT http://0.0.0.0:8000.
+# 0.0.0.0 is what the server prints ("listening on every network
+# interface"); it is not an address a browser can visit.
+#
+# Your .env sits next to this file and is read at start. It is NOT baked
+# into the image, so the key never ends up in a layer you might share.
+# Because it is read at START, a change to .env needs a restart:
+#     docker compose up -d --force-recreate
+
+services:
+  sanatan-drishti:
+    build: .
+    container_name: sanatan-drishti
+    restart: unless-stopped
+
+    # host:container. Change the LEFT number to move the site to another
+    # port, e.g. "9000:8000" -> http://localhost:9000
+    ports:
+      - "8000:8000"
+
+    env_file:
+      - .env
+
+    environment:
+      DATABASE_PATH: /data/sanatan_drishti.db
+
+      # Empty for a normal local start. _GO_PUBLIC.bat sets it to true,
+      # which tells the app that strangers can now reach it: the admin
+      # panel then refuses a short ADMIN_TOKEN instead of trusting one.
+      PUBLIC_DEPLOYMENT: "${PUBLIC_DEPLOYMENT:-}"
+
+      # Behind the tunnel, every request arrives from the tunnel
+      # container. Without this the free-plan quota would count every
+      # visitor in the world as the same person.
+      FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-127.0.0.1}"
+
+    volumes:
+      # API keys and usage survive rebuilds.
+      - sanatan-data:/data
+
+    # No --reload, and the code is baked into the image rather than
+    # mounted from the Windows folder. That is deliberate:
+    #
+    #   * --reload keeps the container alive even when the app fails to
+    #     import. Docker shows a healthy green container while nothing
+    #     is listening on port 8000, and the browser says "can't reach
+    #     this page" with no clue why. A crash should be loud.
+    #   * Live-mounting a OneDrive folder into the container makes the
+    #     file watcher slow and unreliable on Windows.
+    #
+    # The cost is that a code change needs --build. That is one extra
+    # word, and it fails visibly when something is wrong.
+    # No command override: the Dockerfile's CMD already starts uvicorn
+    # on $PORT with proxy headers, and running the same line here as in
+    # production means a problem shows up on your PC first.
+
+  # --------------------------------------------------------------
+  # THE TUNNEL - how the site gets a public https:// address without
+  # a domain, a server, or an account anywhere.
+  #
+  # It does NOT start with `docker compose up`. It is behind a
+  # profile, so it only runs when you deliberately ask for it:
+  #
+  #     double-click  _GO_PUBLIC.bat          go public
+  #     double-click  _STOP_PUBLIC.bat        private again
+  #
+  # Cloudflare accepts connections from this container and forwards
+  # them to a https://something.trycloudflare.com address it invents
+  # on the spot. Nothing is opened on your router; the connection is
+  # made outwards, from your PC to Cloudflare.
+  #
+  # What this is good for: showing the site to anyone, on any device,
+  # anywhere. What it is not: a business address. The name changes
+  # every restart and the site is only up while this PC is on.
+  # --------------------------------------------------------------
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: sanatan-tunnel
+    restart: unless-stopped
+    profiles: ["public"]
+    depends_on:
+      - sanatan-drishti
+
+    # No token and no account: "quick tunnel" mode. The address is
+    # random and temporary, which is exactly what it should be for
+    # something anyone can start by double-clicking.
+    #
+    # sanatan-drishti:8000 is the other container, reached over
+    # Docker's own network - not through your Windows machine.
+    command: tunnel --no-autoupdate --url http://sanatan-drishti:8000
+
+volumes:
+  sanatan-data:

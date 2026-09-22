@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jyotish API for Business — Integration and Customisation</title>
+<meta name="description" content="Add accurate Vedic chart calculation to your product. REST API: chart as JSON, kundli as SVG, report as Markdown. Pricing agreed per integration.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://sanatandrishti.example/business">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Sanatan Drishti">
+<meta property="og:title" content="Jyotish API for Business — Integration and Customisation">
+<meta property="og:description" content="Add accurate Vedic chart calculation to your product. REST API: chart as JSON, kundli as SVG, report as Markdown. Pricing agreed per integration.">
+<meta property="og:url" content="https://sanatandrishti.example/business">
+<meta property="og:locale" content="en_IN">
+
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Jyotish API for Business — Integration and Customisation">
+<meta name="twitter:description" content="Add accurate Vedic chart calculation to your product. REST API: chart as JSON, kundli as SVG, report as Markdown. Pricing agreed per integration.">
+
+<meta name="theme-color" content="#4a0f1f">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%234a0f1f'/><text y='72' x='50' text-anchor='middle' font-size='62' fill='%23e0b350'>&#2384;</text></svg>">
+<link rel="stylesheet" href="/static/app.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://sanatandrishti.example"},{"@type":"ListItem","position":2,"name":"Business / API","item":"https://sanatandrishti.example/business"}]}</script><script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Sanatan Drishti Business API","description":"Put Sanatan Drishti inside your own product.","brand":{"@type":"Brand","name":"Sanatan Drishti"},"offers":{"@type":"Offer","price":"5000","priceCurrency":"INR","availability":"https://schema.org/InStock"}}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true">&#2384;</span>
+      <span>Sanatan Drishti<small>Jyotish &middot; calculated</small></span>
+    </a>
+    <button class="nav-toggle" type="button" aria-expanded="false"
+            aria-label="Menu">&#9776;</button>
+    <nav class="nav-links" aria-label="Main">
+      <a href="/">Home</a><a href="/demo">Live Demo</a><a href="/report">Reports</a><a href="/sample">Sample</a><a href="/how-it-works">How It Works</a><a href="/business" aria-current="page">Business / API</a><a href="/faq">FAQ</a><a class="btn btn-primary btn-sm" href="/report">Get your chart</a>
+    </nav>
+  </div>
+</header>
+<main id="main">
+<section class="hero" style="padding-block:clamp(48px,6vw,84px)">
+  <div class="mandala" aria-hidden="true"></div>
+  <div class="stars" aria-hidden="true"></div>
+  <div class="wrap">
+    <p class="eyebrow">For businesses</p>
+    <h1>Put a real Jyotish engine<br>inside your own product</h1>
+    <p class="lede">Your customers see your brand. Behind it, every
+      chart is calculated from astronomical ephemeris data rather than
+      guessed &mdash; which is the part that is hard to build and easy
+      to get wrong.</p>
+    <div class="hero-actions">
+      <a class="btn btn-gold" href="#pricing">See business pricing</a>
+      <a class="btn btn-ghost" href="#endpoints"
+         style="color:var(--ivory);border-color:rgba(253,250,244,.4)">
+        Read the API reference</a>
+    </div>
+  </div>
+</section>
+
+<section class="tight">
+  <div class="wrap">
+    <div class="center">
+      <h2>What you are actually buying</h2>
+      <p class="lede">Not a reading. A calculation service, with the
+        presentation layer already solved.</p>
+    </div>
+
+    <div class="grid grid-3" style="margin-top:38px">
+      <article class="card feature">
+        <h3><span class="icon" aria-hidden="true">&#123;&#125;</span> Chart as JSON</h3>
+        <p>Every graha with sidereal longitude, sign, degree, nakshatra,
+          pada, house, retrograde state. Lagna, Midheaven, sidereal
+          time, dasha periods. Put it into your own templates.</p>
+      </article>
+
+      <article class="card feature">
+        <h3><span class="icon" aria-hidden="true">&#9635;</span> Kundli as SVG</h3>
+        <p>North and South Indian diagrams as clean vector markup you
+          drop straight into a page. They scale, they print, and they
+          inherit your own page background.</p>
+      </article>
+
+      <article class="card feature">
+        <h3><span class="icon" aria-hidden="true">&#182;</span> Report as Markdown</h3>
+        <p>The written reading, sectioned and ready to render or restyle.
+          Or skip it entirely and write your own words around our
+          numbers.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="band tight" id="pricing">
+  <div class="wrap">
+    <div class="center">
+      <p class="eyebrow">Business pricing</p>
+      <h2>Priced per integration</h2>
+      <p class="lede">Pricing depends on volume and on how much of
+        the agent you want customised, so it is agreed in a
+        conversation rather than published here.
+        <a href="/contact">Tell us what you are building</a>.</p>
+    </div>
+
+    <div class="grid grid-2" style="margin-top:36px;align-items:start">
+      <div class="card">
+        <h3>Included every month</h3>
+        <ul style="list-style:none;padding:0">
+          <li style="padding-left:26px;position:relative;margin-bottom:11px">
+            <span style="position:absolute;left:3px;color:var(--gold-ink)">&#10022;</span>
+            A secure API key, issued to you and revocable at any time</li>
+          <li style="padding-left:26px;position:relative;margin-bottom:11px">
+            <span style="position:absolute;left:3px;color:var(--gold-ink)">&#10022;</span>
+            All four endpoints: report, chart, kundli and usage</li>
+          <li style="padding-left:26px;position:relative;margin-bottom:11px">
+            <span style="position:absolute;left:3px;color:var(--gold-ink)">&#10022;</span>
+            Per-key usage metering you can query yourself</li>
+          <li style="padding-left:26px;position:relative;margin-bottom:11px">
+            <span style="position:absolute;left:3px;color:var(--gold-ink)">&#10022;</span>
+            A monthly call limit set to whatever your volume needs</li>
+          <li style="padding-left:26px;position:relative;margin-bottom:11px">
+            <span style="position:absolute;left:3px;color:var(--gold-ink)">&#10022;</span>
+            Integration support while you are building</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>Customisation, quoted separately</h3>
+        <p>Because no two integrations want the same thing:</p>
+        <ul style="list-style:none;padding:0">
+          <li style="padding-left:26px;position:relative;margin-bottom:11px">
+            <span style="position:absolute;left:3px;color:var(--gold-ink)">&#10022;</span>
+            Which sections appear, and in what order</li>
+          <li style="padding-left:26px;position:relative;margin-bottom:11px">
+            <span style="position:absolute;left:3px;color:var(--gold-ink)">&#10022;</span>
+            Tone and wording, to match how you speak to your customers</li>
+          <li style="padding-left:26px;position:relative;margin-bottom:11px">
+            <span style="position:absolute;left:3px;color:var(--gold-ink)">&#10022;</span>
+            Kundli styling &mdash; colours, labels, proportions</li>
+          <li style="padding-left:26px;position:relative;margin-bottom:11px">
+            <span style="position:absolute;left:3px;color:var(--gold-ink)">&#10022;</span>
+            Output formats and delivery for your stack</li>
+          <li style="padding-left:26px;position:relative;margin-bottom:11px">
+            <span style="position:absolute;left:3px;color:var(--gold-ink)">&#10022;</span>
+            Higher volume tiers</li>
+        </ul>
+        <p class="small muted">Scope and price agreed in writing before
+          any work starts.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="tight" id="endpoints">
+  <div class="wrap">
+    <div class="center">
+      <p class="eyebrow">API reference</p>
+      <h2>Four endpoints, in plain language</h2>
+      <p class="lede">Every request is JSON over HTTPS and carries your
+        key in a header. There is no SDK to install and no OAuth dance.</p>
+    </div>
+
+    <div class="card" style="margin-top:34px">
+      <h3>Authentication</h3>
+      <p>Send your key on every request as the <code>X-API-Key</code>
+        header. <code>Authorization: Bearer &lt;key&gt;</code> works too,
+        if that suits your HTTP client better.</p>
+      <pre><code>X-API-Key: sd_live_xxxxxxxxxxxxxxxxxxxx</code></pre>
+      <p class="small muted">Keys are stored hashed, never in plain
+        text, and are shown to you once when issued. A key is revocable
+        the moment you ask.</p>
+
+      <h3 style="margin-top:28px">The body every chart endpoint takes</h3>
+      <p>The same four fields each time. Birth time accepts either
+        <code>"3:10 PM"</code> or <code>"15:10"</code>, and the date
+        accepts <code>YYYY-MM-DD</code> or <code>DD-MM-YYYY</code>.</p>
+      <pre><code>{
+  "name": "Anant Pratap Singh",
+  "date_of_birth": "1998-07-14",
+  "birth_time": "3:10 PM",
+  "birth_place": "Lucknow, India"
+}</code></pre>
+    </div>
+
+    <div class="card" style="margin-top:22px">
+      <div class="endpoint"><span class="method">POST</span> /v1/report</div>
+      <h3>The full written report</h3>
+      <p>Calculates the chart and returns the complete reading as
+        Markdown, with the kundli diagrams and technical data embedded
+        in it. This is the endpoint that costs you a language-model
+        call, so it is the slowest of the four &mdash; typically a few
+        seconds.</p>
+      <p><strong>You get back:</strong>
+        <code>report_markdown</code> (the whole report),
+        <code>chart</code> (every calculated value, same shape as
+        <code>/v1/chart</code>),
+        <code>plan</code>, <code>sections</code> (which sections were
+        included), <code>model</code> (which model wrote it), and
+        <code>reading_unavailable</code>.</p>
+      <p>That last flag matters: when Google's models are all busy, this
+        endpoint still returns <strong>200 with your complete calculated
+        chart</strong> and sets <code>reading_unavailable: true</code>
+        rather than failing. Your customer sees their kundli either way.</p>
+    </div>
+
+    <div class="card" style="margin-top:22px">
+      <div class="endpoint"><span class="method">POST</span> /v1/chart</div>
+      <h3>The calculated chart, no language model</h3>
+      <p>Pure astronomy and Jyotish structure. No model is involved, so
+        it is fast, it is deterministic, and the same input always gives
+        the same output.</p>
+      <p><strong>You get back:</strong> <code>birth_profile</code>
+        (resolved coordinates, timezone, both time formats),
+        <code>ascendant</code>, <code>planets</code>,
+        <code>houses</code>, <code>dasha</code>, <code>angles</code>,
+        <code>separation_matrix</code>, <code>graha_drishti</code>,
+        <code>numerology</code> and <code>kundli</code>.</p>
+      <p>Use this one if you are writing your own interpretations and
+        only need the numbers.</p>
+    </div>
+
+    <div class="card" style="margin-top:22px">
+      <div class="endpoint"><span class="method">POST</span> /v1/kundli</div>
+      <h3>Just the diagrams</h3>
+      <p>A lighter response when all you want to show is the chart
+        picture: <code>ascendant</code>, <code>houses</code>, and
+        <code>kundli</code> containing
+        <code>north_indian_svg</code>, <code>south_indian_svg</code> and
+        a plain-text <code>text_grid</code> fallback.</p>
+      <p>Drop either SVG string straight into your page. They carry no
+        external references and no scripts.</p>
+    </div>
+
+    <div class="card" style="margin-top:22px">
+      <div class="endpoint"><span class="method get">GET</span> /v1/usage</div>
+      <h3>What you have used this month</h3>
+      <p>No body. Returns <code>key</code> (its label),
+        <code>plan</code>, <code>calls_this_month</code> and
+        <code>monthly_limit</code> &mdash; the word
+        <code>"unlimited"</code> when no limit is set.</p>
+      <p>Poll it on your own dashboard, or check it before a bulk run.</p>
+    </div>
+
+    <div class="card" style="margin-top:22px">
+      <h3>What the status codes mean</h3>
+      <div class="table-scroll">
+      <table>
+        <thead><tr><th>Code</th><th>Meaning</th><th>What to do</th></tr></thead>
+        <tbody>
+          <tr><td><code>200</code></td><td>Success</td>
+              <td>Check <code>reading_unavailable</code> on
+                <code>/v1/report</code>.</td></tr>
+          <tr><td><code>400</code></td><td>Birth details could not be used</td>
+              <td>Usually an unrecognised place or an impossible date.
+                The message says which.</td></tr>
+          <tr><td><code>401</code></td><td>Key missing, invalid or revoked</td>
+              <td>Check the <code>X-API-Key</code> header.</td></tr>
+          <tr><td><code>429</code></td><td>Monthly limit reached</td>
+              <td>Wait for the reset, or ask us to raise the limit.</td></tr>
+          <tr><td><code>503</code></td><td>Engine or model unavailable</td>
+              <td>Retry shortly. <code>/v1/chart</code> keeps working
+                even when the model does not.</td></tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:22px">
+      <h3>A first call</h3>
+      <pre><code>curl -X POST https://your-domain/v1/chart \
+  -H "X-API-Key: sd_live_xxxxxxxxxxxxxxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{
+        "name": "Anant Pratap Singh",
+        "date_of_birth": "1998-07-14",
+        "birth_time": "3:10 PM",
+        "birth_place": "Lucknow, India"
+      }'</code></pre>
+      <p class="small muted">An interactive reference for every endpoint
+        is served at <code>/docs</code> on your own deployment.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band-dark tight">
+  <div class="mandala" aria-hidden="true"
+       style="width:460px;height:460px;top:-230px;right:-110px;opacity:.26"></div>
+  <div class="wrap center">
+    <h2>Getting started</h2>
+    <p class="lede">Tell us what you are building and the volume you
+      expect. We issue a key, you integrate against it, and we agree the
+      customisation scope in parallel.</p>
+    <div class="hero-actions">
+      <a class="btn btn-gold" href="/faq">Read the FAQ first</a>
+    </div>
+    <p class="small" style="margin-top:20px;color:rgba(253,250,244,.66)">
+      Business keys are issued from the admin panel. If you are the
+      operator of this site, that is where you create and revoke them.</p>
+  </div>
+</section>
+</main><footer class="footer">
+  <div class="mandala" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <h4>Sanatan Drishti</h4>
+        <p>Vedic birth charts calculated from real ephemeris data &mdash;
+           sidereal positions, Lahiri ayanamsa, whole-sign houses &mdash;
+           and read in the traditional way.</p>
+        <ul></ul>
+      </div>
+      <div><h4>The agent</h4><ul><li><a href="/demo">Live demo</a></li><li><a href="/report">Generate a report</a></li><li><a href="/sample">See a sample</a></li></ul></div><div><h4>Understand</h4><ul><li><a href="/how-it-works">How it works</a></li><li><a href="/faq">Questions</a></li></ul></div><div><h4>Business</h4><ul><li><a href="/business">API and integration</a></li><li><a href="/business#endpoints">API reference</a></li><li><a href="/contact">Request a demo</a></li></ul></div>
+    </div>
+
+    <div class="disclaimer">
+      <strong>What this is, plainly.</strong>
+      The planetary positions in every report are astronomical
+      calculations and can be checked against any ephemeris. Their
+      meanings are traditional Jyotish interpretation, offered for
+      reflection. Nothing here is medical, legal or financial advice,
+      and no report predicts a guaranteed event.
+    </div>
+
+    <div class="footer-bottom">
+      <span>&copy; 2026 Sanatan Drishti. All rights reserved.</span>
+      <span>Charts calculated in India &middot; Prices in INR</span>
+    </div>
+  </div>
+</footer>
+<script src="/static/app.js"></script>
+
+</body>
+</html>

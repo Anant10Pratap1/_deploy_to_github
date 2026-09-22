@@ -1,0 +1,43 @@
+# ======================================================================
+# Sanatan Drishti - what must never reach a public repository.
+#
+# The first block is the one that matters. A GitHub repository is
+# visible to everyone, and a leaked key is not something you can take
+# back - you can only rotate it. Everything secret is read from the
+# environment at run time and set in the host's dashboard, never
+# committed.
+# ======================================================================
+
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Customer data: issued API keys (hashed, but still), payment claims,
+# subscriptions, usage.
+*.db
+*.sqlite
+*.sqlite3
+
+# Working files from earlier edits.
+*.bak
+*.old
+*.orig
+.env.bak.*
+_restart_log.txt
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

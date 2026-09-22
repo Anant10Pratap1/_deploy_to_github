@@ -1,0 +1,35 @@
+# Sanatan Drishti
+
+# --- astronomy engine (astro.py) ---
+astropy
+numpy
+geopy
+timezonefinder
+tzdata
+
+# --- agent core ---
+langchain-core
+langgraph
+
+# --- model providers ---
+# Gemini ships by default because it is what the agent runs on out of
+# the box. The other two are optional adapters: the code imports them
+# only when an admin actually configures that provider, so removing a
+# line here disables that provider rather than breaking the build.
+langchain-google-genai
+langchain-openai
+langchain-anthropic
+
+# --- credential vault (vault.py) ---
+# Encrypts integration API keys before they reach the database.
+cryptography
+
+# --- web layer ---
+fastapi
+uvicorn[standard]
+pydantic
+# EmailStr on the enquiry endpoint needs this
+email-validator
+python-dotenv
+# Calling the business endpoints registered in the admin panel
+httpx

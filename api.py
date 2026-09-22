@@ -1,0 +1,1094 @@
+"""
+Sanatan Drishti - FastAPI application.
+
+Public site
+    GET  /                      home + birth form
+    GET  /pricing.html          plans
+    GET  /sample.html           a worked example
+    GET  /about.html            how it works
+    GET  /admin.html            admin panel (token-gated)
+
+Customer API (used by the website)
+    GET  /api/health
+    GET  /api/plans
+    POST /api/chart             deterministic chart, no model
+    POST /api/report            the report, gated by plan
+
+Business API (what you sell)
+    POST /v1/report             full report      - X-API-Key
+    POST /v1/chart              chart JSON       - X-API-Key
+    POST /v1/kundli             kundli SVG only  - X-API-Key
+    GET  /v1/usage              this key's usage - X-API-Key
+
+Admin API (X-Admin-Token)
+    GET    /admin/summary
+    GET    /admin/keys
+    POST   /admin/keys
+    DELETE /admin/keys/{id}
+
+The Gemini key is read in config.py, used in llm_provider.py, and is
+never returned by any endpoint or written into a page.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import traceback
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, EmailStr, Field
+
+import config
+import deps
+import store
+
+
+# The astronomy engine pulls in astropy, geopy and timezonefinder. If any
+# of that is broken the SITE should still come up and say so, rather than
+# the whole server refusing to start and leaving the browser with
+# "this site can't be reached".
+ENGINE_ERROR: str | None = None
+
+try:
+    from astro_service import ChartError
+except Exception as _engine_error:            # pragma: no cover
+    ENGINE_ERROR = f"{type(_engine_error).__name__}: {_engine_error}"
+
+    class ChartError(ValueError):
+        """Placeholder so the handlers below still resolve."""
+
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)-8s %(name)s: %(message)s",
+)
+
+logger = logging.getLogger("sanatan_drishti")
+
+
+BASE_DIR = Path(__file__).resolve().parent
+
+WEB_DIR = BASE_DIR / "web"
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """
+    Startup work.
+
+    `lifespan` rather than the older `@app.on_event("startup")`, which is
+    deprecated and has been removed in recent FastAPI releases - on a new
+    Python/FastAPI it raises at import and the server never starts, which
+    the browser reports as "this site can't be reached".
+
+    Nothing here is allowed to take the server down: if the runtime
+    hardening or the database cannot be set up, that is logged and the
+    site still comes up and says so on /api/health.
+    """
+
+    try:
+        import runtime
+
+        logger.info("runtime hardening: %s", runtime.apply())
+    except Exception as error:
+        logger.error("runtime hardening failed: %s", error)
+
+    try:
+        store.init()
+    except Exception as error:
+        logger.error("database init failed: %s", error)
+
+    if ENGINE_ERROR:
+        logger.error("ASTRONOMY ENGINE FAILED TO LOAD: %s", ENGINE_ERROR)
+    else:
+        logger.info("astronomy engine loaded")
+
+    if config.ADMIN_TOKEN and config.admin_token_is_weak():
+        admin_state = (
+            f"CLOSED - ADMIN_TOKEN is shorter than "
+            f"{config.ADMIN_TOKEN_MIN_LENGTH} characters and this is a "
+            f"public deployment. Set a long random one and restart."
+        )
+    elif config.ADMIN_TOKEN:
+        admin_state = "open"
+    else:
+        admin_state = "closed (no ADMIN_TOKEN)"
+
+    logger.info(
+        "gemini configured=%s model=%s | admin panel=%s",
+        config.gemini_is_configured(),
+        config.GEMINI_MODEL,
+        admin_state,
+    )
+
+    if config.is_public_deployment():
+        logger.info(
+            "public deployment at %s | daily free report limit=%s",
+            config.PUBLIC_BASE_URL,
+            config.FREE_DAILY_REPORT_LIMIT or "off",
+        )
+
+    yield
+
+
+app = FastAPI(
+    title=f"{config.APP_NAME} API",
+    version=config.APP_VERSION,
+    lifespan=lifespan,
+    description=(
+        "Sidereal (Lahiri) Vedic chart calculation with traditional "
+        "Jyotish interpretation. Astronomy is computed in Python; the "
+        "language model only interprets the computed values."
+    ),
+)
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=config.CORS_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["*"],
+)
+
+
+# ======================================================================
+# SCHEMAS
+# ======================================================================
+
+class BirthDetails(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    date_of_birth: str = Field(..., description="DD-MM-YYYY or YYYY-MM-DD")
+    birth_time: str = Field(..., description='"3:10 PM" or "15:10"')
+    birth_place: str = Field(..., min_length=2, max_length=200)
+
+
+class ReportResponse(BaseModel):
+    report_markdown: str
+    chart: dict
+    plan: str
+    sections: list
+    model: str | None = None
+
+    # True when Gemini was busy and we served the calculated chart
+    # without the written reading. The chart itself is still complete.
+    reading_unavailable: bool = False
+
+
+class NewKey(BaseModel):
+    label: str = Field(..., min_length=1, max_length=120)
+    plan: str = "business"
+    monthly_limit: int = 0
+
+
+class ChatTurn(BaseModel):
+    role: str = "user"
+    content: str = ""
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=4000)
+    session_id: str = "default"
+    # The browser keeps the conversation and sends it back, so the
+    # server stays stateless and a restart never loses a chat.
+    history: list[ChatTurn] = Field(default_factory=list)
+
+
+class ChatResponse(BaseModel):
+    response: str
+    model: str | None = None
+    provider: str | None = None
+
+
+class IntegrationSave(BaseModel):
+    type: str
+    label: str = ""
+    enabled: bool = True
+    values: dict = Field(default_factory=dict)
+
+
+class AgentSettings(BaseModel):
+    system_prompt: str | None = None
+
+
+class EnquiryStatus(BaseModel):
+    status: str = Field(..., min_length=1, max_length=40)
+
+
+# ======================================================================
+# ERROR HANDLING
+# ======================================================================
+
+@app.exception_handler(ChartError)
+async def chart_error_handler(request: Request, error: ChartError):
+    """Bad birth details are the caller's problem, not a server crash."""
+
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        content={"detail": str(error)},
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_error_handler(request: Request, error: Exception):
+    """
+    Log the full traceback server-side and tell the caller what actually
+    went wrong, instead of an unexplained 500.
+    """
+
+    logger.error(
+        "Unhandled error on %s %s\n%s",
+        request.method,
+        request.url.path,
+        traceback.format_exc(),
+    )
+
+    return JSONResponse(
+        status_code=status.HTTP_502_BAD_GATEWAY,
+        content={
+            "detail": f"{type(error).__name__}: {error}",
+            "hint": (
+                "Check the server console for the full traceback. "
+                "Common causes: no internet for the place lookup, an "
+                "unrecognised birth place, or a Gemini key / model "
+                "problem. Run `python diagnose.py` to find out which."
+            ),
+        },
+    )
+
+
+# ======================================================================
+# PUBLIC INFO
+# ======================================================================
+
+def _memory_mb() -> float | None:
+    """
+    How much memory this process is actually using, in MB.
+
+    Worth reporting because the small free tiers cap at 512 MB and this
+    app imports astropy, numpy and timezonefinder. When a host kills the
+    container the log says nothing useful - it just stops. This number,
+    checked once after a report has been generated, is the difference
+    between knowing and guessing.
+
+    Linux only; returns None anywhere else rather than pretending.
+    """
+    try:
+        with open("/proc/self/status", encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("VmRSS:"):
+                    return round(int(line.split()[1]) / 1024, 1)
+    except Exception:
+        pass
+    return None
+
+
+def _agent_health() -> dict:
+    """
+    Never allowed to fail: health is what you read WHEN something is
+    wrong, so it must answer even with no provider configured at all.
+    """
+
+    try:
+        import agent_graph
+        described = agent_graph.describe()
+        return {
+            "ready": described["ready"],
+            "provider": described.get("provider"),
+            "model": described.get("model"),
+            "tools": described.get("tools", []),
+        }
+    except Exception as error:
+        return {"ready": False, "error": f"{type(error).__name__}: {error}"}
+
+
+@app.get("/api/health")
+def health():
+    return {
+        "app": config.APP_NAME,
+        "version": config.APP_VERSION,
+        "engine_ok": ENGINE_ERROR is None,
+        "engine_error": ENGINE_ERROR,
+        "gemini_configured": config.gemini_is_configured(),
+        "gemini_model": config.GEMINI_MODEL,
+        "agent": _agent_health(),
+        "admin_panel": bool(config.ADMIN_TOKEN),
+        "public_base_url": config.PUBLIC_BASE_URL,
+        "memory_mb": _memory_mb(),
+        "web_dir": str(WEB_DIR),
+        "pages_present": sorted(
+            page for page in PAGES
+            if (WEB_DIR / f"{page}.html").is_file()
+        ),
+    }
+
+
+def _require_engine() -> None:
+    if ENGINE_ERROR:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                f"The astronomy engine failed to load: {ENGINE_ERROR}. "
+                f"Run `python start.py` in the project folder to see the "
+                f"full reason."
+            ),
+        )
+
+
+@app.get("/api/plans")
+def plan_catalogue():
+    # Payment plans removed - no longer available
+    return {"plans": []}
+
+
+# ======================================================================
+# CUSTOMER API
+# ======================================================================
+
+@app.post("/api/chart")
+def chart(details: BirthDetails):
+    """Pure engine output. No language model, no key required."""
+
+    _require_engine()
+
+    import astro_service
+
+    return astro_service.compute_chart(
+        details.name,
+        details.date_of_birth,
+        details.birth_time,
+        details.birth_place,
+    )
+
+
+def _run_report(
+    details: BirthDetails,
+    principal: deps.Principal,
+    endpoint: str,
+):
+    _require_engine()
+
+    import report_service
+
+    if not config.gemini_is_configured():
+        store.record_usage(
+            principal.id, endpoint, principal.plan_id, False,
+            principal.key_id, "gemini not configured",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "The interpretation service is not configured on the "
+                "server. /api/chart still returns the full calculated "
+                "chart."
+            ),
+        )
+
+    import llm_provider
+
+    try:
+        result = report_service.generate_report(
+            details.name,
+            details.date_of_birth,
+            details.birth_time,
+            details.birth_place,
+            plan_id=principal.plan_id,
+            api_key=principal.api_key,
+        )
+
+    except llm_provider.ModelUnavailable as error:
+        # Google is busy. That is their infrastructure, not our maths -
+        # so serve the chart rather than an error page. The customer
+        # asked for their kundli; the kundli does not need Gemini.
+        logger.warning("all Gemini models busy - serving chart only: %s", error)
+
+        store.record_usage(
+            principal.id, endpoint, principal.plan_id, False,
+            principal.key_id, f"model busy - chart only: {error}",
+        )
+
+        result = report_service.generate_chart_only(
+            details.name,
+            details.date_of_birth,
+            details.birth_time,
+            details.birth_place,
+            plan_id=principal.plan_id,
+            reason=(
+                "Google's Gemini models are all returning 503 "
+                "\"high demand\" at the moment."
+            ),
+        )
+        result["reading_unavailable"] = True
+        return result
+
+    except llm_provider.ModelMisconfigured as error:
+        store.record_usage(
+            principal.id, endpoint, principal.plan_id, False,
+            principal.key_id, f"model misconfigured: {error}",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                f"The interpretation service rejected the request: "
+                f"{error}. Check GEMINI_API_KEY and GEMINI_MODEL in .env."
+            ),
+        ) from error
+
+    except Exception as error:
+        store.record_usage(
+            principal.id, endpoint, principal.plan_id, False,
+            principal.key_id, f"{type(error).__name__}: {error}",
+        )
+        raise
+
+    store.record_usage(
+        principal.id, endpoint, principal.plan_id, True, principal.key_id
+    )
+
+    return result
+
+
+@app.post("/api/report", response_model=ReportResponse)
+def report(
+    details: BirthDetails,
+    principal: deps.Principal = Depends(deps.enforce_quota),
+):
+    return ReportResponse(**_run_report(details, principal, "/api/report"))
+
+
+# ======================================================================
+# BUSINESS API - this is the product you sell
+# ======================================================================
+
+@app.post("/v1/report", response_model=ReportResponse, tags=["business"])
+def v1_report(
+    details: BirthDetails,
+    principal: deps.Principal = Depends(deps.enforce_api_quota),
+):
+    """Full Sanatan Drishti report. Requires a business API key."""
+
+    return ReportResponse(**_run_report(details, principal, "/v1/report"))
+
+
+@app.post("/v1/chart", tags=["business"])
+def v1_chart(
+    details: BirthDetails,
+    principal: deps.Principal = Depends(deps.enforce_api_quota),
+):
+    """Deterministic chart JSON. No language model involved."""
+
+    _require_engine()
+
+    import astro_service
+
+    result = astro_service.compute_chart(
+        details.name,
+        details.date_of_birth,
+        details.birth_time,
+        details.birth_place,
+    )
+
+    store.record_usage(
+        principal.id, "/v1/chart", principal.plan_id, True, principal.key_id
+    )
+
+    return result
+
+
+@app.post("/v1/kundli", tags=["business"])
+def v1_kundli(
+    details: BirthDetails,
+    principal: deps.Principal = Depends(deps.enforce_api_quota),
+):
+    """Just the kundli diagrams, ready to drop into your own page."""
+
+    _require_engine()
+
+    import astro_service
+
+    chart_data = astro_service.compute_chart(
+        details.name,
+        details.date_of_birth,
+        details.birth_time,
+        details.birth_place,
+    )
+
+    store.record_usage(
+        principal.id, "/v1/kundli", principal.plan_id, True, principal.key_id
+    )
+
+    return {
+        "ascendant": chart_data["ascendant"],
+        "houses": chart_data["houses"],
+        "kundli": chart_data["kundli"],
+    }
+
+
+@app.get("/v1/usage", tags=["business"])
+def v1_usage(principal: deps.Principal = Depends(deps.require_api_key)):
+
+    return {
+        "key": principal.label,
+        "plan": principal.plan_id,
+        "calls_this_month": store.usage_this_month(principal.id),
+        "monthly_limit": principal.plan.reports_per_month or "unlimited",
+    }
+
+
+# ======================================================================
+# ADMIN API
+# ======================================================================
+
+@app.get("/admin/summary", tags=["admin"])
+def admin_summary(_: deps.Principal = Depends(deps.require_admin)):
+    return store.summary()
+
+
+@app.get("/admin/keys", tags=["admin"])
+def admin_list_keys(_: deps.Principal = Depends(deps.require_admin)):
+    return {"keys": store.list_api_keys()}
+
+
+@app.post("/admin/keys", tags=["admin"])
+def admin_create_key(
+    body: NewKey,
+    _: deps.Principal = Depends(deps.require_admin),
+):
+    return store.create_api_key(body.label, body.plan, body.monthly_limit)
+
+
+@app.delete("/admin/keys/{key_id}", tags=["admin"])
+def admin_revoke_key(
+    key_id: int,
+    _: deps.Principal = Depends(deps.require_admin),
+):
+    if not store.revoke_api_key(key_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No such key.",
+        )
+
+    return {"revoked": key_id}
+
+
+# ======================================================================
+# THE AGENT
+# ======================================================================
+
+@app.post("/chat", response_model=ChatResponse)
+def chat(request: ChatRequest):
+    """
+    One conversational turn with the agent.
+
+    Which model answers is whatever the admin panel has activated -
+    Gemini, OpenAI, Anthropic, or your own endpoint. This handler does
+    not know and does not need to.
+    """
+
+    import agent_graph
+
+    try:
+        graph = agent_graph.get_graph()
+
+    except agent_graph.AgentUnavailable as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(error),
+        )
+
+    history = [
+        {"role": turn.role, "content": turn.content}
+        for turn in request.history[-20:]
+        if turn.content
+    ]
+
+    messages = []
+
+    for turn in history:
+        messages.append({
+            "role": "assistant" if turn["role"] in ("assistant", "ai")
+                    else "user",
+            "content": turn["content"],
+        })
+
+    messages.append({"role": "user", "content": request.message})
+
+    try:
+        result = graph.invoke(
+            {"messages": messages},
+            # Without a limit, a model that keeps retrying a failing
+            # tool call runs until LangGraph raises
+            # GraphRecursionError, which surfaced as an unexplained 500.
+            config={"recursion_limit": 12},
+        )
+
+    except Exception as error:
+
+        import llm_provider
+
+        if isinstance(error, llm_provider.ModelMisconfigured):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(error),
+            )
+
+        if isinstance(error, llm_provider.ModelUnavailable):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=(
+                    "The model is busy right now. Try that again in a "
+                    "moment - the chart engine itself is unaffected."
+                ),
+            )
+
+        logger.exception("chat failed")
+
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"The agent could not answer: {type(error).__name__}",
+        )
+
+    described = agent_graph.describe()
+
+    return ChatResponse(
+        response=agent_graph._as_text(result["messages"][-1].content),
+        model=described.get("model"),
+        provider=described.get("provider_label") or described.get("provider"),
+    )
+
+
+@app.get("/api/agent", tags=["demo"])
+def agent_status():
+    """
+    What the agent is running on. Safe for the public demo page: it
+    names the provider and model, never a credential.
+    """
+
+    import agent_graph
+
+    try:
+        described = agent_graph.describe()
+    except Exception as error:
+        return {"ready": False, "detail": str(error)}
+
+    return {
+        "ready": described["ready"],
+        "provider": described.get("provider_label"),
+        "model": described.get("model"),
+        "capabilities": described.get("tools", []),
+        "engine": "ok" if not ENGINE_ERROR else "unavailable",
+    }
+
+
+# ======================================================================
+# DEMO ENQUIRIES
+# ======================================================================
+
+class EnquiryRequest(BaseModel):
+    name: str
+    email: EmailStr
+    company: str | None = None
+    requestType: str
+    message: str | None = None
+
+
+@app.post("/api/enquiry", tags=["demo"])
+def submit_enquiry(request: EnquiryRequest):
+    """
+    Submit a demo request or business enquiry.
+
+    This creates a simple record that can be reviewed in the admin panel.
+    """
+    try:
+        store.create_enquiry(
+            name=request.name,
+            email=str(request.email),
+            company=request.company or "Not provided",
+            request_type=request.requestType,
+            message=request.message or "",
+            created_at=datetime.now(timezone.utc),
+        )
+
+        logger.info(
+            "enquiry received: %s (%s) - %s",
+            request.name, request.email, request.requestType
+        )
+
+        return {
+            "status": "received",
+            "message": "Thank you for your enquiry. We will contact you soon."
+        }
+    except Exception as error:
+        logger.error("failed to save enquiry: %s", error)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to save enquiry. Please try again later.",
+        )
+
+
+# ======================================================================
+# ADMIN - INTEGRATIONS
+# ======================================================================
+#
+# The whole point of this section: adding a model provider or one of
+# your own services is a form in the browser, not a code change and a
+# redeploy. Every route is behind require_admin, and NONE of them ever
+# returns a stored credential - only a mask like "AIz...4f2c".
+
+@app.get("/admin/integrations", tags=["admin"])
+def admin_integrations(_: deps.Principal = Depends(deps.require_admin)):
+
+    import integrations
+    import vault
+
+    return {
+        "integrations": integrations.public_list(),
+        "active_llm": store.get_setting(integrations.ACTIVE_LLM, ""),
+        "vault": vault.status(),
+    }
+
+
+@app.get("/admin/integrations/types", tags=["admin"])
+def admin_integration_types(_: deps.Principal = Depends(deps.require_admin)):
+    """The catalogue the panel builds its forms from."""
+
+    import integrations
+
+    return {
+        "types": [
+            spec.public() for spec in integrations.PROVIDER_TYPES.values()
+        ]
+    }
+
+
+@app.put("/admin/integrations/{provider_key}", tags=["admin"])
+def admin_save_integration(
+    provider_key: str,
+    body: IntegrationSave,
+    _: deps.Principal = Depends(deps.require_admin),
+):
+    """
+    Create or update one integration.
+
+    Leave the secret field out of `values` to keep the one already
+    stored - the panel never has to send back a key it was not shown.
+    """
+
+    import integrations
+    import vault
+
+    if not vault.is_available():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Credentials cannot be stored because no encryption "
+                "passphrase is set. Set SD_SECRET_KEY (or ADMIN_TOKEN) "
+                "and restart."
+            ),
+        )
+
+    try:
+        result = integrations.save(
+            provider_key=provider_key,
+            provider_type=body.type,
+            label=body.label,
+            values=body.values,
+            enabled=body.enabled,
+        )
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(error),
+        )
+
+    import agent_graph
+    agent_graph.reset()
+
+    logger.info("integration saved: %s (%s)", provider_key, body.type)
+
+    return result
+
+
+@app.delete("/admin/integrations/{provider_key}", tags=["admin"])
+def admin_delete_integration(
+    provider_key: str,
+    _: deps.Principal = Depends(deps.require_admin),
+):
+    import integrations
+
+    if not integrations.delete(provider_key):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No such integration.",
+        )
+
+    import agent_graph
+    agent_graph.reset()
+
+    return {"deleted": provider_key}
+
+
+@app.post("/admin/integrations/{provider_key}/test", tags=["admin"])
+def admin_test_integration(
+    provider_key: str,
+    _: deps.Principal = Depends(deps.require_admin),
+):
+    """Actually call it. A key that looks right but is not works here."""
+
+    import integrations
+
+    return integrations.test(provider_key)
+
+
+@app.post("/admin/integrations/{provider_key}/activate", tags=["admin"])
+def admin_activate_integration(
+    provider_key: str,
+    _: deps.Principal = Depends(deps.require_admin),
+):
+    """Make this model the agent's brain, from the next message on."""
+
+    import integrations
+
+    try:
+        chosen = integrations.activate(provider_key)
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(error),
+        )
+
+    import agent_graph
+    agent_graph.reset()
+
+    logger.info("active model is now %s", provider_key)
+
+    return {
+        "active": chosen.key,
+        "label": chosen.label,
+        "model": chosen.get("model"),
+    }
+
+
+# ======================================================================
+# ADMIN - AGENT CONFIGURATION
+# ======================================================================
+
+@app.get("/admin/agent", tags=["admin"])
+def admin_agent(_: deps.Principal = Depends(deps.require_admin)):
+
+    import agent_graph
+    import agent_prompt
+    import integrations
+
+    return {
+        "status": agent_graph.describe(),
+        "system_prompt": integrations.system_prompt(),
+        "default_prompt": agent_prompt.SYSTEM_PROMPT,
+        "overridden": bool(
+            store.get_setting(integrations.SYSTEM_PROMPT, "").strip()
+        ),
+    }
+
+
+@app.put("/admin/agent", tags=["admin"])
+def admin_save_agent(
+    body: AgentSettings,
+    _: deps.Principal = Depends(deps.require_admin),
+):
+    """
+    Save an instruction override. Send an empty string to go back to
+    the built-in prompt - the default is never lost.
+    """
+
+    import agent_graph
+    import integrations
+
+    if body.system_prompt is not None:
+        integrations.set_system_prompt(body.system_prompt)
+
+    agent_graph.reset()
+
+    return {"saved": True, "status": agent_graph.describe()}
+
+
+# ======================================================================
+# ADMIN - ENQUIRIES
+# ======================================================================
+
+@app.get("/admin/enquiries", tags=["admin"])
+def admin_enquiries(
+    limit: int = 100,
+    _: deps.Principal = Depends(deps.require_admin),
+):
+    return {"enquiries": store.list_enquiries(limit=min(limit, 500))}
+
+
+@app.patch("/admin/enquiries/{enquiry_id}", tags=["admin"])
+def admin_update_enquiry(
+    enquiry_id: int,
+    body: EnquiryStatus,
+    _: deps.Principal = Depends(deps.require_admin),
+):
+    if not store.update_enquiry_status(enquiry_id, body.status):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No such enquiry.",
+        )
+
+    return {"id": enquiry_id, "status": body.status}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+def robots(request: Request):
+    base = config.public_base_url(str(request.base_url))
+
+    lines = [
+        "User-agent: *",
+        "Allow: /",
+        # No value in indexing these, and the admin page should never
+        # appear in a search result.
+        "Disallow: /admin",
+        "Disallow: /admin.html",
+        "Disallow: /checkout",
+        "Disallow: /checkout.html",
+        "Disallow: /api/",
+        "Disallow: /v1/",
+        "",
+        f"Sitemap: {base}/sitemap.xml",
+        "",
+    ]
+
+    return Response("\n".join(lines), media_type="text/plain")
+
+
+# path, change frequency, priority
+SITEMAP_PAGES = [
+    ("/", "weekly", "1.0"),
+    ("/demo", "weekly", "0.9"),
+    ("/contact", "monthly", "0.8"),
+    ("/report", "weekly", "0.9"),
+    ("/sample", "monthly", "0.8"),
+    ("/how-it-works", "monthly", "0.7"),
+    ("/business", "monthly", "0.8"),
+    ("/faq", "monthly", "0.6"),
+]
+
+
+@app.get("/sitemap.xml", include_in_schema=False)
+def sitemap(request: Request):
+    base = config.public_base_url(str(request.base_url))
+    today = datetime.now(timezone.utc).date().isoformat()
+
+    entries = "".join(
+        f"<url><loc>{base}{path}</loc>"
+        f"<lastmod>{today}</lastmod>"
+        f"<changefreq>{freq}</changefreq>"
+        f"<priority>{priority}</priority></url>"
+        for path, freq, priority in SITEMAP_PAGES
+    )
+
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        f"{entries}"
+        "</urlset>"
+    )
+
+    return Response(xml, media_type="application/xml")
+
+
+@app.get("/api/site", tags=["site"])
+def site_settings(request: Request):
+    """
+    Public, non-secret settings the front end needs: the canonical base
+    URL, which payment methods are live, and the price of each plan.
+    """
+
+    return {
+        "base_url": config.public_base_url(str(request.base_url)),
+        "app": config.APP_NAME,
+        "tagline": config.SITE_TAGLINE,
+        "contact_email": config.CONTACT_EMAIL,
+        "business_name": config.BUSINESS_NAME,
+    }
+
+
+# ======================================================================
+# WEB PAGES
+# ======================================================================
+
+# Clean URLs: /pricing as well as /pricing.html, so links can be
+# tidy without breaking anything that already points at the .html form.
+PAGES = [
+    "index",
+    "demo",
+    "contact",
+    "report",
+    "sample",
+    "how-it-works",
+    "business",
+    "faq",
+    "admin",
+]
+
+
+if WEB_DIR.is_dir():
+
+    app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def index():
+        return FileResponse(WEB_DIR / "index.html")
+
+    def _page(name: str):
+        def handler():
+            path = WEB_DIR / f"{name}.html"
+            if not path.is_file():
+                raise HTTPException(status_code=404, detail="Page not found.")
+            return FileResponse(path)
+
+        return handler
+
+    for page in PAGES:
+        app.add_api_route(
+            f"/{page}.html",
+            _page(page),
+            methods=["GET"],
+            include_in_schema=False,
+            name=f"page_{page}",
+        )
+        if page != "index":
+            app.add_api_route(
+                f"/{page}",
+                _page(page),
+                methods=["GET"],
+                include_in_schema=False,
+                name=f"clean_{page}",
+            )
+
+
+if __name__ == "__main__":
+
+    import uvicorn
+
+    uvicorn.run("api:app", host="127.0.0.1", port=8000, reload=True)
