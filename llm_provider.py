@@ -288,13 +288,20 @@ def _float(value: str, fallback: float) -> float:
         return fallback
 
 
-def build_chat_model(resolved, model_name: str | None = None):
+def build_chat_model(
+    resolved,
+    model_name: str | None = None,
+    api_key: str | None = None,
+):
     """
     Turn one resolved integration into a LangChain chat model.
 
-    `resolved` is an integrations.Resolved. Raises ModelMisconfigured
-    with a sentence a non-programmer can act on, because this error
-    surfaces in the admin panel.
+    `resolved` is an integrations.Resolved. `api_key`, when given,
+    overrides the key stored on the integration - this is how a
+    business customer's own key (Principal.api_key, for a caller who
+    supplied their own credentials) is used instead of the server's.
+    Raises ModelMisconfigured with a sentence a non-programmer can act
+    on, because this error surfaces in the admin panel.
     """
 
     kind = resolved.type
@@ -309,9 +316,9 @@ def build_chat_model(resolved, model_name: str | None = None):
                 "Run: pip install langchain-google-genai"
             )
 
-        api_key = resolved.get("api_key")
+        resolved_key = api_key or resolved.get("api_key")
 
-        if not api_key:
+        if not resolved_key:
             raise ModelMisconfigured("No Gemini API key is configured.")
 
         return ChatGoogleGenerativeAI(
@@ -319,7 +326,7 @@ def build_chat_model(resolved, model_name: str | None = None):
             temperature=temperature,
             max_retries=1,
             timeout=config.GEMINI_TIMEOUT_SECONDS,
-            google_api_key=api_key,
+            google_api_key=resolved_key,
         )
 
     if kind in ("openai", "openai_compatible"):
@@ -346,7 +353,7 @@ def build_chat_model(resolved, model_name: str | None = None):
 
         # A local server (Ollama, vLLM) usually wants no key at all, but
         # the client insists on a string. "not-needed" is the convention.
-        kwargs["api_key"] = resolved.get("api_key") or "not-needed"
+        kwargs["api_key"] = api_key or resolved.get("api_key") or "not-needed"
 
         return ChatOpenAI(**kwargs)
 
@@ -360,9 +367,9 @@ def build_chat_model(resolved, model_name: str | None = None):
                 "Run: pip install langchain-anthropic"
             ) from error
 
-        api_key = resolved.get("api_key")
+        resolved_key = api_key or resolved.get("api_key")
 
-        if not api_key:
+        if not resolved_key:
             raise ModelMisconfigured("No Anthropic API key is configured.")
 
         return ChatAnthropic(
@@ -370,7 +377,7 @@ def build_chat_model(resolved, model_name: str | None = None):
             temperature=temperature,
             timeout=config.GEMINI_TIMEOUT_SECONDS,
             max_retries=1,
-            api_key=api_key,
+            api_key=resolved_key,
         )
 
     raise ModelMisconfigured(
@@ -417,6 +424,7 @@ def active_chain(resolved) -> List[str]:
 def invoke_active(
     messages: Sequence[Any],
     tools: Sequence[Any] | None = None,
+    api_key: str | None = None,
 ) -> tuple[Any, str]:
     """
     Send `messages` to whichever provider is active, walking that
@@ -428,6 +436,11 @@ def invoke_active(
     model in the chain ends up answering. A model that cannot bind
     tools at all falls back to answering without them rather than
     failing the whole turn.
+
+    `api_key`, when given, overrides the configured integration's own
+    key for every model in the chain - this is how a business caller's
+    own key (report_service.generate_report's `api_key` argument) gets
+    used instead of the server's.
 
     Returns (response, model_name). Raises ModelMisconfigured or
     ModelUnavailable, exactly as invoke() does, so report_service needs
@@ -460,7 +473,9 @@ def invoke_active(
                 continue
 
             try:
-                model = build_chat_model(chosen, model_name=name)
+                model = build_chat_model(
+                    chosen, model_name=name, api_key=api_key
+                )
 
                 if tools:
                     try:
