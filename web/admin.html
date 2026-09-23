@@ -140,6 +140,8 @@
       <button class="adm-tab" role="tab" data-tab="integrations" aria-selected="false">Integrations</button>
       <button class="adm-tab" role="tab" data-tab="agent"        aria-selected="false">Agent</button>
       <button class="adm-tab" role="tab" data-tab="enquiries"    aria-selected="false">Enquiries</button>
+      <button class="adm-tab" role="tab" data-tab="meetings"     aria-selected="false">Meetings</button>
+      <button class="adm-tab" role="tab" data-tab="feedback"     aria-selected="false">Feedback</button>
       <button class="adm-tab" role="tab" data-tab="keys"         aria-selected="false">API keys</button>
     </div>
 
@@ -222,6 +224,21 @@
     <!-- ---------------------- ENQUIRIES ---------------------- -->
     <section class="adm-panel" data-panel="enquiries">
       <div id="enq-list"></div>
+    </section>
+
+    <!-- ----------------------- MEETINGS ----------------------- -->
+    <section class="adm-panel" data-panel="meetings">
+      <p class="small muted" style="margin-top:0">Requests from the
+        Book a Meeting page. There is no automated email or SMS yet, so
+        this list — plus the server log — is how new requests are seen.
+        Review them and reach out using the phone or email shown.</p>
+      <div id="meeting-list"></div>
+    </section>
+
+    <!-- ----------------------- FEEDBACK ------------------------ -->
+    <section class="adm-panel" data-panel="feedback">
+      <div id="feedback-summary"></div>
+      <div id="feedback-list"></div>
     </section>
 
     <!-- ----------------------- API KEYS ---------------------- -->
@@ -363,6 +380,8 @@
     loadIntegrations();
     loadAgent();
     loadEnquiries();
+    loadMeetings();
+    loadFeedback();
     loadKeys();
   }
 
@@ -814,6 +833,106 @@
 
     }).catch(function (error) {
       say("enq-list", error.message, "bad");
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // MEETINGS ("Book a Meeting" requests)
+  // ------------------------------------------------------------------
+
+  var MEETING_STATUSES = ["new", "contacted", "scheduled", "closed"];
+
+  function loadMeetings() {
+    api("GET", "/admin/meeting-bookings").then(function (data) {
+
+      var rows = data.bookings || [];
+      var target = document.getElementById("meeting-list");
+
+      if (!rows.length) {
+        target.innerHTML = '<p class="muted-empty">No meeting requests ' +
+          'yet. They arrive from the Book a Meeting page.</p>';
+        return;
+      }
+
+      target.innerHTML =
+        '<table class="adm-table"><thead><tr>' +
+        "<th>Received</th><th>Who</th><th>Business</th><th>Preferred time</th>" +
+        "<th>Requirement</th><th>Status</th>" +
+        "</tr></thead><tbody>" +
+        rows.map(function (r) {
+          return "<tr><td>" + esc((r.created_at || "").slice(0, 16).replace("T", " ")) +
+            "</td><td><strong>" + esc(r.name) + "</strong><br>" +
+            '<a href="mailto:' + esc(r.email) + '">' + esc(r.email) + "</a>" +
+            (r.phone ? "<br><a href='tel:" + esc(r.phone) + "'>" + esc(r.phone) + "</a>" : "") +
+            "</td><td>" +
+            (r.company ? "<span class='int-meta'>" + esc(r.company) + "</span>" : "") +
+            (r.website ? "<br><span class='int-meta'>" + esc(r.website) + "</span>" : "") +
+            (r.business_type ? "<br><span class='int-meta'>" + esc(r.business_type) + "</span>" : "") +
+            "</td><td>" + esc(r.preferred_datetime || "—") + "</td><td>" +
+            esc(((r.requirement || "") + (r.message ? " — " + r.message : "")).slice(0, 220)) +
+            "</td><td>" +
+            '<select data-meeting="' + r.id + '">' +
+            MEETING_STATUSES.map(function (s) {
+              return '<option value="' + s + '"' +
+                (s === r.status ? " selected" : "") + ">" + s + "</option>";
+            }).join("") + "</select></td></tr>";
+        }).join("") + "</tbody></table>";
+
+      target.querySelectorAll("[data-meeting]").forEach(function (select) {
+        select.addEventListener("change", function () {
+          api("PATCH", "/admin/meeting-bookings/" + select.dataset.meeting,
+              { status: select.value })
+            .catch(function (error) { alert(error.message); });
+        });
+      });
+
+    }).catch(function (error) {
+      say("meeting-list", error.message, "bad");
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // FEEDBACK
+  // ------------------------------------------------------------------
+
+  function loadFeedback() {
+    api("GET", "/admin/feedback").then(function (data) {
+
+      var rows = data.feedback || [];
+      var target = document.getElementById("feedback-list");
+      var summary = document.getElementById("feedback-summary");
+
+      summary.innerHTML = data.average_rating
+        ? '<p class="small muted" style="margin-top:0">Average rating: <strong>' +
+          esc(data.average_rating) + " / 5</strong> across " + rows.length +
+          " response" + (rows.length === 1 ? "" : "s") + ".</p>"
+        : '<p class="small muted" style="margin-top:0">No feedback yet.</p>';
+
+      if (!rows.length) {
+        target.innerHTML = "";
+        return;
+      }
+
+      function stars(n) {
+        n = Math.max(1, Math.min(5, parseInt(n, 10) || 0));
+        return "★".repeat(n) + "☆".repeat(5 - n);
+      }
+
+      target.innerHTML =
+        '<table class="adm-table"><thead><tr>' +
+        "<th>Received</th><th>Who</th><th>Rating</th><th>Feedback</th>" +
+        "</tr></thead><tbody>" +
+        rows.map(function (r) {
+          return "<tr><td>" + esc((r.created_at || "").slice(0, 16).replace("T", " ")) +
+            "</td><td><strong>" + esc(r.name) + "</strong><br>" +
+            '<a href="mailto:' + esc(r.email) + '">' + esc(r.email) + "</a>" +
+            (r.company ? "<br><span class='int-meta'>" + esc(r.company) + "</span>" : "") +
+            "</td><td>" + stars(r.rating) + "</td><td>" +
+            esc(r.feedback || "") + "</td></tr>";
+        }).join("") + "</tbody></table>";
+
+    }).catch(function (error) {
+      say("feedback-list", error.message, "bad");
     });
   }
 
