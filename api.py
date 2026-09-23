@@ -16,12 +16,14 @@ Customer API (used by the website)
     POST /api/enquiry           demo/business enquiry
     POST /api/feedback          star rating + free-text feedback
     POST /api/book-meeting      "Book a Meeting" CTA
+    POST /api/guna-milan        36-point Ashtakoot marriage matching (demo)
 
 Business API (what you sell)
-    POST /v1/report             full report      - X-API-Key
-    POST /v1/chart              chart JSON       - X-API-Key
-    POST /v1/kundli             kundli SVG only  - X-API-Key
-    GET  /v1/usage              this key's usage - X-API-Key
+    POST /v1/report             full report               - X-API-Key
+    POST /v1/chart              chart JSON                - X-API-Key
+    POST /v1/kundli             kundli SVG only            - X-API-Key
+    POST /v1/guna-milan         36-point marriage matching - X-API-Key
+    GET  /v1/usage              this key's usage           - X-API-Key
 
 Admin API (X-Admin-Token)
     GET    /admin/summary
@@ -253,6 +255,12 @@ class BookingStatus(BaseModel):
     status: str = Field(..., min_length=1, max_length=40)
 
 
+class MatchingRequest(BaseModel):
+    """Two birth detail sets for Guna Milan (Ashtakoot) marriage matching."""
+    groom: BirthDetails
+    bride: BirthDetails
+
+
 # ======================================================================
 # ERROR HANDLING
 # ======================================================================
@@ -397,6 +405,34 @@ def chart(details: BirthDetails):
         details.birth_time,
         details.birth_place,
     )
+
+
+def _guna_milan_result(request: "MatchingRequest") -> dict:
+    _require_engine()
+
+    import astro_service
+    import guna_milan
+
+    groom_chart = astro_service.compute_chart(
+        request.groom.name, request.groom.date_of_birth,
+        request.groom.birth_time, request.groom.birth_place,
+    )
+    bride_chart = astro_service.compute_chart(
+        request.bride.name, request.bride.date_of_birth,
+        request.bride.birth_time, request.bride.birth_place,
+    )
+
+    return guna_milan.compute_guna_milan(groom_chart, bride_chart)
+
+
+@app.post("/api/guna-milan", tags=["demo"])
+def guna_milan_demo(request: MatchingRequest):
+    """
+    Public demo: 36-point Ashtakoot marriage matching. No key required -
+    same deterministic engine as /v1/guna-milan, so a business can show
+    this working before they ever get an API key.
+    """
+    return _guna_milan_result(request)
 
 
 def _run_report(
@@ -560,6 +596,22 @@ def v1_kundli(
         "houses": chart_data["houses"],
         "kundli": chart_data["kundli"],
     }
+
+
+@app.post("/v1/guna-milan", tags=["business"])
+def v1_guna_milan(
+    request: MatchingRequest,
+    principal: deps.Principal = Depends(deps.enforce_api_quota),
+):
+    """36-point Ashtakoot marriage matching. Requires a business API key."""
+
+    result = _guna_milan_result(request)
+
+    store.record_usage(
+        principal.id, "/v1/guna-milan", principal.plan_id, True, principal.key_id
+    )
+
+    return result
 
 
 @app.get("/v1/usage", tags=["business"])
@@ -1226,6 +1278,7 @@ PAGES = [
     "sample",
     "how-it-works",
     "business",
+    "pricing",
     "faq",
     "book-meeting",
     "feedback",

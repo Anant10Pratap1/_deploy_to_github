@@ -144,10 +144,13 @@ FAQ_ITEMS = [
     ),
     (
         "Does it support marriage / Kundali matching?",
-        "<p>Marriage and Kundali matching, including Guna Milan, is on "
-        "our roadmap and not yet live in the current version. "
-        '<a href="/book-meeting">Book a meeting</a> to discuss the '
-        "timeline for your integration.</p>"
+        "<p><strong>Yes &mdash; live.</strong> Two charts are compared "
+        "using the classical 36-point Ashtakoot system (Varna, Vashya, "
+        "Tara, Yoni, Graha Maitri, Gana, Bhakoot and Nadi), each scored "
+        "from the calculated Moon sign and Nakshatra of both charts, "
+        "with Nadi and Bhakoot dosha flagged where they apply. "
+        '<a href="/demo">Try it on the live demo</a> or call it directly '
+        "at <code>POST /v1/guna-milan</code>.</p>"
     ),
     (
         "What horoscope formats does it support?",
@@ -158,7 +161,8 @@ FAQ_ITEMS = [
     (
         "Which languages are supported?",
         "<p>The agent currently runs in English. Hindi, Marathi, Tamil, "
-        "Telugu, Kannada and Malayalam support is on our roadmap.</p>"
+        "Telugu, Kannada, Malayalam, Odia, Bengali and Gujarati support "
+        "is on our roadmap.</p>"
     ),
     (
         "Can it be customised for my business?",
