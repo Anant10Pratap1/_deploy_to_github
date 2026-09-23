@@ -1164,6 +1164,8 @@ SITEMAP_PAGES = [
     ("/how-it-works", "monthly", "0.7"),
     ("/business", "monthly", "0.8"),
     ("/faq", "monthly", "0.6"),
+    ("/book-meeting", "monthly", "0.8"),
+    ("/feedback", "monthly", "0.3"),
 ]
 
 
@@ -1204,6 +1206,7 @@ def site_settings(request: Request):
         "contact_email": config.CONTACT_EMAIL,
         "business_name": config.BUSINESS_NAME,
         "created_by": "Anant Pratap Singh",
+        "created_by_title": "Founder & CEO, Sanatan Drishti",
         "business_contact_email": BUSINESS_CONTACT_EMAIL,
         "business_contact_phone": BUSINESS_CONTACT_PHONE,
     }
@@ -1224,6 +1227,8 @@ PAGES = [
     "how-it-works",
     "business",
     "faq",
+    "book-meeting",
+    "feedback",
     "admin",
 ]
 

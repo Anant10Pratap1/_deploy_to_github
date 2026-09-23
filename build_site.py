@@ -390,7 +390,7 @@ def render(page: dict) -> str:
 # RETIRED belonged to the payment system. Their definitions may still
 # sit in site_pages.py, but writing them out would put a pricing table
 # and a checkout flow back on a site that cannot take payments.
-HAND_WRITTEN = {"index", "admin", "demo", "contact"}
+HAND_WRITTEN = {"index", "admin", "demo", "contact", "book-meeting", "feedback"}
 
 RETIRED = {"pricing", "checkout"}
 

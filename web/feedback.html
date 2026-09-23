@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feedback — Sanatan Drishti</title>
+<meta name="description" content="Help us improve Sanatan Drishti — tell us what worked well and what we can improve for your business.">
+<meta name="robots" content="index, follow">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Sanatan Drishti">
+<meta property="og:title" content="Feedback — Sanatan Drishti">
+<meta property="og:description" content="Help us improve Sanatan Drishti for your business.">
+<meta property="og:locale" content="en_IN">
+<meta name="twitter:card" content="summary_large_image">
+
+<meta name="theme-color" content="#4a0f1f">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%234a0f1f'/><text y='72' x='50' text-anchor='middle' font-size='62' fill='%23e0b350'>&#2384;</text></svg>">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  .field       { margin-bottom:17px; }
+  .field label { display:block; font-size:.87rem; font-weight:600;
+                 margin-bottom:5px; color:var(--ink); }
+  .field input, .field textarea {
+                 width:100%; padding:10px 12px; font:inherit; font-size:.94rem;
+                 border:1px solid var(--line-strong); border-radius:var(--radius-sm);
+                 background:var(--parchment); color:var(--ink); }
+  .field textarea { min-height:130px; resize:vertical; }
+  .field input:focus, .field textarea:focus {
+                 outline:2px solid var(--gold); outline-offset:1px;
+                 border-color:var(--gold); }
+  .row-2       { display:grid; gap:14px; grid-template-columns:1fr 1fr; }
+  @media (max-width:560px){ .row-2 { grid-template-columns:1fr; } }
+
+  .note        { padding:13px 16px; border-radius:var(--radius-sm);
+                 font-size:.89rem; margin:16px 0 0; border-left:3px solid; }
+  .note-ok     { background:#e9f3ee; border-color:var(--ok); }
+  .note-bad    { background:#fbeaea; border-color:var(--danger); }
+
+  .done        { text-align:center; padding:44px 20px; }
+  .done .tick  { width:58px; height:58px; border-radius:50%; margin:0 auto 18px;
+                 background:#e4f1ea; color:var(--ok); font-size:1.8rem;
+                 display:flex; align-items:center; justify-content:center; }
+
+  /* Star rating: five radio inputs, visually reversed so hover/selection
+     lights up the correct stars left-to-right while staying a real,
+     keyboard-accessible form control (no fabricated default rating). */
+  .stars       { display:flex; flex-direction:row-reverse; justify-content:flex-end;
+                 gap:4px; font-size:2rem; }
+  .stars input { position:absolute; opacity:0; width:1px; height:1px; }
+  .stars label { color:var(--line-strong); cursor:pointer; line-height:1;
+                 transition:color .12s ease; }
+  .stars input:checked ~ label,
+  .stars label:hover, .stars label:hover ~ label { color:var(--gold); }
+  .stars input:focus-visible + label { outline:2px solid var(--gold); outline-offset:2px; }
+  .stars-hint  { font-size:.79rem; color:var(--ink-faint); margin-top:2px; }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true">&#2384;</span>
+      <span>Sanatan Drishti<small>AI astrology agent &middot; for business</small></span>
+    </a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-label="Menu">&#9776;</button>
+    <nav class="nav-links" aria-label="Main">
+      <a href="/">Home</a><a href="/demo">Live Demo</a><a href="/business">Business</a><a href="/faq">FAQ</a><a href="/contact">Request a Demo</a><a href="/feedback" aria-current="page">Feedback</a><a href="/book-meeting">Book a Meeting</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+<section>
+  <div class="wrap" style="max-width:760px">
+
+    <p class="eyebrow">Tell us how we're doing</p>
+    <h1 style="margin:.1em 0 .3em">Help Us Improve Sanatan Drishti</h1>
+    <p class="lede" style="max-width:60ch">Tell us what worked well and
+      what we can improve for your business.</p>
+
+    <div class="card" style="margin-top:32px">
+      <div id="form-wrap">
+        <form id="feedback-form" novalidate>
+
+          <div class="row-2">
+            <div class="field">
+              <label for="name">Your name *</label>
+              <input id="name" required autocomplete="name">
+            </div>
+            <div class="field">
+              <label for="email">Email *</label>
+              <input id="email" type="email" required autocomplete="email">
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="company">Company / business</label>
+            <input id="company" autocomplete="organization">
+          </div>
+
+          <div class="field">
+            <label>Rating *</label>
+            <div class="stars" id="stars">
+              <input type="radio" name="rating" id="star5" value="5">
+              <label for="star5" title="5 stars">&#9733;</label>
+              <input type="radio" name="rating" id="star4" value="4">
+              <label for="star4" title="4 stars">&#9733;</label>
+              <input type="radio" name="rating" id="star3" value="3">
+              <label for="star3" title="3 stars">&#9733;</label>
+              <input type="radio" name="rating" id="star2" value="2">
+              <label for="star2" title="2 stars">&#9733;</label>
+              <input type="radio" name="rating" id="star1" value="1">
+              <label for="star1" title="1 star">&#9733;</label>
+            </div>
+            <div class="stars-hint">5 stars is the highest rating.</div>
+          </div>
+
+          <div class="field">
+            <label for="feedback">Feedback *</label>
+            <textarea id="feedback" required placeholder="What worked well, what didn't, and what we can improve for your business."></textarea>
+          </div>
+
+          <button class="btn btn-primary btn-block" type="submit" id="submit">
+            Send feedback</button>
+
+          <div id="status"></div>
+        </form>
+      </div>
+    </div>
+
+  </div>
+</section>
+</main>
+
+<footer class="footer">
+  <div class="mandala" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="footer-bottom">
+      <span>&copy; 2026 Sanatan Drishti. All rights reserved.</span>
+      <span>Anant Pratap Singh, Founder &amp; CEO</span>
+    </div>
+  </div>
+</footer>
+
+<script src="/static/app.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var form = document.getElementById("feedback-form");
+  var statusBox = document.getElementById("status");
+
+  function esc(s) {
+    return String(s === null || s === undefined ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function say(message, kind) {
+    statusBox.className = "note note-" + kind;
+    statusBox.innerHTML = esc(message);
+  }
+
+  function selectedRating() {
+    var checked = form.querySelector('input[name="rating"]:checked');
+    return checked ? parseInt(checked.value, 10) : 0;
+  }
+
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+
+    var payload = {
+      name: document.getElementById("name").value.trim(),
+      email: document.getElementById("email").value.trim(),
+      company: document.getElementById("company").value.trim(),
+      feedback: document.getElementById("feedback").value.trim(),
+      rating: selectedRating()
+    };
+
+    if (!payload.name || !payload.email || !payload.feedback) {
+      say("Please fill in your name, email and feedback.", "bad");
+      return;
+    }
+    if (!payload.rating) {
+      say("Please choose a star rating.", "bad");
+      return;
+    }
+
+    var button = document.getElementById("submit");
+    button.disabled = true;
+    say("Sending…", "ok");
+
+    fetch("/api/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }).then(function (response) {
+      return response.text().then(function (text) {
+        var data = {};
+        try { data = text ? JSON.parse(text) : {}; } catch (err) { data = {}; }
+        if (!response.ok) {
+          var detail = data.detail;
+          if (Array.isArray(detail)) { detail = "Please check the form fields."; }
+          throw new Error(detail || ("HTTP " + response.status));
+        }
+        return data;
+      });
+    }).then(function () {
+      document.getElementById("form-wrap").innerHTML =
+        '<div class="done"><div class="tick">&#10003;</div>' +
+        '<h2 style="margin:0 0 8px">Thank you, ' + esc(payload.name.split(" ")[0]) + '.</h2>' +
+        '<p class="small muted" style="max-width:46ch;margin:0 auto 20px">' +
+        "Your feedback has been recorded. It genuinely shapes what we " +
+        "build next.</p>" +
+        '<a class="btn btn-gold btn-sm" href="/demo">Back to the live demo</a></div>';
+    }).catch(function (error) {
+      say(error.message, "bad");
+      button.disabled = false;
+    });
+  });
+
+  if (window.SD && SD.mobileNav) { SD.mobileNav(); }
+})();
+</script>
+</body>
+</html>

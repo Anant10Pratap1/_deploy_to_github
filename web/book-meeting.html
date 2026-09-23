@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book a Meeting — Sanatan Drishti</title>
+<meta name="description" content="Book a meeting with Sanatan Drishti to discuss the AI astrology and astronomical intelligence agent for your business — API access, white-label, or a custom integration.">
+<meta name="robots" content="index, follow">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Sanatan Drishti">
+<meta property="og:title" content="Book a Meeting — Sanatan Drishti">
+<meta property="og:description" content="Book a meeting to discuss putting the Sanatan Drishti AI astrology agent inside your business.">
+<meta property="og:locale" content="en_IN">
+<meta name="twitter:card" content="summary_large_image">
+
+<meta name="theme-color" content="#4a0f1f">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%234a0f1f'/><text y='72' x='50' text-anchor='middle' font-size='62' fill='%23e0b350'>&#2384;</text></svg>">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  .contact-grid { display:grid; gap:34px; grid-template-columns:minmax(0,5fr) minmax(0,4fr);
+                  align-items:start; }
+  @media (max-width:860px){ .contact-grid { grid-template-columns:1fr; } }
+
+  .field       { margin-bottom:17px; }
+  .field label { display:block; font-size:.87rem; font-weight:600;
+                 margin-bottom:5px; color:var(--ink); }
+  .field input, .field select, .field textarea {
+                 width:100%; padding:10px 12px; font:inherit; font-size:.94rem;
+                 border:1px solid var(--line-strong); border-radius:var(--radius-sm);
+                 background:var(--parchment); color:var(--ink); }
+  .field textarea { min-height:110px; resize:vertical; }
+  .field input:focus, .field select:focus, .field textarea:focus {
+                 outline:2px solid var(--gold); outline-offset:1px;
+                 border-color:var(--gold); }
+  .field .hint { font-size:.79rem; color:var(--ink-faint); margin-top:4px; }
+  .row-2       { display:grid; gap:14px; grid-template-columns:1fr 1fr; }
+  @media (max-width:560px){ .row-2 { grid-template-columns:1fr; } }
+
+  .note        { padding:13px 16px; border-radius:var(--radius-sm);
+                 font-size:.89rem; margin:16px 0 0; border-left:3px solid; }
+  .note-ok     { background:#e9f3ee; border-color:var(--ok); }
+  .note-bad    { background:#fbeaea; border-color:var(--danger); }
+
+  .side-list   { list-style:none; padding:0; margin:0; }
+  .side-list li{ padding:13px 0; border-bottom:1px solid var(--line);
+                 font-size:.92rem; }
+  .side-list li:last-child { border-bottom:0; }
+  .side-list b { display:block; font-family:var(--serif); color:var(--wine);
+                 font-size:1rem; margin-bottom:3px; }
+
+  .done        { text-align:center; padding:44px 20px; }
+  .done .tick  { width:58px; height:58px; border-radius:50%; margin:0 auto 18px;
+                 background:#e4f1ea; color:var(--ok); font-size:1.8rem;
+                 display:flex; align-items:center; justify-content:center; }
+
+  .contact-line { font-size:.92rem; margin:2px 0; }
+  .contact-line a { color:var(--wine); font-weight:600; }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true">&#2384;</span>
+      <span>Sanatan Drishti<small>AI astrology agent &middot; for business</small></span>
+    </a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-label="Menu">&#9776;</button>
+    <nav class="nav-links" aria-label="Main">
+      <a href="/">Home</a><a href="/demo">Live Demo</a><a href="/business">Business</a><a href="/faq">FAQ</a><a href="/contact">Request a Demo</a><a href="/feedback">Feedback</a><a href="/book-meeting" aria-current="page">Book a Meeting</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+<section>
+  <div class="wrap">
+
+    <p class="eyebrow">For businesses</p>
+    <h1 style="margin:.1em 0 .3em">Book a meeting</h1>
+    <p class="lede" style="max-width:70ch">Tell us about your business and
+      when suits you, and we will set up a call to walk through the agent
+      against your own use case — reports, Yoga analysis, marriage
+      matching, horoscope, languages, and how it would sit inside your
+      product.</p>
+
+    <div class="contact-grid" style="margin-top:38px">
+
+      <div class="card">
+        <div id="form-wrap">
+          <form id="booking-form" novalidate>
+
+            <div class="row-2">
+              <div class="field">
+                <label for="name">Your name *</label>
+                <input id="name" required autocomplete="name">
+              </div>
+              <div class="field">
+                <label for="email">Business email *</label>
+                <input id="email" type="email" required autocomplete="email">
+              </div>
+            </div>
+
+            <div class="row-2">
+              <div class="field">
+                <label for="company">Company</label>
+                <input id="company" autocomplete="organization">
+              </div>
+              <div class="field">
+                <label for="phone">Phone number</label>
+                <input id="phone" type="tel" autocomplete="tel"
+                       placeholder="+91 …">
+              </div>
+            </div>
+
+            <div class="row-2">
+              <div class="field">
+                <label for="website">Company / website</label>
+                <input id="website" autocomplete="url"
+                       placeholder="https://…">
+              </div>
+              <div class="field">
+                <label for="businessType">Business type</label>
+                <select id="businessType">
+                  <option value="">Choose one…</option>
+                  <option value="Astrology app or platform">Astrology app or platform</option>
+                  <option value="Content or media">Content or media</option>
+                  <option value="Matchmaking or marriage platform">Matchmaking or marriage platform</option>
+                  <option value="D2C or consumer product">D2C or consumer product</option>
+                  <option value="Enterprise or agency">Enterprise or agency</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="preferredDateTime">Preferred meeting date &amp; time</label>
+              <input id="preferredDateTime" type="datetime-local">
+              <div class="hint">Your local time — we will confirm by email.</div>
+            </div>
+
+            <div class="field">
+              <label for="requirement">Requirement</label>
+              <textarea id="requirement" placeholder="What are you looking to build — chatbot, reports, API integration, white-label, something else?"></textarea>
+            </div>
+
+            <div class="field">
+              <label for="message">Anything else</label>
+              <textarea id="message" placeholder="Volumes, timelines, languages, or anything you'd like us to know beforehand."></textarea>
+            </div>
+
+            <button class="btn btn-primary btn-block" type="submit" id="submit">
+              Request meeting</button>
+
+            <div id="status"></div>
+          </form>
+        </div>
+      </div>
+
+      <div>
+        <div class="card" style="margin-bottom:20px">
+          <h2 style="font-size:1.08rem;margin-top:0">What happens next</h2>
+          <ul class="side-list">
+            <li><b>We review your request</b>Every meeting request reaches
+              the person who built the system, not a queue.</li>
+            <li><b>We confirm a time</b>By email or phone, against the
+              slot you asked for.</li>
+            <li><b>A working call</b>Screen shared, against the live agent
+              and your actual use case.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h2 style="font-size:1.08rem;margin-top:0">Prefer to reach out directly?</h2>
+          <p class="contact-line"><strong>Anant Pratap Singh</strong> — Founder &amp; CEO, Sanatan Drishti</p>
+          <p class="contact-line">Phone: <a href="tel:+917454951900">+91 7454951900</a></p>
+          <p class="contact-line">Email: <a href="mailto:pratapsingh.anant@gmail.com">pratapsingh.anant@gmail.com</a></p>
+          <a class="btn btn-gold btn-block btn-sm" href="/demo" style="margin-top:14px">Open the live demo</a>
+          <a class="btn btn-ghost btn-block btn-sm" href="/business" style="margin-top:9px">See the API and pricing</a>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="footer">
+  <div class="mandala" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="footer-bottom">
+      <span>&copy; 2026 Sanatan Drishti. All rights reserved.</span>
+      <span>Anant Pratap Singh, Founder &amp; CEO</span>
+    </div>
+  </div>
+</footer>
+
+<script src="/static/app.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var form = document.getElementById("booking-form");
+  var statusBox = document.getElementById("status");
+
+  function esc(s) {
+    return String(s === null || s === undefined ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function say(message, kind) {
+    statusBox.className = "note note-" + kind;
+    statusBox.innerHTML = esc(message);
+  }
+
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+
+    var payload = {
+      name: document.getElementById("name").value.trim(),
+      email: document.getElementById("email").value.trim(),
+      company: document.getElementById("company").value.trim(),
+      phone: document.getElementById("phone").value.trim(),
+      website: document.getElementById("website").value.trim(),
+      businessType: document.getElementById("businessType").value,
+      preferredDateTime: document.getElementById("preferredDateTime").value,
+      requirement: document.getElementById("requirement").value.trim(),
+      message: document.getElementById("message").value.trim()
+    };
+
+    if (!payload.name || !payload.email) {
+      say("Please fill in your name and business email.", "bad");
+      return;
+    }
+
+    var button = document.getElementById("submit");
+    button.disabled = true;
+    say("Sending…", "ok");
+
+    fetch("/api/book-meeting", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }).then(function (response) {
+      return response.text().then(function (text) {
+        var data = {};
+        try { data = text ? JSON.parse(text) : {}; } catch (err) { data = {}; }
+        if (!response.ok) {
+          var detail = data.detail;
+          if (Array.isArray(detail)) { detail = "Please check the form fields."; }
+          throw new Error(detail || ("HTTP " + response.status));
+        }
+        return data;
+      });
+    }).then(function () {
+      document.getElementById("form-wrap").innerHTML =
+        '<div class="done"><div class="tick">&#10003;</div>' +
+        '<h2 style="margin:0 0 8px">Thank you, ' + esc(payload.name.split(" ")[0]) + '.</h2>' +
+        '<p class="small muted" style="max-width:46ch;margin:0 auto 20px">' +
+        "Your meeting request is in. We will confirm a time with you at " +
+        esc(payload.email) + " shortly. If it's urgent, call +91 7454951900.</p>" +
+        '<a class="btn btn-gold btn-sm" href="/demo">Try the live demo meanwhile</a></div>';
+    }).catch(function (error) {
+      say(error.message, "bad");
+      button.disabled = false;
+    });
+  });
+
+  if (window.SD && SD.mobileNav) { SD.mobileNav(); }
+})();
+</script>
+</body>
+</html>
