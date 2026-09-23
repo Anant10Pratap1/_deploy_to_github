@@ -232,6 +232,25 @@ def build_facts_block(chart: Dict[str, Any]) -> str:
             f"from {str(period['start'])[:10]}"
         )
 
+    yoga_data = chart.get("yogas") or {}
+    yogas_found = yoga_data.get("yogas") or []
+
+    lines.append("")
+    lines.append("=== NAMED YOGAS (calculated - only ones this chart actually forms) ===")
+    if yogas_found:
+        for yoga in yogas_found:
+            active = " [ACTIVE THIS DASHA]" if yoga.get("active_this_dasha") else ""
+            lines.append(
+                f"{yoga['name']} ({yoga['category']}) - {yoga['planet']}"
+                f"{active}: {yoga['meaning']}"
+            )
+    else:
+        lines.append(
+            "None of the checked classical yogas (Panch Mahapurusha, Gaja "
+            "Kesari, Budhaditya, Chandra-Mangal, Lakshmi, Saraswati, "
+            "Kemadruma) are formed in this chart. Do not invent one."
+        )
+
     lines.append("")
     lines.append("=== NUMEROLOGY (calculated) ===")
     lines.append(
@@ -582,6 +601,31 @@ def build_technical_section(chart: Dict[str, Any]) -> str:
         out.append(
             f"| {period['lord']} | {float(period['years']):.2f} "
             f"| {str(period['start'])[:10]} |"
+        )
+
+    out.append("")
+
+    # --- named yogas (sits beside Dasha - both are chart-rule outputs)
+    out.append("### Named yogas")
+    out.append("")
+
+    yoga_data = chart.get("yogas") or {}
+    yogas_found = yoga_data.get("yogas") or []
+
+    if yogas_found:
+        out.append("| Yoga | Category | Planet(s) | This Dasha |")
+        out.append("|---|---|---|---|")
+        for yoga in yogas_found:
+            active = "Yes" if yoga.get("active_this_dasha") else "—"
+            out.append(
+                f"| {yoga['name']} | {yoga['category']} "
+                f"| {yoga['planet']} | {active} |"
+            )
+    else:
+        out.append(
+            "- None of the checked classical yogas (Panch Mahapurusha, "
+            "Gaja Kesari, Budhaditya, Chandra-Mangal, Lakshmi, "
+            "Saraswati, Kemadruma) are formed in this chart."
         )
 
     out.append("")

@@ -31,6 +31,7 @@ from astropy.coordinates import EarthLocation
 import angles as angles_module
 import astro
 import kundli
+import yoga_detection
 
 
 # ======================================================================
@@ -599,6 +600,11 @@ def compute_chart(
     # Diagrams last: they are drawn FROM the finished chart, so they can
     # never disagree with the tables above.
     chart["kundli"] = kundli.build(chart)
+
+    # Named-yoga detection, sitting beside the Dasha it cross-references -
+    # every yoga here is checked against this chart's actual positions,
+    # never a fixed list shown to every customer.
+    chart["yogas"] = yoga_detection.compute_yogas(chart)
 
     return chart
 

@@ -135,12 +135,13 @@ FAQ_ITEMS = [
     ),
     (
         "Does it provide Yoga analysis?",
-        "<p>Dedicated Yoga analysis &mdash; identifying only the yogas "
-        "a given chart genuinely satisfies, never a fixed list shown to "
-        "every customer &mdash; is on our roadmap and not yet live in "
-        "the current version. "
-        '<a href="/book-meeting">Book a meeting</a> to discuss the '
-        "timeline for your integration.</p>"
+        "<p><strong>Yes &mdash; live.</strong> Every chart is checked "
+        "against a set of classical named yogas &mdash; the Panch "
+        "Mahapurusha yogas, Gaja Kesari, Budhaditya, Chandra-Mangal, "
+        "Lakshmi, Saraswati and Kemadruma &mdash; and only the ones a "
+        "given chart genuinely forms are reported, shown alongside the "
+        "Dasha, with a flag for any yoga tied to the planet currently "
+        "running. Never a fixed list shown to every customer.</p>"
     ),
     (
         "Does it support marriage / Kundali matching?",
