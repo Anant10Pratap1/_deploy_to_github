@@ -926,6 +926,7 @@
           return "<tr><td>" + esc((r.created_at || "").slice(0, 16).replace("T", " ")) +
             "</td><td><strong>" + esc(r.name) + "</strong><br>" +
             '<a href="mailto:' + esc(r.email) + '">' + esc(r.email) + "</a>" +
+            (r.phone ? "<br><a href='tel:" + esc(r.phone) + "'>" + esc(r.phone) + "</a>" : "") +
             (r.company ? "<br><span class='int-meta'>" + esc(r.company) + "</span>" : "") +
             "</td><td>" + stars(r.rating) + "</td><td>" +
             esc(r.feedback || "") + "</td></tr>";

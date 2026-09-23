@@ -130,6 +130,7 @@ CREATE TABLE IF NOT EXISTS feedback (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     name        TEXT    NOT NULL,
     email       TEXT    NOT NULL,
+    phone       TEXT,
     company     TEXT,
     feedback    TEXT    NOT NULL,
     rating      INTEGER NOT NULL,
@@ -271,6 +272,17 @@ def init() -> None:
 
     with _connect() as connection:
         connection.executescript(SCHEMA)
+
+        # feedback.phone was added after the first deployments -
+        # CREATE TABLE IF NOT EXISTS is a no-op on a database that
+        # already has the table, so an existing feedback table needs
+        # this column added by hand, once.
+        existing = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(feedback)")
+        }
+        if "phone" not in existing:
+            connection.execute("ALTER TABLE feedback ADD COLUMN phone TEXT")
 
     _initialised = True
 
@@ -825,6 +837,7 @@ def create_feedback(
     feedback: str,
     rating: int,
     created_at: datetime,
+    phone: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Store one piece of customer feedback. rating is 1-5, never fabricated."""
 
@@ -833,9 +846,9 @@ def create_feedback(
     with _connect() as connection:
         cursor = connection.execute(
             """INSERT INTO feedback
-            (name, email, company, feedback, rating, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)""",
-            (name, email, company, feedback, rating, created_at.isoformat())
+            (name, email, phone, company, feedback, rating, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (name, email, phone, company, feedback, rating, created_at.isoformat())
         )
         feedback_id = cursor.lastrowid
 
@@ -843,6 +856,7 @@ def create_feedback(
             "id": feedback_id,
             "name": name,
             "email": email,
+            "phone": phone,
             "company": company,
             "feedback": feedback,
             "rating": rating,

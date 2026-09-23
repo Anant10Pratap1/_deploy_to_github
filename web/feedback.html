@@ -96,9 +96,15 @@
             </div>
           </div>
 
-          <div class="field">
-            <label for="company">Company / business</label>
-            <input id="company" autocomplete="organization">
+          <div class="row-2">
+            <div class="field">
+              <label for="phone">Phone</label>
+              <input id="phone" type="tel" autocomplete="tel">
+            </div>
+            <div class="field">
+              <label for="company">Company / business</label>
+              <input id="company" autocomplete="organization">
+            </div>
           </div>
 
           <div class="field">
@@ -175,6 +181,7 @@
     var payload = {
       name: document.getElementById("name").value.trim(),
       email: document.getElementById("email").value.trim(),
+      phone: document.getElementById("phone").value.trim() || null,
       company: document.getElementById("company").value.trim(),
       feedback: document.getElementById("feedback").value.trim(),
       rating: selectedRating()

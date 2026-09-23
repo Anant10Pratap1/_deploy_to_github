@@ -265,6 +265,7 @@ class EnquiryStatus(BaseModel):
 class FeedbackRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     email: EmailStr
+    phone: str | None = Field(default=None, max_length=32)
     company: str | None = None
     feedback: str = Field(..., min_length=1, max_length=4000)
     rating: int = Field(..., ge=1, le=5)
@@ -1047,11 +1048,13 @@ def submit_feedback(request: FeedbackRequest):
             feedback=request.feedback,
             rating=request.rating,
             created_at=datetime.now(timezone.utc),
+            phone=request.phone,
         )
 
         logger.info(
-            "feedback received: %s (%s) - %s/5",
-            request.name, request.email, request.rating,
+            "feedback received: %s (%s, %s) - %s/5",
+            request.name, request.email, request.phone or "no phone",
+            request.rating,
         )
 
         return {
