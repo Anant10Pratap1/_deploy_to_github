@@ -855,7 +855,10 @@ def admin_revoke_key(
 # ======================================================================
 
 @app.post("/chat", response_model=ChatResponse)
-def chat(request: ChatRequest):
+def chat(
+    request: ChatRequest,
+    principal: deps.Principal = Depends(deps.enforce_quota),
+):
     """
     One conversational turn with the agent.
 
@@ -941,6 +944,10 @@ def chat(request: ChatRequest):
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"The agent could not answer: {type(error).__name__}",
         )
+
+    store.record_usage(
+        principal.id, "/chat", principal.plan_id, True, principal.key_id
+    )
 
     described = agent_graph.describe()
 
