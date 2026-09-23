@@ -1,0 +1,25 @@
+name: Keep the demo warm
+
+# Render's free plan spins the web service down after 15 minutes with
+# no traffic. The next real visitor then pays a 30-60+ second "cold
+# start" before the site answers at all - which is the single biggest
+# reason a demo (chat included) feels slow. This workflow pings the
+# health endpoint often enough that Render never sees 15 idle minutes,
+# so the instance stays warm and every real visitor gets a fast reply.
+#
+# This does not make any one chat reply faster - it removes the cold
+# start tax that was sitting in front of every reply.
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping /api/health to keep the Render instance warm
+        run: |
+          curl -sS -o /dev/null -w "HTTP %{http_code} in %{time_total}s\n" \
+            "https://sanatan-drishti.onrender.com/api/health" || true
