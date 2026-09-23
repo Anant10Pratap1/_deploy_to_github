@@ -586,6 +586,18 @@ input::placeholder { color: var(--ink-faint); }
 .business-band li::before { content: "✦"; position: absolute; left: 3px; color: var(--gold-bright); }
 .business-band > .inner { position: relative; z-index: 2; }
 
+/* Annual price next to the monthly one: full price struck through, the
+   discounted price large, the saving called out as its own badge. */
+.annual-price { margin: 2px 0 16px; display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; }
+.annual-price .was { text-decoration: line-through; color: rgba(253,250,244,.5); font-size: .98rem; }
+.annual-price .now { font-family: var(--serif); font-size: 1.7rem; font-weight: 700; color: var(--gold-bright); }
+.annual-price .now .per { font-size: .78rem; font-weight: 400; color: rgba(253,250,244,.66); }
+.save-badge {
+  display: inline-block; background: rgba(200,149,43,.22); color: var(--gold-bright);
+  border: 1px solid rgba(200,149,43,.5); font-size: .7rem; font-weight: 800;
+  letter-spacing: .04em; padding: 3px 10px; border-radius: 999px; white-space: nowrap;
+}
+
 .audience-tag {
   /* The plan card is a flex column, so an inline-block child still
      stretches to full width unless it is told not to. */

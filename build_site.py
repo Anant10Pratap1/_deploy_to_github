@@ -57,6 +57,7 @@ NAV = [
     ("/sample", "Sample"),
     ("/how-it-works", "How It Works"),
     ("/business", "Business / API"),
+    ("/pricing", "Pricing"),
     ("/faq", "FAQ"),
 ]
 
@@ -73,6 +74,8 @@ FOOTER_COLUMNS = [
     ("Business", [
         ("/business", "API and integration"),
         ("/business#endpoints", "API reference"),
+        ("/pricing", "Pricing"),
+        ("/book-meeting", "Book a meeting"),
         ("/contact", "Request a demo"),
     ]),
 ]
@@ -332,32 +335,46 @@ def business_band() -> str:
         f"<li>{html.escape(feature)}</li>" for feature in plan.features
     )
 
+    annual_block = ""
+    if plan.price_inr_year:
+        annual_block = f"""<div class="annual-price">
+          <s class="was">{plan.price_inr_year_full_display}/year</s>
+          <span class="now">{plan.price_inr_year_display}<span class="per">&nbsp;/ year</span></span>
+          <span class="save-badge">SAVE {plan.annual_savings_display} &mdash;
+            {plan.annual_discount_percent}% OFF</span>
+        </div>"""
+
     return f"""<div class="business-band">
   <div class="mandala" aria-hidden="true"
        style="width:360px;height:360px;top:-160px;right:-90px;opacity:.3"></div>
   <div class="inner">
     <span class="audience-tag tag-b2b">For businesses</span>
     <h2>Business &amp; API</h2>
-    <p class="lede">A separate product from the personal plans above.
-      You are not buying a reading &mdash; you are putting our
-      calculation engine inside yours.</p>
+    <p class="lede">{html.escape(plan.tagline)}</p>
 
     <div class="grid grid-2" style="margin-top:26px;align-items:start">
       <div>
         <div class="price">
           <span class="amount">{plan.price_inr_display}</span>
-          <span class="per">/ month + customisation</span>
+          <span class="per">/ month</span>
         </div>
-        <div class="price-usd">about {plan.price_usd_display} per month,
-          plus a one-off customisation quote for your integration</div>
+        <div class="price-usd">about {plan.price_usd_display} per month
+          &middot; billed monthly</div>
+        {annual_block}
         <ul>{features}</ul>
+        <p class="small muted" style="margin-top:14px">First 3
+          customisations are free. Substantial additional development is
+          quoted separately, in writing, before any work starts.</p>
       </div>
       <div>
-        <h3>What customisation covers</h3>
-        <p>Which sections appear, the wording and tone, output formats,
-          volume limits, and how the kundli is styled to sit inside your
-          own pages. Scope and price are agreed before any work starts.</p>
-        <a class="btn btn-gold" href="/business">See the API and pricing</a>
+        <h3>Get started</h3>
+        <p>Tell us about your business and we will set up a working call
+          against the live agent &mdash; reports, Yoga analysis, marriage
+          matching, horoscope, languages, and how it sits inside your
+          product.</p>
+        <a class="btn btn-gold btn-block" href="/book-meeting">Book a Meeting</a>
+        <a class="btn btn-ghost btn-block" href="/contact"
+           style="margin-top:10px">Request a Demo</a>
       </div>
     </div>
   </div>
@@ -392,7 +409,11 @@ def render(page: dict) -> str:
 # and a checkout flow back on a site that cannot take payments.
 HAND_WRITTEN = {"index", "admin", "demo", "contact", "book-meeting", "feedback"}
 
-RETIRED = {"pricing", "checkout"}
+# "checkout" belonged to the retired payment system - there is no
+# checkout flow any more. "pricing" is back in service, rewritten as
+# the B2B-only pricing page (Sanatan Drishti sells to businesses, not
+# individual subscriptions - see plans.py).
+RETIRED = {"checkout"}
 
 
 def build(pages: list) -> None:

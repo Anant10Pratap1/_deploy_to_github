@@ -504,71 +504,11 @@ PRICING_BODY = f"""
 <section class="tight">
   <div class="wrap center">
     <p class="eyebrow">Pricing</p>
-    <h1>Two plans for people. One for businesses.</h1>
-    <p class="lede">Personal plans are on this page. The Business plan
-      is a different product with a different price, and it is kept
-      separate on purpose.</p>
-  </div>
-</section>
-
-<section class="tight">
-  <div class="wrap">
-    <div class="plans">
-      {shell.plan_card(
-          FREE,
-          cta='<a class="btn btn-ghost btn-block" href="/report">'
-              'Generate a free chart</a>',
-          note="No card. No account. Nothing to cancel.")}
-      {shell.plan_card(
-          PREMIUM,
-          featured=True,
-          cta='<a class="btn btn-primary btn-block" '
-              'href="/contact">Request a demo</a>',
-          note="This is a demonstration environment.")}
-    </div>
-
-    <div class="center" style="margin-top:30px">
-      <p class="small muted">Prices are charged in Indian rupees.
-        Dollar figures are indicative and move with the exchange rate
-        (about {plans.INR_PER_USD:.2f} INR per USD, {plans.RATE_AS_OF}).</p>
-    </div>
-  </div>
-</section>
-
-<section class="band tight">
-  <div class="wrap">
-    <div class="center">
-      <h2>What exactly is behind the lock</h2>
-      <p class="lede">The free plan is not a crippled calculation. It is
-        the same chart. What Premium adds is the depth of the reading
-        and every calculated number behind it.</p>
-    </div>
-
-    <div class="card" style="margin-top:32px">
-      <div class="table-scroll">
-      <table>
-        <thead>
-          <tr><th>Feature</th><th>Free</th><th>Personal Premium</th></tr>
-        </thead>
-        <tbody>
-          <tr><td>Sidereal chart calculation (Lahiri)</td><td>&#10003;</td><td>&#10003;</td></tr>
-          <tr><td>North and South Indian kundli</td><td>&#10003;</td><td>&#10003;</td></tr>
-          <tr><td>Lagna, planets, nakshatras, padas</td><td>&#10003;</td><td>&#10003;</td></tr>
-          <tr><td>Birth Profile, Lagna, Personality</td><td>&#10003;</td><td>&#10003;</td></tr>
-          <tr><td>Present Life, Future themes</td><td>&mdash;</td><td>&#10003;</td></tr>
-          <tr><td>Career, Wealth, Marriage, Family</td><td>&mdash;</td><td>&#10003;</td></tr>
-          <tr><td>Karma Yoga, Spiritual guidance</td><td>&mdash;</td><td>&#10003;</td></tr>
-          <tr><td>Strengths, Cautions</td><td>&mdash;</td><td>&#10003;</td></tr>
-          <tr><td>Vimshottari dasha timeline</td><td>&mdash;</td><td>&#10003;</td></tr>
-          <tr><td>Full technical chart data</td><td>&mdash;</td><td>&#10003;</td></tr>
-          <tr><td>Graha drishti and angle tables</td><td>&mdash;</td><td>&#10003;</td></tr>
-          <tr><td>Horizon positions at birth</td><td>&mdash;</td><td>&#10003;</td></tr>
-          <tr><td>Reports per month</td><td>3</td><td>Unlimited</td></tr>
-          <tr><td>API access</td><td>&mdash;</td><td>&mdash; <span class="tiny muted">(Business plan)</span></td></tr>
-        </tbody>
-      </table>
-      </div>
-    </div>
+    <h1>One plan. Built for businesses.</h1>
+    <p class="lede">Sanatan Drishti is an AI astrology and astronomical
+      intelligence agent for businesses &mdash; not a personal
+      subscription. One straightforward price, billed monthly or
+      annually.</p>
   </div>
 </section>
 
@@ -578,24 +518,68 @@ PRICING_BODY = f"""
   </div>
 </section>
 
+<section class="band tight">
+  <div class="wrap">
+    <div class="center">
+      <h2>What's included</h2>
+      <p class="lede">Every capability below runs on your own calculated
+        chart data &mdash; nothing here is generic or invented.</p>
+    </div>
+
+    <div class="card" style="margin-top:32px">
+      <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Feature</th><th>Business</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>AI astrology chatbot, tuned to your business</td><td>&#10003;</td></tr>
+          <tr><td>14 personalised reports from calculated chart data</td><td>&#10003;</td></tr>
+          <tr><td>REST API with your own secure key</td><td>&#10003;</td></tr>
+          <tr><td>Full report as Markdown, chart as JSON</td><td>&#10003;</td></tr>
+          <tr><td>Kundli SVG (North and South Indian), embeddable</td><td>&#10003;</td></tr>
+          <tr><td>Vimshottari dasha timeline with dates</td><td>&#10003;</td></tr>
+          <tr><td>Per-key usage metering and monthly limits</td><td>&#10003;</td></tr>
+          <tr><td>White-label ready &mdash; your branding, your product</td><td>&#10003;</td></tr>
+          <tr><td>First 3 customisations free</td><td>&#10003;</td></tr>
+          <tr><td>Integration support while you build</td><td>&#10003;</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p class="small muted" style="margin-top:14px">Prices are charged
+        in Indian rupees. The dollar figure is indicative and moves with
+        the exchange rate (about {plans.INR_PER_USD:.2f} INR per USD,
+        {plans.RATE_AS_OF}).</p>
+    </div>
+  </div>
+</section>
+
 <section class="tight">
   <div class="wrap-narrow">
-    <h2 class="center">Questions about paying</h2>
+    <h2 class="center">Pricing questions</h2>
+    <details class="faq"><summary>Is the annual price really ₹45,000?</summary>
+      <div class="answer"><p>Yes. Monthly billing is
+        {plans.BUSINESS.price_inr_display}/month
+        ({plans.BUSINESS.price_inr_year_full_display}/year if billed that
+        way). Paying annually is
+        {plans.BUSINESS.price_inr_year_display}/year &mdash; a saving of
+        {plans.BUSINESS.annual_savings_display}
+        ({plans.BUSINESS.annual_discount_percent}% off).</p></div></details>
+    <details class="faq"><summary>What do the first 3 free customisations cover?</summary>
+      <div class="answer"><p>How the agent presents itself, its prompts
+        and FAQs, report structure, workflow, or how it fits your
+        website or business requirements &mdash; the first three are on
+        us. Substantial additional development is scoped and quoted
+        separately, in writing, before any work starts.</p></div></details>
+    <details class="faq"><summary>Is there a free trial?</summary>
+      <div class="answer"><p>Try the full agent on the
+        <a href="/demo">live demo</a> first, with no sign-up. When you're
+        ready, <a href="/book-meeting">book a meeting</a> and we'll set
+        you up.</p></div></details>
     <details class="faq"><summary>How do I pay?</summary>
-      <div class="answer"><p>UPI, or bank transfer. You pay, then submit
-        the reference number your app shows. Access opens once the
-        payment is confirmed against our account.</p></div></details>
-    <details class="faq"><summary>Does it renew automatically?</summary>
-      <div class="answer"><p>No. Access runs thirty days from the day it
-        opens. Nothing is taken from you again unless you choose to pay
-        for another month.</p></div></details>
-    <details class="faq"><summary>Is my free chart a limited version?</summary>
-      <div class="answer"><p>No. The calculation is identical. Premium
-        adds reading sections and the technical data, not
-        accuracy.</p></div></details>
-    <details class="faq"><summary>What if I need an invoice?</summary>
-      <div class="answer"><p>Ask, and it will be issued against the
-        payment reference you submitted.</p></div></details>
+      <div class="answer"><p><a href="/book-meeting">Book a meeting</a>
+        or <a href="/contact">request a demo</a> and we'll confirm
+        billing details with you directly.</p></div></details>
   </div>
 </section>
 """
@@ -641,11 +625,12 @@ PAGES = [
     },
     {
         "slug": "pricing",
-        "title": "Pricing — Free, ₹500/month Personal, ₹5,000/month Business",
+        "title": "Pricing — ₹5,000/month or ₹45,000/year | Sanatan Drishti Business",
         "description": (
-            "Free Vedic chart with both kundli diagrams. Personal "
-            "Premium ₹500/month unlocks all 14 sections and full "
-            "technical data. Business API ₹5,000/month."
+            "Sanatan Drishti business pricing: ₹5,000/month, or "
+            "₹45,000/year (save ₹15,000 — 25% off ₹60,000). AI "
+            "chatbot, 14 reports, API access, first 3 customisations "
+            "free."
         ),
         "schema": [SERVICE_SCHEMA, breadcrumb("Pricing", "/pricing")],
         "body": PRICING_BODY,
