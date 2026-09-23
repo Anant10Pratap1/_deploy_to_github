@@ -123,6 +123,43 @@ CREATE TABLE IF NOT EXISTS enquiries (
 CREATE INDEX IF NOT EXISTS enquiry_created_idx ON enquiries(created_at);
 CREATE INDEX IF NOT EXISTS enquiry_status_idx ON enquiries(status);
 
+-- B2B customer feedback (star rating + free text). Never fabricated,
+-- never edited by anyone but the person who submitted it - the admin
+-- panel only reads this table.
+CREATE TABLE IF NOT EXISTS feedback (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT    NOT NULL,
+    email       TEXT    NOT NULL,
+    company     TEXT,
+    feedback    TEXT    NOT NULL,
+    rating      INTEGER NOT NULL,
+    created_at  TEXT    NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS feedback_created_idx ON feedback(created_at);
+
+-- "Book a Meeting" requests from the contact/CTA flow. status goes
+-- new -> contacted -> scheduled -> closed, moved by hand from the
+-- admin panel - there is no automated email/SMS yet, so this table is
+-- the only record a lead exists.
+CREATE TABLE IF NOT EXISTS meeting_bookings (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    name                TEXT    NOT NULL,
+    company             TEXT,
+    email               TEXT    NOT NULL,
+    phone               TEXT,
+    website             TEXT,
+    business_type       TEXT,
+    requirement         TEXT,
+    preferred_datetime  TEXT,
+    message             TEXT,
+    status              TEXT    NOT NULL DEFAULT 'new',
+    created_at          TEXT    NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS meeting_created_idx ON meeting_bookings(created_at);
+CREATE INDEX IF NOT EXISTS meeting_status_idx ON meeting_bookings(status);
+
 -- Integrations configured from the admin panel: model providers and
 -- your own HTTP services. `secret_enc` is ciphertext produced by
 -- vault.py - the plaintext key is never written here, and no endpoint
@@ -773,6 +810,150 @@ def update_enquiry_status(enquiry_id: int, status: str) -> bool:
         cursor = connection.execute(
             "UPDATE enquiries SET status = ? WHERE id = ?",
             (status, enquiry_id)
+        )
+        return cursor.rowcount > 0
+
+
+# ======================================================================
+# FEEDBACK
+# ======================================================================
+
+def create_feedback(
+    name: str,
+    email: str,
+    company: Optional[str],
+    feedback: str,
+    rating: int,
+    created_at: datetime,
+) -> Dict[str, Any]:
+    """Store one piece of customer feedback. rating is 1-5, never fabricated."""
+
+    rating = max(1, min(5, int(rating)))
+
+    with _connect() as connection:
+        cursor = connection.execute(
+            """INSERT INTO feedback
+            (name, email, company, feedback, rating, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)""",
+            (name, email, company, feedback, rating, created_at.isoformat())
+        )
+        feedback_id = cursor.lastrowid
+
+        return {
+            "id": feedback_id,
+            "name": name,
+            "email": email,
+            "company": company,
+            "feedback": feedback,
+            "rating": rating,
+            "created_at": created_at.isoformat(),
+        }
+
+
+def list_feedback(limit: int = 100) -> List[Dict[str, Any]]:
+    """List all feedback, newest first."""
+    with _connect() as connection:
+        rows = connection.execute(
+            "SELECT * FROM feedback ORDER BY created_at DESC LIMIT ?",
+            (limit,)
+        ).fetchall()
+
+        return [dict(row) for row in rows]
+
+
+def feedback_average_rating() -> Optional[float]:
+    """
+    Average of stored ratings, or None if there is no feedback yet.
+
+    Used only internally (e.g. the admin dashboard) - never surfaced on
+    the public site as a testimonial or review score, per the rule that
+    nothing here is ever presented as fabricated social proof.
+    """
+
+    def read():
+        with _connect() as connection:
+            row = connection.execute(
+                "SELECT AVG(rating) AS avg_rating, COUNT(*) AS n FROM feedback"
+            ).fetchone()
+        if not row or not row["n"]:
+            return None
+        return round(float(row["avg_rating"]), 2)
+
+    return _resilient(read, None)
+
+
+# ======================================================================
+# MEETING BOOKINGS ("Book a Meeting" CTA)
+# ======================================================================
+
+def create_meeting_booking(
+    name: str,
+    company: Optional[str],
+    email: str,
+    phone: Optional[str],
+    website: Optional[str],
+    business_type: Optional[str],
+    requirement: Optional[str],
+    preferred_datetime: Optional[str],
+    message: Optional[str],
+    created_at: datetime,
+) -> Dict[str, Any]:
+    """Create a new meeting booking request."""
+    with _connect() as connection:
+        cursor = connection.execute(
+            """INSERT INTO meeting_bookings
+            (name, company, email, phone, website, business_type,
+             requirement, preferred_datetime, message, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?)""",
+            (name, company, email, phone, website, business_type,
+             requirement, preferred_datetime, message, created_at.isoformat())
+        )
+        booking_id = cursor.lastrowid
+
+        return {
+            "id": booking_id,
+            "name": name,
+            "company": company,
+            "email": email,
+            "phone": phone,
+            "website": website,
+            "business_type": business_type,
+            "requirement": requirement,
+            "preferred_datetime": preferred_datetime,
+            "message": message,
+            "status": "new",
+            "created_at": created_at.isoformat(),
+        }
+
+
+def list_meeting_bookings(limit: int = 100) -> List[Dict[str, Any]]:
+    """List all meeting bookings, newest first."""
+    with _connect() as connection:
+        rows = connection.execute(
+            "SELECT * FROM meeting_bookings ORDER BY created_at DESC LIMIT ?",
+            (limit,)
+        ).fetchall()
+
+        return [dict(row) for row in rows]
+
+
+def get_meeting_booking(booking_id: int) -> Optional[Dict[str, Any]]:
+    """Get a specific meeting booking."""
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT * FROM meeting_bookings WHERE id = ?",
+            (booking_id,)
+        ).fetchone()
+
+        return dict(row) if row else None
+
+
+def update_meeting_booking_status(booking_id: int, status: str) -> bool:
+    """Update booking status ('new' -> 'contacted' -> 'scheduled' -> 'closed')."""
+    with _connect() as connection:
+        cursor = connection.execute(
+            "UPDATE meeting_bookings SET status = ? WHERE id = ?",
+            (status, booking_id)
         )
         return cursor.rowcount > 0
 

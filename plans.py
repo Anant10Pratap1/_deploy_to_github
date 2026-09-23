@@ -118,6 +118,12 @@ class Plan:
     # customises, rather than a fixed self-serve amount.
     customisable: bool = False
     features: List[str] = field(default_factory=list)
+    # Annual price actually charged, in rupees. 0 means this plan has no
+    # separate annual option (billed monthly only). The "full" (12x
+    # monthly, undiscounted) price and the saving are derived below so
+    # the strikethrough figure on the pricing page can never drift out
+    # of sync with the discounted price.
+    price_inr_year: int = 0
 
     @property
     def price_usd_month(self) -> float:
@@ -131,6 +137,35 @@ class Plan:
     def price_usd_display(self) -> str:
         return f"${self.price_usd_month:,.2f}"
 
+    @property
+    def price_inr_year_full(self) -> int:
+        """12 months at the monthly rate, before the annual discount."""
+        return self.price_inr_month * 12
+
+    @property
+    def price_inr_year_full_display(self) -> str:
+        return format_inr(self.price_inr_year_full)
+
+    @property
+    def price_inr_year_display(self) -> str:
+        return format_inr(self.price_inr_year)
+
+    @property
+    def annual_savings_inr(self) -> int:
+        if not self.price_inr_year:
+            return 0
+        return self.price_inr_year_full - self.price_inr_year
+
+    @property
+    def annual_savings_display(self) -> str:
+        return format_inr(self.annual_savings_inr)
+
+    @property
+    def annual_discount_percent(self) -> int:
+        if not self.price_inr_year or not self.price_inr_year_full:
+            return 0
+        return round(self.annual_savings_inr / self.price_inr_year_full * 100)
+
     def as_dict(self) -> Dict:
         return {
             "id": self.id,
@@ -140,6 +175,13 @@ class Plan:
             "price_inr_display": self.price_inr_display,
             "price_usd_month": self.price_usd_month,
             "price_usd_display": self.price_usd_display,
+            "price_inr_year": self.price_inr_year,
+            "price_inr_year_display": self.price_inr_year_display,
+            "price_inr_year_full": self.price_inr_year_full,
+            "price_inr_year_full_display": self.price_inr_year_full_display,
+            "annual_savings_inr": self.annual_savings_inr,
+            "annual_savings_display": self.annual_savings_display,
+            "annual_discount_percent": self.annual_discount_percent,
             "reports_per_month": self.reports_per_month,
             "sections": self.sections,
             "locked_sections": [
@@ -204,9 +246,13 @@ PRO = PREMIUM
 
 BUSINESS = Plan(
     id="business",
-    name="Business / API",
-    tagline="Put Sanatan Drishti inside your own product.",
+    name="Business",
+    tagline=(
+        "The AI astrology and astronomical intelligence agent for "
+        "astrology businesses, apps, portals and platforms."
+    ),
     price_inr_month=5000,
+    price_inr_year=45000,
     reports_per_month=0,
     sections=ALL_SECTIONS,
     kundli=True,
@@ -215,12 +261,17 @@ BUSINESS = Plan(
     audience="b2b",
     customisable=True,
     features=[
+        "AI astrology chatbot, tuned to your business",
+        "14 personalised reports from calculated chart data",
         "REST API with your own secure key",
         "Full report as Markdown, chart as JSON",
-        "Kundli SVG you can embed directly in your pages",
+        "Kundli SVG (North and South Indian) you can embed directly",
+        "Vimshottari dasha timeline with dates",
         "Per-key usage metering and monthly limits",
+        "White-label ready - your branding, your product",
+        "First 3 customisations free (presentation, prompts, FAQs, "
+        "report structure, workflow)",
         "Integration support while you build",
-        "Customisation: sections, wording, formats, volume limits",
     ],
 )
 
