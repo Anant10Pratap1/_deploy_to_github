@@ -170,9 +170,18 @@ FAQ_ITEMS = [
     ),
     (
         "Which languages are supported?",
-        "<p>The agent currently runs in English. Hindi, Marathi, Tamil, "
-        "Telugu, Kannada, Malayalam, Odia, Bengali and Gujarati support "
-        "is on our roadmap.</p>"
+        "<p><strong>Yes &mdash; live.</strong> English plus 9 Indian "
+        "languages: Hindi, Tamil, Telugu, Marathi, Malayalam, Kannada, "
+        "Odia, Bengali and Gujarati. The chart itself never changes "
+        "&mdash; every planet, sign, Nakshatra and dasha date is "
+        "calculated once, the same way, in every language &mdash; only "
+        "the written interpretation is produced in the language you "
+        "ask for. Pass <code>language</code> "
+        "(<code>hi</code>, <code>ta</code>, <code>te</code>, "
+        "<code>mr</code>, <code>ml</code>, <code>kn</code>, "
+        "<code>or</code>, <code>bn</code>, <code>gu</code>) to "
+        "<code>POST /v1/report</code>, <code>/v1/horoscope</code> or "
+        "<code>POST /chat</code>.</p>"
     ),
     (
         "Can it be customised for my business?",

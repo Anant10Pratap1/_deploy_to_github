@@ -28,6 +28,7 @@ from typing import Any, Dict, List
 from langchain_core.messages import HumanMessage, SystemMessage
 
 import astro_service
+import languages
 import llm_provider
 import plans
 import report_builder
@@ -183,12 +184,16 @@ def generate_report(
     birth_place: str,
     plan_id: str = "pro",
     api_key: str | None = None,
+    language: str = "en",
 ) -> Dict[str, Any]:
     """
     Returns {"report_markdown", "chart", "plan", "sections"}.
 
-    Raises astro_service.ChartError for bad user input.
+    Raises astro_service.ChartError for bad user input, ValueError
+    for an unsupported `language`.
     """
+
+    lang = languages.normalise(language)
 
     plan = plans.get(plan_id)
 
@@ -205,6 +210,7 @@ def generate_report(
         BASE_RULES
         + "\n\n"
         + _sections_instruction(plan.sections)
+        + languages.instruction(lang)
     )
 
     # invoke_active, not invoke: reports run on whichever provider the
@@ -251,6 +257,7 @@ def generate_report(
         "plan": plan.id,
         "sections": plan.sections,
         "model": model_used,
+        "language": lang,
     }
 
 

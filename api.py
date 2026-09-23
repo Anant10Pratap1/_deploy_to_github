@@ -179,6 +179,14 @@ class BirthDetails(BaseModel):
     date_of_birth: str = Field(..., description="DD-MM-YYYY or YYYY-MM-DD")
     birth_time: str = Field(..., description='"3:10 PM" or "15:10"')
     birth_place: str = Field(..., min_length=2, max_length=200)
+    language: str = Field(
+        "en",
+        description=(
+            "en, hi, ta, te, mr, ml, kn, or, bn or gu - the language "
+            "the written reading comes back in. Calculated values "
+            "never change with language."
+        ),
+    )
 
 
 class ReportResponse(BaseModel):
@@ -187,6 +195,7 @@ class ReportResponse(BaseModel):
     plan: str
     sections: list
     model: str | None = None
+    language: str = "en"
 
     # True when Gemini was busy and we served the calculated chart
     # without the written reading. The chart itself is still complete.
@@ -199,6 +208,7 @@ class HoroscopeResponse(BaseModel):
     horoscope: dict
     period: str
     model: str | None = None
+    language: str = "en"
 
     # True when Gemini was busy and we served the calculated transits
     # without the written reading. The transits themselves are real.
@@ -222,6 +232,13 @@ class ChatRequest(BaseModel):
     # The browser keeps the conversation and sends it back, so the
     # server stays stateless and a restart never loses a chat.
     history: list[ChatTurn] = Field(default_factory=list)
+    language: str = Field(
+        "en",
+        description=(
+            "en, hi, ta, te, mr, ml, kn, or, bn or gu - the language "
+            "the agent replies in."
+        ),
+    )
 
 
 class ChatResponse(BaseModel):
@@ -284,6 +301,13 @@ class HoroscopeRequest(BaseModel):
     period: str = Field(
         "daily",
         description='"daily", "monthly" or "yearly"',
+    )
+    language: str = Field(
+        "en",
+        description=(
+            "en, hi, ta, te, mr, ml, kn, or, bn or gu - the language "
+            "the written horoscope comes back in."
+        ),
     )
 
 
@@ -494,6 +518,7 @@ def _run_horoscope(
             request.birth_place,
             period=request.period,
             api_key=principal.api_key,
+            language=request.language,
         )
 
     except llm_provider.ModelUnavailable as error:
@@ -606,6 +631,7 @@ def _run_report(
             details.birth_place,
             plan_id=principal.plan_id,
             api_key=principal.api_key,
+            language=details.language,
         )
 
     except llm_provider.ModelUnavailable as error:
@@ -644,6 +670,16 @@ def _run_report(
                 f"The interpretation service rejected the request: "
                 f"{error}. Check GEMINI_API_KEY and GEMINI_MODEL in .env."
             ),
+        ) from error
+
+    except ValueError as error:
+        store.record_usage(
+            principal.id, endpoint, principal.plan_id, False,
+            principal.key_id, f"bad language: {error}",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(error),
         ) from error
 
     except Exception as error:
@@ -829,6 +865,15 @@ def chat(request: ChatRequest):
     """
 
     import agent_graph
+    import languages
+
+    try:
+        lang = languages.normalise(request.language)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(error),
+        ) from error
 
     try:
         graph = agent_graph.get_graph()
@@ -854,7 +899,13 @@ def chat(request: ChatRequest):
             "content": turn["content"],
         })
 
-    messages.append({"role": "user", "content": request.message})
+    # The admin's system prompt is compiled once per configuration
+    # revision (see agent_graph._compile), so a per-request language
+    # choice is carried as an instruction on the user's own turn
+    # instead of rebuilding the whole graph on every message.
+    user_content = request.message + languages.instruction(lang)
+
+    messages.append({"role": "user", "content": user_content})
 
     try:
         result = graph.invoke(

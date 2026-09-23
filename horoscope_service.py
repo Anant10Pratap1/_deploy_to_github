@@ -24,6 +24,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 import astro_service
 import horoscope
+import languages
 import llm_provider
 
 
@@ -165,13 +166,16 @@ def generate_horoscope(
     birth_place: str,
     period: str = "daily",
     api_key: str | None = None,
+    language: str = "en",
 ) -> Dict[str, Any]:
     """
     Returns {"horoscope_markdown", "chart", "horoscope", "period", "model"}.
 
     Raises astro_service.ChartError for bad user input, ValueError for a
-    bad `period`.
+    bad `period` or an unsupported `language`.
     """
+
+    lang = languages.normalise(language)
 
     chart = astro_service.compute_chart(
         name, date_of_birth, birth_time, birth_place,
@@ -181,7 +185,7 @@ def generate_horoscope(
 
     facts = _facts_block(horoscope_data)
 
-    system_prompt = BASE_RULES
+    system_prompt = BASE_RULES + languages.instruction(lang)
 
     response, model_used = llm_provider.invoke_active(
         [
@@ -214,6 +218,7 @@ def generate_horoscope(
         "horoscope": horoscope_data,
         "period": horoscope_data["period"],
         "model": model_used,
+        "language": lang,
     }
 
 
