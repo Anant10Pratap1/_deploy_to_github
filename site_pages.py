@@ -998,7 +998,10 @@ BUSINESS_BODY = f"""
       guessed &mdash; which is the part that is hard to build and easy
       to get wrong.</p>
     <div class="hero-actions">
-      <a class="btn btn-gold" href="#pricing">See business pricing</a>
+      <a class="btn btn-gold" href="/book-meeting">Book a Meeting</a>
+      <a class="btn btn-ghost" href="#pricing"
+         style="color:var(--ivory);border-color:rgba(253,250,244,.4)">
+        See business pricing</a>
       <a class="btn btn-ghost" href="#endpoints"
          style="color:var(--ivory);border-color:rgba(253,250,244,.4)">
         Read the API reference</a>
@@ -1043,14 +1046,19 @@ BUSINESS_BODY = f"""
   <div class="wrap">
     <div class="center">
       <p class="eyebrow">Business pricing</p>
-      <h2>Priced per integration</h2>
-      <p class="lede">Pricing depends on volume and on how much of
-        the agent you want customised, so it is agreed in a
-        conversation rather than published here.
-        <a href="/contact">Tell us what you are building</a>.</p>
+      <h2>One straightforward price</h2>
+      <p class="lede">{plans.BUSINESS.price_inr_display}/month, or
+        {plans.BUSINESS.price_inr_year_display}/year if billed annually
+        &mdash; a saving of {plans.BUSINESS.annual_savings_display}
+        ({plans.BUSINESS.annual_discount_percent}% off). First 3
+        customisations are free.</p>
     </div>
 
-    <div class="grid grid-2" style="margin-top:36px;align-items:start">
+    <div style="margin-top:36px">
+      {shell.business_band()}
+    </div>
+
+    <div class="grid grid-2" style="margin-top:26px;align-items:start">
       <div class="card">
         <h3>Included every month</h3>
         <ul style="list-style:none;padding:0">
@@ -1073,27 +1081,26 @@ BUSINESS_BODY = f"""
       </div>
 
       <div class="card">
-        <h3>Customisation, quoted separately</h3>
-        <p>Because no two integrations want the same thing:</p>
+        <h3>First 3 customisations, free</h3>
+        <p>For example:</p>
         <ul style="list-style:none;padding:0">
           <li style="padding-left:26px;position:relative;margin-bottom:11px">
             <span style="position:absolute;left:3px;color:var(--gold-ink)">&#10022;</span>
-            Which sections appear, and in what order</li>
+            How the agent presents itself, and its prompts</li>
           <li style="padding-left:26px;position:relative;margin-bottom:11px">
             <span style="position:absolute;left:3px;color:var(--gold-ink)">&#10022;</span>
-            Tone and wording, to match how you speak to your customers</li>
+            Which report sections appear, and in what order</li>
+          <li style="padding-left:26px;position:relative;margin-bottom:11px">
+            <span style="position:absolute;left:3px;color:var(--gold-ink)">&#10022;</span>
+            FAQs and workflow tailored to your business</li>
           <li style="padding-left:26px;position:relative;margin-bottom:11px">
             <span style="position:absolute;left:3px;color:var(--gold-ink)">&#10022;</span>
             Kundli styling &mdash; colours, labels, proportions</li>
-          <li style="padding-left:26px;position:relative;margin-bottom:11px">
-            <span style="position:absolute;left:3px;color:var(--gold-ink)">&#10022;</span>
-            Output formats and delivery for your stack</li>
-          <li style="padding-left:26px;position:relative;margin-bottom:11px">
-            <span style="position:absolute;left:3px;color:var(--gold-ink)">&#10022;</span>
-            Higher volume tiers</li>
         </ul>
-        <p class="small muted">Scope and price agreed in writing before
-          any work starts.</p>
+        <p class="small muted">We do not offer unlimited customisation.
+          Substantial additional development is scoped and quoted
+          separately, in writing, before any work starts.</p>
+        <a class="btn btn-gold btn-block" href="/book-meeting">Book a Meeting</a>
       </div>
     </div>
   </div>
@@ -1239,7 +1246,10 @@ BUSINESS_BODY = f"""
       expect. We issue a key, you integrate against it, and we agree the
       customisation scope in parallel.</p>
     <div class="hero-actions">
-      <a class="btn btn-gold" href="/faq">Read the FAQ first</a>
+      <a class="btn btn-gold" href="/book-meeting">Book a Meeting</a>
+      <a class="btn btn-ghost" href="/faq"
+         style="color:var(--ivory);border-color:rgba(253,250,244,.4)">
+        Read the FAQ first</a>
     </div>
     <p class="small" style="margin-top:20px;color:rgba(253,250,244,.66)">
       Business keys are issued from the admin panel. If you are the
@@ -1942,11 +1952,11 @@ PAGES += [
     },
     {
         "slug": "business",
-        "title": "Jyotish API for Business — Integration and Customisation",
+        "title": "AI Astrology Agent for Business — API, Reports & Pricing",
         "description": (
-            "Add accurate Vedic chart calculation to your product. "
-            "REST API: chart as JSON, kundli as SVG, report as "
-            "Markdown. Pricing agreed per integration."
+            "Put the Sanatan Drishti AI astrology and astronomical "
+            "intelligence agent inside your product. REST API, 14 "
+            "reports, white-label. From ₹5,000/month or ₹45,000/year."
         ),
         "schema": [
             breadcrumb("Business / API", "/business"),
