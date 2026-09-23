@@ -220,12 +220,20 @@
       <h3 style="margin-top:28px">The body every chart endpoint takes</h3>
       <p>The same four fields each time. Birth time accepts either
         <code>"3:10 PM"</code> or <code>"15:10"</code>, and the date
-        accepts <code>YYYY-MM-DD</code> or <code>DD-MM-YYYY</code>.</p>
+        accepts <code>YYYY-MM-DD</code> or <code>DD-MM-YYYY</code>. Add
+        <code>"language"</code> (<code>hi</code>, <code>ta</code>,
+        <code>te</code>, <code>mr</code>, <code>ml</code>,
+        <code>kn</code>, <code>or</code>, <code>bn</code>,
+        <code>gu</code> &mdash; default <code>en</code>) on
+        <code>/v1/report</code> and <code>/v1/horoscope</code> to get
+        the written interpretation back in that language. Calculated
+        values never change with it.</p>
       <pre><code>{
   "name": "Anant Pratap Singh",
   "date_of_birth": "1998-07-14",
   "birth_time": "3:10 PM",
-  "birth_place": "Lucknow, India"
+  "birth_place": "Lucknow, India",
+  "language": "hi"
 }</code></pre>
     </div>
 
@@ -248,6 +256,48 @@
         endpoint still returns <strong>200 with your complete calculated
         chart</strong> and sets <code>reading_unavailable: true</code>
         rather than failing. Your customer sees their kundli either way.</p>
+    </div>
+
+    <div class="card" style="margin-top:22px">
+      <div class="endpoint"><span class="method">POST</span> /v1/guna-milan</div>
+      <h3>36-point marriage matching (Guna Milan)</h3>
+      <p>Takes two birth-detail objects, <code>"groom"</code> and
+        <code>"bride"</code>, each the same shape as every other
+        endpoint&rsquo;s body. Calculates both charts and scores the
+        classical Ashtakoot system between them &mdash; Varna, Vashya,
+        Tara, Yoni, Graha Maitri, Gana, Bhakoot and Nadi.</p>
+      <p><strong>You get back:</strong> <code>kootas</code> (all 8,
+        each with its score and max), <code>total_points</code> out of
+        <code>max_points</code> (36), <code>verdict</code>,
+        <code>doshas</code> (<code>nadi_dosha</code>,
+        <code>bhakoot_dosha</code>) and a <code>disclaimer</code>. No
+        language model is involved &mdash; this one is deterministic,
+        like <code>/v1/chart</code>.</p>
+      <pre><code>{
+  "groom": { "name": "...", "date_of_birth": "...", "birth_time": "...", "birth_place": "..." },
+  "bride": { "name": "...", "date_of_birth": "...", "birth_time": "...", "birth_place": "..." }
+}</code></pre>
+    </div>
+
+    <div class="card" style="margin-top:22px">
+      <div class="endpoint"><span class="method">POST</span> /v1/horoscope</div>
+      <h3>Daily, monthly or yearly horoscope</h3>
+      <p>Same body as every other endpoint, plus
+        <code>"period"</code> (<code>"daily"</code>,
+        <code>"monthly"</code> or <code>"yearly"</code>, default
+        <code>"daily"</code>). Calculates real transits (Gochara) for
+        right now against the person&rsquo;s natal Moon sign, checks
+        each against the classical favourable-house table, flags
+        Chandrashtama, and folds in any named yoga active in the
+        current dasha &mdash; then writes the reading. This is the one
+        built to be called again and again: the facts change with the
+        sky, not just the wording, which is what makes it worth a
+        repeat call to your own customer.</p>
+      <p><strong>You get back:</strong> <code>horoscope_markdown</code>,
+        <code>chart</code>, <code>horoscope</code> (the raw calculated
+        transits), <code>period</code>, <code>model</code> and
+        <code>reading_unavailable</code> &mdash; same busy-model
+        fallback behaviour as <code>/v1/report</code>.</p>
     </div>
 
     <div class="card" style="margin-top:22px">
