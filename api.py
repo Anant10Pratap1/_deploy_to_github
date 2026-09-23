@@ -13,6 +13,9 @@ Customer API (used by the website)
     GET  /api/plans
     POST /api/chart             deterministic chart, no model
     POST /api/report            the report, gated by plan
+    POST /api/enquiry           demo/business enquiry
+    POST /api/feedback          star rating + free-text feedback
+    POST /api/book-meeting      "Book a Meeting" CTA
 
 Business API (what you sell)
     POST /v1/report             full report      - X-API-Key
@@ -25,6 +28,10 @@ Admin API (X-Admin-Token)
     GET    /admin/keys
     POST   /admin/keys
     DELETE /admin/keys/{id}
+    GET    /admin/enquiries
+    GET    /admin/feedback
+    GET    /admin/meeting-bookings
+    PATCH  /admin/meeting-bookings/{id}
 
 The Gemini key is read in config.py, used in llm_provider.py, and is
 never returned by any endpoint or written into a page.
@@ -219,6 +226,30 @@ class AgentSettings(BaseModel):
 
 
 class EnquiryStatus(BaseModel):
+    status: str = Field(..., min_length=1, max_length=40)
+
+
+class FeedbackRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    email: EmailStr
+    company: str | None = None
+    feedback: str = Field(..., min_length=1, max_length=4000)
+    rating: int = Field(..., ge=1, le=5)
+
+
+class MeetingBookingRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    company: str | None = None
+    email: EmailStr
+    phone: str | None = None
+    website: str | None = None
+    businessType: str | None = None
+    requirement: str | None = None
+    preferredDateTime: str | None = None
+    message: str | None = None
+
+
+class BookingStatus(BaseModel):
     status: str = Field(..., min_length=1, max_length=40)
 
 
@@ -734,6 +765,106 @@ def submit_enquiry(request: EnquiryRequest):
 
 
 # ======================================================================
+# FEEDBACK
+# ======================================================================
+
+@app.post("/api/feedback", tags=["demo"])
+def submit_feedback(request: FeedbackRequest):
+    """
+    Submit customer feedback: name, email, company, free-text feedback
+    and a 1-5 star rating. Stored exactly as submitted - nothing here
+    is ever turned into a testimonial, review or rating displayed
+    elsewhere on the site.
+    """
+    try:
+        store.create_feedback(
+            name=request.name,
+            email=str(request.email),
+            company=request.company,
+            feedback=request.feedback,
+            rating=request.rating,
+            created_at=datetime.now(timezone.utc),
+        )
+
+        logger.info(
+            "feedback received: %s (%s) - %s/5",
+            request.name, request.email, request.rating,
+        )
+
+        return {
+            "status": "received",
+            "message": "Thank you for your feedback.",
+        }
+    except Exception as error:
+        logger.error("failed to save feedback: %s", error)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to save feedback. Please try again later.",
+        )
+
+
+# ======================================================================
+# BOOK A MEETING
+# ======================================================================
+#
+# There is no automated email/SMS provider configured yet (see the
+# admin panel's Integrations tab to add one later). Until then, a new
+# booking is (1) saved to the database, where the admin panel's
+# Meetings tab reads it, and (2) logged loudly on the server so it is
+# never silently missed. It is never faked as "emailed" or "texted"
+# when nothing was actually sent.
+
+BUSINESS_CONTACT_EMAIL = "pratapsingh.anant@gmail.com"
+BUSINESS_CONTACT_PHONE = "+91 7454951900"
+
+
+@app.post("/api/book-meeting", tags=["demo"])
+def submit_meeting_booking(request: MeetingBookingRequest):
+    """Submit a "Book a Meeting" request from the site's CTA / contact flow."""
+    try:
+        booking = store.create_meeting_booking(
+            name=request.name,
+            company=request.company,
+            email=str(request.email),
+            phone=request.phone,
+            website=request.website,
+            business_type=request.businessType,
+            requirement=request.requirement,
+            preferred_datetime=request.preferredDateTime,
+            message=request.message,
+            created_at=datetime.now(timezone.utc),
+        )
+
+        logger.info(
+            "MEETING BOOKING #%s received - name=%s email=%s company=%s "
+            "phone=%s website=%s business_type=%s preferred=%s "
+            "requirement=%s | review in the admin panel or notify %s / %s",
+            booking["id"], request.name, request.email,
+            request.company or "not provided",
+            request.phone or "not provided",
+            request.website or "not provided",
+            request.businessType or "not specified",
+            request.preferredDateTime or "not specified",
+            (request.requirement or request.message or "")[:200],
+            BUSINESS_CONTACT_EMAIL, BUSINESS_CONTACT_PHONE,
+        )
+
+        return {
+            "status": "received",
+            "message": (
+                "Thank you - your meeting request has been received. "
+                "We will get back to you shortly to confirm a time."
+            ),
+        }
+    except Exception as error:
+        logger.error("failed to save meeting booking: %s", error)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to save your request. Please try again later.",
+        )
+
+
+# ======================================================================
 # ADMIN - INTEGRATIONS
 # ======================================================================
 #
@@ -947,6 +1078,48 @@ def admin_update_enquiry(
     return {"id": enquiry_id, "status": body.status}
 
 
+# ======================================================================
+# ADMIN - FEEDBACK
+# ======================================================================
+
+@app.get("/admin/feedback", tags=["admin"])
+def admin_feedback(
+    limit: int = 100,
+    _: deps.Principal = Depends(deps.require_admin),
+):
+    return {
+        "feedback": store.list_feedback(limit=min(limit, 500)),
+        "average_rating": store.feedback_average_rating(),
+    }
+
+
+# ======================================================================
+# ADMIN - MEETING BOOKINGS
+# ======================================================================
+
+@app.get("/admin/meeting-bookings", tags=["admin"])
+def admin_meeting_bookings(
+    limit: int = 100,
+    _: deps.Principal = Depends(deps.require_admin),
+):
+    return {"bookings": store.list_meeting_bookings(limit=min(limit, 500))}
+
+
+@app.patch("/admin/meeting-bookings/{booking_id}", tags=["admin"])
+def admin_update_meeting_booking(
+    booking_id: int,
+    body: BookingStatus,
+    _: deps.Principal = Depends(deps.require_admin),
+):
+    if not store.update_meeting_booking_status(booking_id, body.status):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No such booking.",
+        )
+
+    return {"id": booking_id, "status": body.status}
+
+
 
 
 
@@ -1030,6 +1203,9 @@ def site_settings(request: Request):
         "tagline": config.SITE_TAGLINE,
         "contact_email": config.CONTACT_EMAIL,
         "business_name": config.BUSINESS_NAME,
+        "created_by": "Anant Pratap Singh",
+        "business_contact_email": BUSINESS_CONTACT_EMAIL,
+        "business_contact_phone": BUSINESS_CONTACT_PHONE,
     }
 
 
