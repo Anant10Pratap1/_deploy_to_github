@@ -147,6 +147,45 @@
 
   .cap-grid     { display:grid; gap:16px;
                   grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); }
+
+  /* ---------- language select ---------- */
+  .lang-field   { display:flex; flex-direction:column; gap:3px; }
+  .lang-field label { font-size:.72rem; text-transform:uppercase;
+                  letter-spacing:.05em; color:var(--ink-faint); }
+  .lang-field select { padding:7px 9px; font:inherit; font-size:.88rem;
+                  border:1px solid var(--line-strong); border-radius:6px;
+                  background:var(--parchment); }
+
+  /* ---------- horoscope period buttons ---------- */
+  .period-btns  { display:flex; gap:8px; flex-wrap:wrap; padding:14px 18px;
+                  border-bottom:1px solid var(--line); align-items:center; }
+  .period-btn   { font:inherit; font-size:.85rem; cursor:pointer;
+                  background:var(--parchment); border:1px solid var(--line-strong);
+                  border-radius:999px; padding:7px 16px; color:var(--ink-soft); }
+  .period-btn[aria-pressed="true"] { background:var(--wine); color:var(--ivory);
+                  border-color:var(--wine); font-weight:600; }
+  .period-btn:hover:not([aria-pressed="true"]) { border-color:var(--gold); color:var(--wine); }
+
+  /* ---------- compatibility form ---------- */
+  .compat-form  { padding:14px 18px; border-bottom:1px solid var(--line); }
+  .compat-pair  { display:grid; gap:16px; grid-template-columns:1fr 1fr; margin-bottom:11px; }
+  @media (max-width:760px){ .compat-pair { grid-template-columns:1fr; } }
+  .compat-side h4 { margin:0 0 8px; font-size:.82rem; text-transform:uppercase;
+                  letter-spacing:.04em; color:var(--wine); }
+  .compat-side .field { margin-bottom:8px; }
+  .compat-side label { display:block; font-size:.72rem; text-transform:uppercase;
+                  letter-spacing:.05em; color:var(--ink-faint); margin-bottom:3px; }
+  .compat-side input { width:100%; padding:7px 9px; font:inherit; font-size:.88rem;
+                  border:1px solid var(--line-strong); border-radius:6px;
+                  background:var(--parchment); }
+  .koota-table  { width:100%; border-collapse:collapse; font-size:.85rem; margin-top:6px; }
+  .koota-table th { text-align:left; font-size:.7rem; text-transform:uppercase;
+                  letter-spacing:.05em; color:var(--ink-faint); padding:7px 9px;
+                  border-bottom:1px solid var(--line-strong); }
+  .koota-table td { padding:7px 9px; border-bottom:1px solid var(--line); }
+  .verdict-band { padding:14px 16px; border-radius:var(--radius-sm); margin:14px 0;
+                  background:var(--gold-pale); border-left:3px solid var(--gold); }
+  .verdict-band strong { font-family:var(--serif); font-size:1.15rem; color:var(--wine); }
 </style>
 </head>
 <body>
@@ -211,13 +250,29 @@
         <div class="chips" id="chips">
           <button class="chip" type="button" data-q="What can you do, and what data do you calculate?">What can you do?</button>
           <button class="chip" type="button" data-q="Read the chart for Anaya Sharma, born 15-01-1990 at 3:30 PM in Lucknow, India.">Read a sample chart</button>
+          <button class="chip" type="button" data-q="What is my horoscope today? Name Anaya Sharma, born 15-01-1990 at 3:30 PM in Lucknow, India.">Today's horoscope</button>
+          <button class="chip" type="button" data-q="Check marriage compatibility between Anaya Sharma (15-01-1990, 3:30 PM, Lucknow, India) and Rohan Verma (02-07-1988, 9:15 AM, Jaipur, India).">Check compatibility</button>
           <button class="chip" type="button" data-q="Explain Vimshottari dasha and how you calculate it.">Explain dasha</button>
-          <button class="chip" type="button" data-q="What is a nakshatra and how many are there?">Nakshatras</button>
         </div>
 
         <form class="chat-in" id="chat-form">
           <input id="msg" placeholder="Ask the agent…" autocomplete="off"
                  aria-label="Your message" maxlength="1000">
+          <div class="lang-field" style="min-width:118px">
+            <label for="chat-lang">Language</label>
+            <select id="chat-lang">
+              <option value="en" selected>English</option>
+              <option value="hi">Hindi</option>
+              <option value="ta">Tamil</option>
+              <option value="te">Telugu</option>
+              <option value="mr">Marathi</option>
+              <option value="ml">Malayalam</option>
+              <option value="kn">Kannada</option>
+              <option value="or">Odia</option>
+              <option value="bn">Bengali</option>
+              <option value="gu">Gujarati</option>
+            </select>
+          </div>
           <button class="btn btn-primary btn-sm" type="submit" id="send">Send</button>
         </form>
       </div>
@@ -238,6 +293,21 @@
             <input id="b-time" value="3:30 PM" placeholder="3:30 PM" required></div>
           <div><label for="b-place">Place</label>
             <input id="b-place" value="Lucknow, India" required></div>
+          <div class="lang-field">
+            <label for="b-lang">Reading language</label>
+            <select id="b-lang">
+              <option value="en" selected>English</option>
+              <option value="hi">Hindi</option>
+              <option value="ta">Tamil</option>
+              <option value="te">Telugu</option>
+              <option value="mr">Marathi</option>
+              <option value="ml">Malayalam</option>
+              <option value="kn">Kannada</option>
+              <option value="or">Odia</option>
+              <option value="bn">Bengali</option>
+              <option value="gu">Gujarati</option>
+            </select>
+          </div>
           <div class="birth-run">
             <button class="btn btn-gold btn-sm" type="submit" id="run">Calculate the chart</button>
             <button class="btn btn-ghost btn-sm" type="button" id="run-report">Write the full reading</button>
@@ -250,6 +320,8 @@
           <button class="out-tab" role="tab" data-out="kundli" aria-selected="false">Kundli</button>
           <button class="out-tab" role="tab" data-out="dasha"  aria-selected="false">Dasha</button>
           <button class="out-tab" role="tab" data-out="report" aria-selected="false">Reading</button>
+          <button class="out-tab" role="tab" data-out="horoscope" aria-selected="false">Horoscope</button>
+          <button class="out-tab" role="tab" data-out="compat" aria-selected="false">Compatibility</button>
           <button class="out-tab" role="tab" data-out="json"   aria-selected="false">API response</button>
         </div>
 
@@ -263,6 +335,42 @@
           <div class="out-view" data-view="kundli"><div class="empty">Calculate a chart to draw both kundli styles.</div></div>
           <div class="out-view" data-view="dasha"><div class="empty">Calculate a chart to see the Vimshottari dasha timeline.</div></div>
           <div class="out-view" data-view="report"><div class="empty"><strong>No reading yet</strong>Press <em>Write the full reading</em>. This one does use the model &mdash; it interprets the calculated values, and cannot change them.</div></div>
+          <div class="out-view" data-view="horoscope">
+            <div class="period-btns">
+              <button class="period-btn" type="button" data-period="daily" aria-pressed="true">Daily</button>
+              <button class="period-btn" type="button" data-period="monthly" aria-pressed="false">Monthly</button>
+              <button class="period-btn" type="button" data-period="yearly" aria-pressed="false">Yearly</button>
+              <span id="horo-status" style="font-size:.82rem;color:var(--ink-faint)"></span>
+            </div>
+            <div id="horo-out"><div class="empty"><strong>No horoscope yet</strong>
+              Fill in the birth details above, then press a period. Real
+              transits (Gochara), calculated for right now against the
+              natal Moon &mdash; not a template, so it changes every time
+              you ask again.</div></div>
+          </div>
+          <div class="out-view" data-view="compat">
+            <form class="compat-form" id="compat-form">
+              <div class="compat-pair">
+                <div class="compat-side">
+                  <h4>Groom / Person A</h4>
+                  <div class="field"><label for="g-name">Name</label><input id="g-name" value="Anaya Sharma" required></div>
+                  <div class="field"><label for="g-date">Date of birth</label><input id="g-date" value="15-01-1990" placeholder="DD-MM-YYYY" required></div>
+                  <div class="field"><label for="g-time">Time</label><input id="g-time" value="3:30 PM" required></div>
+                  <div class="field"><label for="g-place">Place</label><input id="g-place" value="Lucknow, India" required></div>
+                </div>
+                <div class="compat-side">
+                  <h4>Bride / Person B</h4>
+                  <div class="field"><label for="br-name">Name</label><input id="br-name" value="Rohan Verma" required></div>
+                  <div class="field"><label for="br-date">Date of birth</label><input id="br-date" value="02-07-1988" placeholder="DD-MM-YYYY" required></div>
+                  <div class="field"><label for="br-time">Time</label><input id="br-time" value="9:15 AM" required></div>
+                  <div class="field"><label for="br-place">Place</label><input id="br-place" value="Jaipur, India" required></div>
+                </div>
+              </div>
+              <button class="btn btn-gold btn-sm" type="submit">Check the match</button>
+              <span id="compat-status" style="font-size:.82rem;color:var(--ink-faint)"></span>
+            </form>
+            <div id="compat-out" style="padding:0 18px 14px"><div class="empty">36-point Ashtakoot (Guna Milan) matching, calculated from both charts' Moon sign and Nakshatra.</div></div>
+          </div>
           <div class="out-view" data-view="json"><div class="empty">The raw JSON your systems would receive appears here.</div></div>
         </div>
       </div>
@@ -462,10 +570,13 @@
     log.appendChild(waiting);
     log.scrollTop = log.scrollHeight;
 
+    var chatLangEl = document.getElementById("chat-lang");
+    var chatLang = chatLangEl ? chatLangEl.value : "en";
+
     fetch("/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: text, history: history.slice(-16) })
+      body: JSON.stringify({ message: text, history: history.slice(-16), language: chatLang })
     }).then(function (r) {
       return r.ok ? r.json() : fail(r);
     }).then(function (data) {
@@ -518,11 +629,13 @@
   // ------------------------------------------------------------------
 
   function birthDetails() {
+    var langEl = document.getElementById("b-lang");
     return {
       name: document.getElementById("b-name").value.trim(),
       date_of_birth: document.getElementById("b-date").value.trim(),
       birth_time: document.getElementById("b-time").value.trim(),
-      birth_place: document.getElementById("b-place").value.trim()
+      birth_place: document.getElementById("b-place").value.trim(),
+      language: langEl ? langEl.value : "en"
     };
   }
 
@@ -708,6 +821,144 @@
       view("report").innerHTML = '<div class="note note-bad">' +
         esc(error.message) + "</div>";
       runStat.textContent = "";
+    }).then(function () {
+      button.disabled = false;
+    });
+  });
+
+  // ------------------------------------------------------------------
+  // HOROSCOPE
+  // ------------------------------------------------------------------
+
+  var horoStatus = document.getElementById("horo-status");
+  var horoOut    = document.getElementById("horo-out");
+  var currentPeriod = "daily";
+
+  function runHoroscope(period) {
+
+    var details = birthDetails();
+    if (!details.name || !details.date_of_birth || !details.birth_time || !details.birth_place) {
+      horoOut.innerHTML = '<div class="note note-warn">Fill in the birth details above first.</div>';
+      return;
+    }
+
+    document.querySelectorAll(".period-btn").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.period === period));
+    });
+
+    horoStatus.textContent = "Calculating today's transits…";
+    horoOut.innerHTML = '<div class="bubble agent typing" style="max-width:none">' +
+      "<span></span><span></span><span></span></div>";
+
+    var body = birthDetails();
+    body.period = period;
+
+    fetch("/api/horoscope", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      return r.ok ? r.json() : fail(r);
+    }).then(function (data) {
+
+      var head = "";
+      if (data.reading_unavailable) {
+        head = '<div class="note note-warn">The model was busy, so only ' +
+          "the calculated transits came back. Try again in a moment.</div>";
+      } else if (data.model) {
+        head = '<div class="note note-info">Interpretation written by <strong>' +
+          esc(data.model) + "</strong> from the calculated transits below. " +
+          "It cannot alter them.</div>";
+      }
+
+      var bodyHtml = (window.SD && SD.renderMarkdown)
+        ? SD.renderMarkdown(data.horoscope_markdown || "")
+        : "<pre>" + esc(data.horoscope_markdown || "") + "</pre>";
+
+      horoOut.innerHTML = head + '<div class="prose">' + bodyHtml + "</div>";
+      horoStatus.textContent = "Calculated just now.";
+
+    }).catch(function (error) {
+      horoOut.innerHTML = '<div class="note note-bad">' + esc(error.message) + "</div>";
+      horoStatus.textContent = "";
+    });
+  }
+
+  document.querySelectorAll(".period-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      currentPeriod = btn.dataset.period;
+      runHoroscope(currentPeriod);
+    });
+  });
+
+  // ------------------------------------------------------------------
+  // COMPATIBILITY (36-point Ashtakoot / Guna Milan)
+  // ------------------------------------------------------------------
+
+  var compatStatus = document.getElementById("compat-status");
+  var compatOut    = document.getElementById("compat-out");
+
+  function personDetails(prefix) {
+    return {
+      name: document.getElementById(prefix + "-name").value.trim(),
+      date_of_birth: document.getElementById(prefix + "-date").value.trim(),
+      birth_time: document.getElementById(prefix + "-time").value.trim(),
+      birth_place: document.getElementById(prefix + "-place").value.trim()
+    };
+  }
+
+  document.getElementById("compat-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+
+    var button = e.target.querySelector("button[type=submit]");
+    button.disabled = true;
+    compatStatus.textContent = "Calculating both charts and matching…";
+    compatOut.innerHTML = '<div class="bubble agent typing" style="max-width:none">' +
+      "<span></span><span></span><span></span></div>";
+
+    fetch("/api/guna-milan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        groom: personDetails("g"),
+        bride: personDetails("br")
+      })
+    }).then(function (r) {
+      return r.ok ? r.json() : fail(r);
+    }).then(function (data) {
+
+      var html = '<div class="verdict-band"><strong>' +
+        esc(data.total_points) + " / " + esc(data.max_points) +
+        "</strong> &mdash; " + esc(data.verdict) + "</div>";
+
+      html += '<table class="koota-table"><thead><tr><th>Koota</th>' +
+        "<th>Score</th></tr></thead><tbody>";
+
+      (data.kootas || []).forEach(function (k) {
+        html += "<tr><td>" + esc(k.name) + "</td><td>" +
+          esc(k.points) + " / " + esc(k.max) + "</td></tr>";
+      });
+
+      html += "</tbody></table>";
+
+      var doshas = data.doshas || {};
+      if (doshas.nadi_dosha || doshas.bhakoot_dosha) {
+        html += '<div class="note note-warn" style="margin-top:14px">' +
+          (doshas.nadi_dosha ? "Nadi dosha. " : "") +
+          (doshas.bhakoot_dosha ? "Bhakoot dosha. " : "") +
+          "Classically flagged &mdash; often read alongside remedies or a " +
+          "fuller chart comparison, not as an automatic disqualifier.</div>";
+      }
+
+      html += '<p class="small muted" style="margin-top:14px">' +
+        esc(data.disclaimer || "") + "</p>";
+
+      compatOut.innerHTML = html;
+      compatStatus.textContent = "Calculated.";
+
+    }).catch(function (error) {
+      compatOut.innerHTML = '<div class="note note-bad">' + esc(error.message) + "</div>";
+      compatStatus.textContent = "";
     }).then(function () {
       button.disabled = false;
     });

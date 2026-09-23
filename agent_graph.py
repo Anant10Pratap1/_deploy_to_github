@@ -46,6 +46,9 @@ from langgraph.graph import StateGraph, START, MessagesState
 from langgraph.prebuilt import ToolNode, tools_condition
 
 import astro_service
+import guna_milan
+import horoscope
+import horoscope_service
 import integrations
 import llm_provider
 import report_builder
@@ -117,6 +120,141 @@ def calculate_birth_chart(
     )
 
 
+@tool
+def check_marriage_compatibility(
+    groom_name: str,
+    groom_date_of_birth: str,
+    groom_birth_time: str,
+    groom_birth_place: str,
+    bride_name: str,
+    bride_date_of_birth: str,
+    bride_birth_time: str,
+    bride_birth_place: str,
+) -> str:
+    """Check Vedic marriage compatibility between two people using the
+    classical 36-point Ashtakoot (Guna Milan) system.
+
+    Use this whenever someone asks about marriage matching, Kundali
+    milan, compatibility scoring, or "how many gunas match" between two
+    birth charts. Requires full birth details for BOTH people - ask for
+    whichever are missing before calling this.
+
+    Args:
+        groom_name: Full name of the groom / first person.
+        groom_date_of_birth: DD-MM-YYYY (YYYY-MM-DD also accepted).
+        groom_birth_time: e.g. "3:10 PM" or "15:10".
+        groom_birth_place: City and country.
+        bride_name: Full name of the bride / second person.
+        bride_date_of_birth: DD-MM-YYYY (YYYY-MM-DD also accepted).
+        bride_birth_time: e.g. "3:10 PM" or "15:10".
+        bride_birth_place: City and country.
+
+    Returns:
+        A text block with each of the 8 kootas, their score, the total
+        out of 36, the verdict, and any dosha flags. Every number is
+        CALCULATED. Reproduce them exactly.
+    """
+
+    try:
+        groom_chart = astro_service.compute_chart(
+            groom_name, groom_date_of_birth, groom_birth_time, groom_birth_place,
+        )
+        bride_chart = astro_service.compute_chart(
+            bride_name, bride_date_of_birth, bride_birth_time, bride_birth_place,
+        )
+    except astro_service.ChartError as error:
+        return json.dumps({"status": "invalid_input", "message": str(error)})
+    except Exception as error:
+        return json.dumps({
+            "status": "engine_error",
+            "error_type": type(error).__name__,
+            "message": str(error),
+        })
+
+    result = guna_milan.compute_guna_milan(groom_chart, bride_chart)
+
+    lines = [
+        "STATUS: ok",
+        "These values are CALCULATED. Reproduce them exactly; never "
+        "invent or adjust a score.",
+        "",
+        f"Groom: {groom_name} - Moon sign {result['groom']['moon_sign']}, "
+        f"Nakshatra {result['groom']['moon_nakshatra']}",
+        f"Bride: {bride_name} - Moon sign {result['bride']['moon_sign']}, "
+        f"Nakshatra {result['bride']['moon_nakshatra']}",
+        "",
+        "=== ASHTAKOOT (36-POINT) BREAKDOWN ===",
+    ]
+
+    for koota in result["kootas"]:
+        lines.append(f"{koota['name']}: {koota['points']}/{koota['max']}")
+
+    lines.append("")
+    lines.append(
+        f"TOTAL: {result['total_points']}/{result['max_points']} - "
+        f"{result['verdict']}"
+    )
+    lines.append(
+        f"Nadi dosha: {'YES' if result['doshas']['nadi_dosha'] else 'no'} | "
+        f"Bhakoot dosha: {'YES' if result['doshas']['bhakoot_dosha'] else 'no'}"
+    )
+    lines.append("")
+    lines.append(result["disclaimer"])
+
+    return "\n".join(lines)
+
+
+@tool
+def get_horoscope(
+    name: str,
+    date_of_birth: str,
+    birth_time: str,
+    birth_place: str,
+    period: str = "daily",
+) -> str:
+    """Get a daily, monthly or yearly horoscope calculated from real
+    planetary transits (Gochara) against this person's natal Moon sign.
+
+    Use this whenever someone asks "what's my horoscope today / this
+    month / this year", or asks what a specific transit means for them.
+
+    Args:
+        name: Full name of the person.
+        date_of_birth: DD-MM-YYYY (YYYY-MM-DD also accepted).
+        birth_time: e.g. "3:10 PM" or "15:10".
+        birth_place: City and country.
+        period: "daily", "monthly" or "yearly". Defaults to "daily".
+
+    Returns:
+        A text block of calculated transit facts for the requested
+        period. Every value in it is CALCULATED; never invent a transit
+        or a verdict that is not in this block.
+    """
+
+    try:
+        chart = astro_service.compute_chart(
+            name, date_of_birth, birth_time, birth_place,
+        )
+        horoscope_data = horoscope.compute_horoscope(chart, period)
+    except astro_service.ChartError as error:
+        return json.dumps({"status": "invalid_input", "message": str(error)})
+    except ValueError as error:
+        return json.dumps({"status": "invalid_input", "message": str(error)})
+    except Exception as error:
+        return json.dumps({
+            "status": "engine_error",
+            "error_type": type(error).__name__,
+            "message": str(error),
+        })
+
+    return (
+        "STATUS: ok\n"
+        "These values are CALCULATED. Reproduce them exactly; never "
+        "invent or adjust a transit.\n\n"
+        + horoscope_service._facts_block(horoscope_data)
+    )
+
+
 # ======================================================================
 # 2. TOOLS BUILT FROM THE ADMIN PANEL
 # ======================================================================
@@ -169,9 +307,17 @@ def _endpoint_tool(resolved) -> StructuredTool:
 def build_tools() -> List[Any]:
     """The chart tool, plus one per enabled HTTP integration."""
 
-    tools: List[Any] = [calculate_birth_chart]
+    tools: List[Any] = [
+        calculate_birth_chart,
+        check_marriage_compatibility,
+        get_horoscope,
+    ]
 
-    seen = {"calculate_birth_chart"}
+    seen = {
+        "calculate_birth_chart",
+        "check_marriage_compatibility",
+        "get_horoscope",
+    }
 
     try:
         endpoints = integrations.all_resolved(category="endpoint")
