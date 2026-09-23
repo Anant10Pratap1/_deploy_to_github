@@ -319,9 +319,10 @@
           <button class="out-tab" role="tab" data-out="chart"  aria-selected="true">Chart</button>
           <button class="out-tab" role="tab" data-out="kundli" aria-selected="false">Kundli</button>
           <button class="out-tab" role="tab" data-out="dasha"  aria-selected="false">Dasha</button>
-          <button class="out-tab" role="tab" data-out="report" aria-selected="false">Reading</button>
+          <button class="out-tab" role="tab" data-out="yoga"   aria-selected="false">Yoga</button>
           <button class="out-tab" role="tab" data-out="horoscope" aria-selected="false">Horoscope</button>
           <button class="out-tab" role="tab" data-out="compat" aria-selected="false">Compatibility</button>
+          <button class="out-tab" role="tab" data-out="report" aria-selected="false">Reading</button>
           <button class="out-tab" role="tab" data-out="json"   aria-selected="false">API response</button>
         </div>
 
@@ -334,6 +335,7 @@
           </div>
           <div class="out-view" data-view="kundli"><div class="empty">Calculate a chart to draw both kundli styles.</div></div>
           <div class="out-view" data-view="dasha"><div class="empty">Calculate a chart to see the Vimshottari dasha timeline.</div></div>
+          <div class="out-view" data-view="yoga"><div class="empty">Calculate a chart to see which classical named yogas it actually forms.</div></div>
           <div class="out-view" data-view="report"><div class="empty"><strong>No reading yet</strong>Press <em>Write the full reading</em>. This one does use the model &mdash; it interprets the calculated values, and cannot change them.</div></div>
           <div class="out-view" data-view="horoscope">
             <div class="period-btns">
@@ -649,6 +651,16 @@
     return (typeof value === "number") ? value.toFixed(2) + "°" : esc(value);
   }
 
+  // The engine returns "planets" as an OBJECT keyed by lowercase name
+  // (e.g. {sun:{...}, moon:{...}}), not an array - this turns it into
+  // an array of the planet objects (each already carries its own
+  // "name" field), safe to call whether the API ever changes shape.
+  function planetsList(chart) {
+    var raw = (chart && chart.planets) || {};
+    if (Array.isArray(raw)) { return raw; }
+    return Object.keys(raw).map(function (key) { return raw[key]; });
+  }
+
   function renderChart(chart) {
 
     lastChart = chart;
@@ -656,9 +668,10 @@
     var profile = chart.birth_profile || {};
     var asc = chart.ascendant || {};
     var nak = asc.nakshatra || {};
-    var moon = (chart.planets || []).filter(function (p) {
-      return (p.name || "").toLowerCase() === "moon";
-    })[0] || {};
+    var rawPlanets = (chart && chart.planets) || {};
+    var moon = Array.isArray(rawPlanets)
+      ? (rawPlanets.filter(function (p) { return (p.name || "").toLowerCase() === "moon"; })[0] || {})
+      : (rawPlanets.moon || {});
 
     // ---- Chart tab ----
     var html = '<div class="facts">' +
@@ -675,7 +688,7 @@
       " local (" + esc(profile.timezone || "") + "), Julian day " +
       esc(profile.julian_day || "") + ".</p>";
 
-    var planets = chart.planets || [];
+    var planets = planetsList(chart);
 
     if (planets.length) {
       html += '<table class="dtable"><thead><tr><th>Graha</th><th>Rashi</th>' +
@@ -737,6 +750,45 @@
       view("dasha").innerHTML = d + "</tbody></table>";
     } else {
       view("dasha").innerHTML = '<div class="empty">No dasha sequence returned.</div>';
+    }
+
+    // ---- Yoga tab ----
+    var yogaData = chart.yogas || {};
+    var yogasFound = yogaData.yogas || [];
+
+    if (yogasFound.length) {
+      var y = '<p class="small muted" style="margin:0 0 14px">' +
+        esc(yogaData.count) + " classical yoga" + (yogaData.count === 1 ? "" : "s") +
+        " calculated as actually formed in this chart &mdash; never a fixed " +
+        "list shown to every customer.</p>";
+
+      y += '<div class="cap-grid">';
+
+      yogasFound.forEach(function (yg) {
+        y += '<article class="card feature">' +
+          "<h3>" + esc(yg.name) +
+          (yg.active_this_dasha
+            ? ' <span style="font-size:.68rem;background:var(--gold-pale);' +
+              'color:var(--wine);padding:2px 8px;border-radius:999px;' +
+              'vertical-align:middle">ACTIVE THIS DASHA</span>'
+            : "") +
+          "</h3><p><strong>" + esc(yg.category) + "</strong> &middot; " +
+          esc(yg.planet) + "<br>" + esc(yg.meaning) + "</p></article>";
+      });
+
+      y += "</div>";
+
+      if (yogaData.disclaimer) {
+        y += '<p class="small muted" style="margin-top:16px">' + esc(yogaData.disclaimer) + "</p>";
+      }
+
+      view("yoga").innerHTML = y;
+    } else {
+      view("yoga").innerHTML = '<div class="empty"><strong>No named yoga formed</strong>' +
+        "None of the checked classical yogas (Panch Mahapurusha, Gaja Kesari, " +
+        "Budhaditya, Chandra-Mangal, Lakshmi, Saraswati, Kemadruma) are formed " +
+        "in this specific chart. That is itself the calculated, honest answer " +
+        "&mdash; nothing is invented to fill the tab.</div>";
     }
 
     // ---- JSON tab ----
