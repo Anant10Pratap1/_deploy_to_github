@@ -106,90 +106,77 @@ SERVICE_SCHEMA = {
 
 FAQ_ITEMS = [
     (
-        "Is the chart actually calculated, or is it generated text?",
-        "<p>It is calculated. Planetary positions come from an "
-        "astronomical ephemeris, converted to sidereal longitudes using "
-        "the Lahiri ayanamsa, and placed in whole-sign houses. The "
-        "Lagna is derived from your exact birth moment and the "
-        "coordinates of your birth place. You can check any figure in "
-        "the report against any ephemeris.</p>"
-        "<p>The language model writes the interpretation around those "
-        "numbers. It is never allowed to produce a number of its own.</p>"
+        "What is Sanatan Drishti?",
+        "<p>An AI astrology and astronomical intelligence agent for "
+        "businesses. It combines traditional Sanatani/Jyotish knowledge "
+        "with real astronomical calculations, numerology and AI, and "
+        "sits inside your own website, app or platform &mdash; as a "
+        "chatbot, a REST API, or a white-label integration. It is built "
+        "for astrology businesses, apps, portals and platforms, and is "
+        "not sold as a personal subscription.</p>"
     ),
     (
-        "What exactly do I get for free?",
-        "<p>Your complete calculated chart: both kundli diagrams, the "
-        "Lagna, every planet's sign, nakshatra and pada, and the first "
-        "three sections of the reading &mdash; Birth Profile, Lagna and "
-        "Personality. Three reports a month. No card and no account.</p>"
-        "<p>The free chart is not a sample or a teaser version. It is "
-        "the same calculation the paid report uses.</p>"
+        "What does Sanatan Drishti provide?",
+        "<p>An AI astrology chatbot tuned to your business, 14 "
+        "structured Kundali reports built from real calculated chart "
+        "data, a REST API with your own secure key, North and South "
+        "Indian kundli diagrams, and a Vimshottari dasha timeline "
+        "&mdash; all white-label ready, with business customisation "
+        "available.</p>"
     ),
     (
-        "What does Personal Premium add?",
-        f"<p>All fourteen interpretation sections instead of three, the "
-        f"full technical chart data, the Vimshottari dasha timeline with "
-        f"dates, graha drishti and the complete angle tables, and "
-        f"unlimited reports.</p>"
+        "What are the 14 reports based on?",
+        "<p>Real calculated chart data &mdash; planetary positions and "
+        "degrees, Rashi, Nakshatra, Pada and Bhava, dasha periods and "
+        "numerology &mdash; read through traditional Jyotish "
+        "interpretation. A language model may interpret those numbers "
+        "but is never allowed to invent them; if something was not "
+        "calculated, the report says so rather than filling the gap.</p>"
     ),
     (
-        "How accurate does my birth time need to be?",
-        "<p>The Lagna moves roughly one degree every four minutes, so a "
-        "whole rashi changes about every two hours. If your time is off "
-        "by ten minutes the Lagna is usually still right; if it is off "
-        "by an hour it may not be. Use your birth certificate if you "
-        "have it.</p>"
-        "<p>Everything except the Lagna and the house placements &mdash; "
-        "the planetary longitudes, the nakshatras, the dasha &mdash; is "
-        "far less sensitive to a few minutes either way.</p>"
+        "Does it provide Yoga analysis?",
+        "<p>Dedicated Yoga analysis &mdash; identifying only the yogas "
+        "a given chart genuinely satisfies, never a fixed list shown to "
+        "every customer &mdash; is on our roadmap and not yet live in "
+        "the current version. "
+        '<a href="/book-meeting">Book a meeting</a> to discuss the '
+        "timeline for your integration.</p>"
     ),
     (
-        "How do I pay, and when does my access open?",
-        "<p>By UPI, or by bank transfer. After paying you submit the "
-        "reference number your payment app shows, and your access opens "
-        "once that payment has been confirmed against our account.</p>"
-        "<p>We do not switch anything on just because a browser says a "
-        "payment happened. If card checkout is enabled on this site, "
-        "activation is immediate because the gateway signs the result "
-        "and the server verifies that signature.</p>"
+        "Does it support marriage / Kundali matching?",
+        "<p>Marriage and Kundali matching, including Guna Milan, is on "
+        "our roadmap and not yet live in the current version. "
+        '<a href="/book-meeting">Book a meeting</a> to discuss the '
+        "timeline for your integration.</p>"
     ),
     (
-        "Can I cancel?",
-        "<p>Yes. A month is a month &mdash; there is no automatic "
-        "renewal taking money from you. Access runs for thirty days "
-        "from the day it opens, and if you want another month you pay "
-        "for another month.</p>"
+        "What horoscope formats does it support?",
+        "<p>Daily, Monthly and Yearly horoscope generation &mdash; no "
+        "weekly horoscope, by design &mdash; is on our roadmap and not "
+        "yet live in the current version.</p>"
     ),
     (
-        "Do you store my birth details?",
-        "<p>Your birth details are used to compute the chart in that "
-        "request. What is kept is the usage record needed to run the "
-        "service &mdash; which plan made a request, when, and whether it "
-        "succeeded &mdash; plus your email and payment reference if you "
-        "subscribe.</p>"
+        "Which languages are supported?",
+        "<p>The agent currently runs in English. Hindi, Marathi, Tamil, "
+        "Telugu, Kannada and Malayalam support is on our roadmap.</p>"
     ),
     (
-        "Is this fortune telling?",
-        "<p>No. The report describes traditional readings of real "
-        "planetary positions, as themes and periods of emphasis. It "
-        "does not predict guaranteed events, it does not give dates for "
-        "marriage or death, and it is not medical, legal or financial "
-        "advice.</p>"
+        "Can it be customised for my business?",
+        "<p>Yes. The first 3 customisations are free &mdash; for "
+        "example how the agent presents itself, its prompts and FAQs, "
+        "report structure, or workflow. Substantial additional "
+        "development is scoped and quoted separately, in writing, "
+        "before any work starts. We do not offer unlimited "
+        "customisation.</p>"
     ),
     (
-        "Which ayanamsa and house system do you use?",
-        "<p>Lahiri (Chitrapaksha) ayanamsa, which is the Indian "
-        "government standard and the one most Indian almanacs follow, "
-        "with whole-sign houses as used in classical Jyotish. Rahu and "
-        "Ketu are the mean lunar nodes.</p>"
-    ),
-    (
-        "Can I use this inside my own website or app?",
-        f"<p>Yes &mdash; that is the Business plan. You get a REST API "
-        f"with your own key, the chart as JSON, the report as Markdown "
-        f"and the kundli as an SVG you can drop into your own pages. "
-        f"Priced per integration, plus a customisation "
-        f"quote for your integration.</p>"
+        "What is the pricing?",
+        f"<p>{plans.BUSINESS.price_inr_display}/month, or "
+        f"{plans.BUSINESS.price_inr_year_display}/year if billed "
+        f"annually &mdash; a saving of {plans.BUSINESS.annual_savings_display} "
+        f"({plans.BUSINESS.annual_discount_percent}% off the "
+        f"{plans.BUSINESS.price_inr_year_full_display} full annual rate). "
+        f'See the <a href="/pricing">full pricing</a>.</p>'
     ),
 ]
 
@@ -474,8 +461,8 @@ FAQ_BODY = f"""
   <div class="wrap-narrow">
     <p class="eyebrow">Questions</p>
     <h1>Frequently asked questions</h1>
-    <p class="lede">The things people reasonably want to know before
-      they trust a chart, or pay for one.</p>
+    <p class="lede">What businesses reasonably want to know before
+      putting Sanatan Drishti inside their own product.</p>
   </div>
 </section>
 
@@ -486,10 +473,13 @@ FAQ_BODY = f"""
     <div class="rule"><span>&#10058;</span></div>
 
     <div class="center">
-      <h2>Still unsure?</h2>
-      <p class="lede">The free report is the whole calculation. Generate
-        one and judge the accuracy for yourself before paying anything.</p>
-      <a class="btn btn-primary" href="/report">Generate a free chart</a>
+      <h2>Still have questions?</h2>
+      <p class="lede">See the agent work against a real chart on the
+        live demo, or talk to us about your own use case.</p>
+      <div class="hero-actions" style="justify-content:center">
+        <a class="btn btn-primary" href="/demo">Try the live demo</a>
+        <a class="btn btn-ghost" href="/book-meeting">Book a Meeting</a>
+      </div>
     </div>
   </div>
 </section>
@@ -614,11 +604,12 @@ PAGES = [
     },
     {
         "slug": "faq",
-        "title": "FAQ — Accuracy, Birth Time and Privacy | Sanatan Drishti",
+        "title": "FAQ — Reports, Yoga, Matching, Languages & Pricing | Sanatan Drishti",
         "description": (
-            "How the chart is calculated, how precise your birth time "
-            "must be, what the free plan includes, and how payment and "
-            "activation work."
+            "What Sanatan Drishti provides, what the 14 reports are "
+            "based on, Yoga analysis and marriage matching, supported "
+            "horoscope formats and languages, customisation and "
+            "pricing for businesses."
         ),
         "schema": [FAQ_SCHEMA, breadcrumb("FAQ", "/faq")],
         "body": FAQ_BODY,
