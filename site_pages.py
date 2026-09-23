@@ -155,9 +155,18 @@ FAQ_ITEMS = [
     ),
     (
         "What horoscope formats does it support?",
-        "<p>Daily, Monthly and Yearly horoscope generation &mdash; no "
-        "weekly horoscope, by design &mdash; is on our roadmap and not "
-        "yet live in the current version.</p>"
+        "<p><strong>Yes &mdash; live.</strong> Daily, Monthly and "
+        "Yearly horoscopes &mdash; no weekly horoscope, by design "
+        "&mdash; are calculated from real planetary transits "
+        "(Gochara) read against the customer's natal Moon sign, not "
+        "a template. Each transit is checked against the classical "
+        "favourable-house tables, Chandrashtama is flagged when it "
+        "applies, and any named yoga active in the current Dasha is "
+        "woven in, so the reading genuinely changes on every call "
+        "&mdash; which is exactly what makes it worth a repeat "
+        "purchase for the end customer. "
+        '<a href="/demo">Try it on the live demo</a> or call it '
+        "directly at <code>POST /v1/horoscope</code>.</p>"
     ),
     (
         "Which languages are supported?",

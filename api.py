@@ -17,12 +17,14 @@ Customer API (used by the website)
     POST /api/feedback          star rating + free-text feedback
     POST /api/book-meeting      "Book a Meeting" CTA
     POST /api/guna-milan        36-point Ashtakoot marriage matching (demo)
+    POST /api/horoscope         daily / monthly / yearly horoscope (demo)
 
 Business API (what you sell)
     POST /v1/report             full report               - X-API-Key
     POST /v1/chart              chart JSON                - X-API-Key
     POST /v1/kundli             kundli SVG only            - X-API-Key
     POST /v1/guna-milan         36-point marriage matching - X-API-Key
+    POST /v1/horoscope          daily / monthly / yearly horoscope - X-API-Key
     GET  /v1/usage              this key's usage           - X-API-Key
 
 Admin API (X-Admin-Token)
@@ -191,6 +193,18 @@ class ReportResponse(BaseModel):
     reading_unavailable: bool = False
 
 
+class HoroscopeResponse(BaseModel):
+    horoscope_markdown: str
+    chart: dict
+    horoscope: dict
+    period: str
+    model: str | None = None
+
+    # True when Gemini was busy and we served the calculated transits
+    # without the written reading. The transits themselves are real.
+    reading_unavailable: bool = False
+
+
 class NewKey(BaseModel):
     label: str = Field(..., min_length=1, max_length=120)
     plan: str = "business"
@@ -259,6 +273,18 @@ class MatchingRequest(BaseModel):
     """Two birth detail sets for Guna Milan (Ashtakoot) marriage matching."""
     groom: BirthDetails
     bride: BirthDetails
+
+
+class HoroscopeRequest(BaseModel):
+    """Birth details plus which horoscope period to calculate."""
+    name: str = Field(..., min_length=1, max_length=120)
+    date_of_birth: str = Field(..., description="DD-MM-YYYY or YYYY-MM-DD")
+    birth_time: str = Field(..., description='"3:10 PM" or "15:10"')
+    birth_place: str = Field(..., min_length=2, max_length=200)
+    period: str = Field(
+        "daily",
+        description='"daily", "monthly" or "yearly"',
+    )
 
 
 # ======================================================================
@@ -433,6 +459,118 @@ def guna_milan_demo(request: MatchingRequest):
     this working before they ever get an API key.
     """
     return _guna_milan_result(request)
+
+
+def _run_horoscope(
+    request: "HoroscopeRequest",
+    principal: deps.Principal,
+    endpoint: str,
+):
+    _require_engine()
+
+    import horoscope_service
+
+    if not config.gemini_is_configured():
+        store.record_usage(
+            principal.id, endpoint, principal.plan_id, False,
+            principal.key_id, "gemini not configured",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "The interpretation service is not configured on the "
+                "server. The calculated transits still require it, so "
+                "try again once GEMINI_API_KEY is set."
+            ),
+        )
+
+    import llm_provider
+
+    try:
+        result = horoscope_service.generate_horoscope(
+            request.name,
+            request.date_of_birth,
+            request.birth_time,
+            request.birth_place,
+            period=request.period,
+            api_key=principal.api_key,
+        )
+
+    except llm_provider.ModelUnavailable as error:
+        logger.warning(
+            "all Gemini models busy - serving horoscope facts only: %s",
+            error,
+        )
+
+        store.record_usage(
+            principal.id, endpoint, principal.plan_id, False,
+            principal.key_id, f"model busy - facts only: {error}",
+        )
+
+        result = horoscope_service.generate_horoscope_facts_only(
+            request.name,
+            request.date_of_birth,
+            request.birth_time,
+            request.birth_place,
+            period=request.period,
+            reason=(
+                "Google's Gemini models are all returning 503 "
+                "\"high demand\" at the moment."
+            ),
+        )
+        result["reading_unavailable"] = True
+        return result
+
+    except llm_provider.ModelMisconfigured as error:
+        store.record_usage(
+            principal.id, endpoint, principal.plan_id, False,
+            principal.key_id, f"model misconfigured: {error}",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                f"The interpretation service rejected the request: "
+                f"{error}. Check GEMINI_API_KEY and GEMINI_MODEL in .env."
+            ),
+        ) from error
+
+    except ValueError as error:
+        store.record_usage(
+            principal.id, endpoint, principal.plan_id, False,
+            principal.key_id, f"bad period: {error}",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(error),
+        ) from error
+
+    except Exception as error:
+        store.record_usage(
+            principal.id, endpoint, principal.plan_id, False,
+            principal.key_id, f"{type(error).__name__}: {error}",
+        )
+        raise
+
+    store.record_usage(
+        principal.id, endpoint, principal.plan_id, True, principal.key_id
+    )
+
+    return result
+
+
+@app.post("/api/horoscope", response_model=HoroscopeResponse, tags=["demo"])
+def horoscope_demo(
+    request: HoroscopeRequest,
+    principal: deps.Principal = Depends(deps.enforce_quota),
+):
+    """
+    Public demo: daily / monthly / yearly horoscope, calculated from real
+    transits (Gochara) against the natal Moon, then written up by the
+    same model the business API uses. This is the feature meant to bring
+    a customer back - the transits genuinely change every time it is
+    called again.
+    """
+    return HoroscopeResponse(**_run_horoscope(request, principal, "/api/horoscope"))
 
 
 def _run_report(
@@ -612,6 +750,21 @@ def v1_guna_milan(
     )
 
     return result
+
+
+@app.post("/v1/horoscope", response_model=HoroscopeResponse, tags=["business"])
+def v1_horoscope(
+    request: HoroscopeRequest,
+    principal: deps.Principal = Depends(deps.enforce_api_quota),
+):
+    """
+    Daily / monthly / yearly horoscope, calculated from real transits.
+    Requires a business API key. Built to be called again and again -
+    the calculated facts change with the sky, not just the wording.
+    """
+    return HoroscopeResponse(
+        **_run_horoscope(request, principal, "/v1/horoscope")
+    )
 
 
 @app.get("/v1/usage", tags=["business"])
