@@ -364,9 +364,17 @@ def list_api_keys() -> List[Dict[str, Any]]:
 
 
 def revoke_api_key(key_id: int) -> bool:
+    """
+    True only if this call actually changed something. Without the
+    `active = 1` filter, revoking an already-revoked key still
+    matches the row and reports success - harmless (the key stays
+    dead either way), but a caller checking the return value can't
+    tell 'just revoked' from 'was already revoked'.
+    """
     with _connect() as connection:
         cursor = connection.execute(
-            "UPDATE api_keys SET active = 0 WHERE id = ?", (key_id,)
+            "UPDATE api_keys SET active = 0 WHERE id = ? AND active = 1",
+            (key_id,),
         )
         return cursor.rowcount > 0
 
