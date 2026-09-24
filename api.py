@@ -1386,18 +1386,7 @@ def admin_update_meeting_booking(
     return {"id": booking_id, "status": body.status}
 
 
-
-
-
-
-
-
-
-
-
-
-
-
+@app.get("/robots.txt", include_in_schema=False)
 def robots(request: Request):
     base = config.public_base_url(str(request.base_url))
 
