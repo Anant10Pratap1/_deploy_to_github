@@ -552,6 +552,46 @@ def _as_text(content: Any) -> str:
     return str(content or "")
 
 
+def rag_grounded_message(message: str) -> str:
+    """
+    Fold classical-reference grounding into the user's own turn, so the
+    agent answers from the Sanatan Drishti corpus BY DEFAULT rather than
+    only when it happens to decide to call the lookup_reference tool.
+
+    This is what "the agent should be designed on the basis of RAG"
+    means in practice: report_service.py and horoscope_service.py have
+    always injected retrieved reference text directly into their
+    prompts (see rag/query.py); the chat agent only ever exposed the
+    corpus as an optional tool call, which a model can and does skip.
+    Retrieval here mirrors that same direct-injection pattern for chat.
+
+    Retrieval is in-process TF-IDF over ~75 short self-authored
+    documents (rag/retriever.py) - milliseconds, no network call - so
+    this never becomes what makes a reply slow. lookup_reference stays
+    available as a tool too, for a follow-up that names a topic the
+    current message text does not ("tell me more about that yoga").
+    """
+
+    try:
+        block = rag_retriever.retrieve_block(message, k=4, max_chars=3000)
+    except Exception:
+        logger.warning("RAG retrieval failed for a chat turn", exc_info=True)
+        return message
+
+    if not block:
+        return message
+
+    return (
+        "Reference material from the Sanatan Drishti classical Jyotish "
+        "corpus (background only - ground a TRADITIONAL INTERPRETATION "
+        "answer in this where it applies; still call a calculation tool "
+        "for anything about this specific person's own chart):\n\n"
+        + block
+        + "\n\n---\n\nUser's question: "
+        + message
+    )
+
+
 def run(message: str, history: List[Dict[str, str]] | None = None) -> str:
     """
     One conversational turn.
@@ -574,7 +614,7 @@ def run(message: str, history: List[Dict[str, str]] | None = None) -> str:
         else:
             messages.append(HumanMessage(content=content))
 
-    messages.append(HumanMessage(content=message))
+    messages.append(HumanMessage(content=rag_grounded_message(message)))
 
     result = graph.invoke({"messages": messages})
 

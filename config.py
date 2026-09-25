@@ -119,6 +119,16 @@ CONTACT_EMAIL = os.getenv("CONTACT_EMAIL", "").strip() or None
 # Shown on the Business page so companies know who they are dealing with.
 BUSINESS_NAME = os.getenv("BUSINESS_NAME", "").strip() or None
 
+# WhatsApp click-to-chat number for business inquiries. This is a
+# code-level fallback only. The admin panel (Settings -> WhatsApp) is
+# the normal way to set it, and always wins when set there - that is
+# what lets a business we resell this product to plug in their own
+# number with no code change. The default below is this deployment's
+# own number (the same one already shown on the Contact page), so the
+# button works out of the box; set WHATSAPP_NUMBER to override it, or
+# clear it in the admin panel to hide the button entirely.
+WHATSAPP_NUMBER = os.getenv("WHATSAPP_NUMBER", "+91 7454951900").strip() or None
+
 
 
 

@@ -157,7 +157,8 @@
           <h2 style="font-size:1.08rem;margin-top:0">Reach us directly</h2>
           <p class="small" style="margin-bottom:2px"><strong>Anant Pratap Singh</strong> &mdash; Founder &amp; CEO</p>
           <p class="small" style="margin-bottom:2px">Phone: <a href="tel:+917454951900">+91 7454951900</a></p>
-          <p class="small">Email: <a href="mailto:pratapsingh.anant@gmail.com">pratapsingh.anant@gmail.com</a></p>
+          <p class="small" style="margin-bottom:2px">Email: <a href="mailto:pratapsingh.anant@gmail.com">pratapsingh.anant@gmail.com</a></p>
+          <p class="small" id="wa-line" style="display:none">WhatsApp: <a id="wa-link" href="#" target="_blank" rel="noopener">Message us directly</a></p>
         </div>
       </div>
 
@@ -183,6 +184,14 @@
 
   var form = document.getElementById("contact-form");
   var statusBox = document.getElementById("status");
+
+  fetch("/api/site").then(function (r) { return r.json(); }).then(function (s) {
+    var wa = s && s.whatsapp;
+    if (wa && wa.link) {
+      document.getElementById("wa-link").href = wa.link;
+      document.getElementById("wa-line").style.display = "block";
+    }
+  }).catch(function () { /* line just stays hidden */ });
 
   function esc(s) {
     return String(s === null || s === undefined ? "" : s)

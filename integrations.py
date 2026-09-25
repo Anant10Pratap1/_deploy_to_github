@@ -288,6 +288,12 @@ def package_installed(name: Optional[str]) -> bool:
 
 ACTIVE_LLM = "active_llm"
 SYSTEM_PROMPT = "system_prompt"
+WHATSAPP_NUMBER = "whatsapp_number"
+WHATSAPP_MESSAGE = "whatsapp_message"
+
+DEFAULT_WHATSAPP_MESSAGE = (
+    "Hi, I'm interested in Sanatan Drishti for my business."
+)
 
 # Bumped on every write. agent_graph watches it and rebuilds the model,
 # so a provider you switch in the panel takes effect on the next
@@ -733,6 +739,62 @@ def system_prompt() -> str:
     import agent_prompt
 
     return agent_prompt.SYSTEM_PROMPT
+
+
+# ======================================================================
+# WHATSAPP INQUIRY BUTTON
+# ======================================================================
+#
+# A click-to-chat WhatsApp link needs no API key and no integration
+# credentials - it is just a wa.me URL. This is what lets a business we
+# resell the agent to plug in ITS OWN number from ITS OWN admin panel
+# (Settings -> WhatsApp) with no code change and no developer involved,
+# the same way set_system_prompt()/system_prompt() above let it override
+# the agent's instructions.
+
+def set_whatsapp(number: str | None, message: str | None = None) -> None:
+    """Save the business's WhatsApp number (and optional default inquiry
+    message). An empty number clears it, so the button disappears from
+    the site rather than pointing at a stale number."""
+
+    store.set_setting(WHATSAPP_NUMBER, (number or "").strip())
+    store.set_setting(WHATSAPP_MESSAGE, (message or "").strip())
+
+
+def _digits(number: str) -> str:
+    """wa.me wants country code + digits only, e.g. 917454951900."""
+    return "".join(ch for ch in number if ch.isdigit())
+
+
+def whatsapp_config() -> Dict[str, str | None]:
+    """
+    The configured number/message, falling back to config.WHATSAPP_NUMBER
+    (an env var, for a fresh deployment nobody has opened the admin panel
+    on yet), and a ready-to-use wa.me link - or all None if no number is
+    configured anywhere, so the frontend can simply hide the button.
+    """
+
+    import config
+
+    number = store.get_setting(WHATSAPP_NUMBER, "").strip() or config.WHATSAPP_NUMBER
+    message = (
+        store.get_setting(WHATSAPP_MESSAGE, "").strip()
+        or DEFAULT_WHATSAPP_MESSAGE
+    )
+
+    if not number:
+        return {"number": None, "message": None, "link": None}
+
+    digits = _digits(number)
+
+    if not digits:
+        return {"number": None, "message": None, "link": None}
+
+    from urllib.parse import quote
+
+    link = f"https://wa.me/{digits}?text={quote(message)}"
+
+    return {"number": number, "message": message, "link": link}
 
 
 # ======================================================================

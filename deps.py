@@ -171,6 +171,54 @@ async def enforce_quota(
     return principal
 
 
+async def enforce_chat_quota(
+    principal: Principal = Depends(get_principal),
+) -> Principal:
+    """
+    The chat endpoint's own quota - separate from enforce_quota.
+
+    A conversation is not a report. Gating /chat on the monthly report
+    quota meant three chat messages - or even one report plus two chat
+    messages - permanently exhausted a demo visitor's month and made
+    the agent look broken. Chat gets its own, much larger daily
+    allowance instead (Plan.chat_messages_per_day; 0 = unlimited), and
+    an api_key's admin-set monthly_limit override still applies on top
+    of it, same as enforce_quota.
+    """
+
+    plan = principal.plan
+
+    if principal.kind == "api_key":
+        record_limit = None
+        for row in store.list_api_keys():
+            if row["id"] == principal.key_id:
+                record_limit = row["monthly_limit"]
+                break
+        if record_limit and store.usage_this_month(principal.id) >= record_limit:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=(
+                    f"You have used all {record_limit} calls included in "
+                    f"this key's monthly limit."
+                ),
+            )
+
+    limit = plan.chat_messages_per_day
+
+    if limit and store.chat_usage_today(principal.id) >= limit:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                f"You have used all {limit} chat messages included in "
+                f"the {plan.name} plan today. This resets at midnight "
+                f"UTC - full reports are unaffected and still have "
+                f"their own monthly allowance."
+            ),
+        )
+
+    return principal
+
+
 async def require_api_key(
     principal: Principal = Depends(get_principal),
 ) -> Principal:

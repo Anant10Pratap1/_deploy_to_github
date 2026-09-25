@@ -255,7 +255,14 @@
       <div class="pane">
         <div class="pane-head">
           <h2>Talk to the agent</h2>
-          <span id="chat-model">&nbsp;</span>
+          <div style="display:flex;gap:12px;align-items:center">
+            <span id="chat-model">&nbsp;</span>
+            <a id="wa-inquire" class="btn btn-sm" href="#" target="_blank"
+               rel="noopener" style="display:none;background:#25D366;
+               color:#fff;border-color:#25D366;white-space:nowrap">
+              &#9743; WhatsApp Inquiry
+            </a>
+          </div>
         </div>
 
         <div class="chat-log" id="log">
@@ -587,6 +594,94 @@
     "debilitated": ["Debilitated", "A planet placed in the sign directly opposite its exaltation — classically its weakest, most strained placement."]
   };
 
+  // 12 houses (Bhavas) and 9 grahas (planets), for the in-tab Kundli
+  // legend below. Colours match kundli.py's HOUSE_COLORS exactly, so the
+  // legend swatches agree with the coloured SVG regions above them.
+  var HOUSE_LEGEND = [
+    { n: 1,  name: "Tanu Bhava",    color: "#8dd3c7", meaning: "Self, body, personality and overall vitality" },
+    { n: 2,  name: "Dhana Bhava",   color: "#fb8072", meaning: "Wealth, family, speech and personal values" },
+    { n: 3,  name: "Sahaja Bhava",  color: "#80b1d3", meaning: "Courage, siblings, communication and short journeys" },
+    { n: 4,  name: "Sukha Bhava",   color: "#fdb462", meaning: "Home, mother, comfort, property and emotional roots" },
+    { n: 5,  name: "Putra Bhava",   color: "#bebada", meaning: "Children, intelligence, creativity and romance" },
+    { n: 6,  name: "Ripu Bhava",    color: "#b3de69", meaning: "Health, daily work, debts and obstacles" },
+    { n: 7,  name: "Kalatra Bhava", color: "#fccde5", meaning: "Marriage, partnerships and business dealings" },
+    { n: 8,  name: "Ayu/Randhra Bhava", color: "#ffed6f", meaning: "Longevity, transformation and hidden matters" },
+    { n: 9,  name: "Dharma Bhava",  color: "#bc80bd", meaning: "Fortune, father, higher learning and dharma" },
+    { n: 10, name: "Karma Bhava",   color: "#ccebc5", meaning: "Career, status, public reputation and authority" },
+    { n: 11, name: "Labha Bhava",   color: "#f2b4bf", meaning: "Gains, income, elder siblings and aspirations" },
+    { n: 12, name: "Vyaya Bhava",   color: "#ffffb3", meaning: "Losses, expenses, foreign lands and spirituality" }
+  ];
+
+  var PLANET_LEGEND = [
+    { key: "sun",     symbol: "\u2609", name: "Sun",     sanskrit: "Surya",   meaning: "Soul, self-confidence, authority, father and government" },
+    { key: "moon",    symbol: "\u263D", name: "Moon",    sanskrit: "Chandra", meaning: "Mind, emotions, mother and the flow of daily life" },
+    { key: "mars",    symbol: "\u2642", name: "Mars",    sanskrit: "Mangal",  meaning: "Courage, drive, siblings, land and conflict" },
+    { key: "mercury", symbol: "\u263F", name: "Mercury", sanskrit: "Budh",    meaning: "Intellect, communication, business and analysis" },
+    { key: "jupiter", symbol: "\u2643", name: "Jupiter", sanskrit: "Guru",    meaning: "Wisdom, wealth, children, dharma and teachers" },
+    { key: "venus",   symbol: "\u2640", name: "Venus",   sanskrit: "Shukra",  meaning: "Love, marriage, beauty, comfort and the arts" },
+    { key: "saturn",  symbol: "\u2644", name: "Saturn",  sanskrit: "Shani",   meaning: "Discipline, delay, hard work, longevity and karma" },
+    { key: "rahu",    symbol: "\u260A", name: "Rahu",    sanskrit: "North lunar node", meaning: "Obsession, ambition, foreign/unconventional paths" },
+    { key: "ketu",    symbol: "\u260B", name: "Ketu",    sanskrit: "South lunar node", meaning: "Detachment, past-life karma, spirituality and loss" }
+  ];
+
+  function kundliLegendHtml(planets) {
+    var byHouse = {};
+    (planets || []).forEach(function (p) {
+      var h = p.house;
+      if (h === undefined || h === null) { return; }
+      (byHouse[h] = byHouse[h] || []).push(p.name);
+    });
+
+    var byGraha = {};
+    (planets || []).forEach(function (p) {
+      var key = String(p.name || "").trim().toLowerCase();
+      byGraha[key] = p;
+    });
+
+    var html = '<h3 style="margin:34px 0 6px">The 12 Houses (Bhavas)</h3>' +
+      '<p class="small muted" style="margin:0 0 14px">Every chart is divided into ' +
+      "12 houses, each covering a fixed area of life. Hover a coloured " +
+      "region in either diagram above for the same explanation, or read " +
+      "straight down this list &mdash; with your own planets placed in " +
+      'each house.</p><div class="cap-grid">';
+
+    HOUSE_LEGEND.forEach(function (h) {
+      var occupants = byHouse[h.n] || [];
+      html += '<article class="card feature" style="border-left:5px solid ' + h.color + '">' +
+        "<h3>House " + h.n + " &middot; " + esc(h.name) + "</h3>" +
+        "<p>" + esc(h.meaning) + "</p>" +
+        (occupants.length
+          ? '<p class="small" style="margin-top:8px"><strong>In this chart:</strong> ' + esc(occupants.join(", ")) + "</p>"
+          : '<p class="small muted" style="margin-top:8px">No planet placed here in this chart.</p>') +
+        "</article>";
+    });
+
+    html += "</div>";
+
+    html += '<h3 style="margin:34px 0 6px">The 9 Grahas (Planets)</h3>' +
+      '<p class="small muted" style="margin:0 0 14px">The nine classical ' +
+      "planets, what each one signifies, and where this chart places " +
+      "it.</p>" + '<div class="cap-grid">';
+
+    PLANET_LEGEND.forEach(function (g) {
+      var p = byGraha[g.key];
+      html += '<article class="card feature">' +
+        "<h3>" + g.symbol + " " + esc(g.name) + " (" + esc(g.sanskrit) + ")</h3>" +
+        "<p>" + esc(g.meaning) + "</p>" +
+        (p
+          ? '<p class="small" style="margin-top:8px"><strong>In this chart:</strong> ' +
+            esc(p.sign || "") + " " + deg(p.degree) + ", House " +
+            esc(p.house !== undefined ? p.house : "?") +
+            (p.retrograde ? " (retrograde)" : "") + "</p>"
+          : "") +
+        "</article>";
+    });
+
+    html += "</div>";
+
+    return html;
+  }
+
   function gloss(key, label) {
     var entry = GLOSSARY[key];
     if (!entry) { return esc(label !== undefined ? label : key); }
@@ -667,6 +762,22 @@
       throw new Error(data.detail || ("HTTP " + response.status));
     });
   }
+
+  // ------------------------------------------------------------------
+  // WHATSAPP INQUIRY BUTTON
+  // ------------------------------------------------------------------
+  // Business-configurable (admin panel -> Settings -> WhatsApp), so a
+  // company we resell this agent to can point the button at their own
+  // number with no code change. Hidden entirely if none is configured.
+
+  fetch("/api/site").then(function (r) { return r.json(); }).then(function (s) {
+    var wa = s && s.whatsapp;
+    if (wa && wa.link) {
+      var btn = document.getElementById("wa-inquire");
+      btn.href = wa.link;
+      btn.style.display = "inline-flex";
+    }
+  }).catch(function () { /* button just stays hidden */ });
 
   // ------------------------------------------------------------------
   // STATUS STRIP
@@ -910,7 +1021,8 @@
         "</div>" +
         '<p class="small muted" style="margin-top:16px">Both diagrams are ' +
         "SVG drawn from the finished chart, so they cannot disagree with " +
-        "the tables. The business API returns these to embed directly.</p>"
+        "the tables. The business API returns these to embed directly.</p>" +
+        kundliLegendHtml(planets)
       : '<div class="empty">This chart produced no diagrams.</div>';
 
     // ---- Dasha tab ----

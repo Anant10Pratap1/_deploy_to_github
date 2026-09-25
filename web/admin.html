@@ -219,6 +219,30 @@
           <div id="agent-status" class="status"></div>
         </form>
       </div>
+
+      <div class="card" style="margin-top:18px">
+        <h2 style="font-size:1.1rem;margin-top:0">WhatsApp inquiry button</h2>
+        <p class="small muted">The number a visitor reaches when they
+          click "WhatsApp Inquiry" on the live demo, and the contact
+          page's WhatsApp link. This is the setting to change when the
+          agent is deployed for a different business — their own
+          number here, no code change and no redeploy needed. Leave the
+          number blank and save to hide the button everywhere.</p>
+        <form id="wa-form" novalidate>
+          <div class="field">
+            <label for="wa-number">WhatsApp number</label>
+            <input id="wa-number" type="text" placeholder="+91 98765 43210" autocomplete="off">
+            <div class="hint">Include the country code. Spaces and dashes are fine.</div>
+          </div>
+          <div class="field">
+            <label for="wa-message">Default inquiry message</label>
+            <input id="wa-message" type="text" placeholder="Hi, I'm interested in Sanatan Drishti for my business." autocomplete="off">
+            <div class="hint">Pre-fills the chat when someone clicks the button.</div>
+          </div>
+          <button class="btn btn-primary" type="submit">Save WhatsApp settings</button>
+          <div id="wa-status" class="status"></div>
+        </form>
+      </div>
     </section>
 
     <!-- ---------------------- ENQUIRIES ---------------------- -->
@@ -379,6 +403,7 @@
     loadOverview();
     loadIntegrations();
     loadAgent();
+    loadWhatsapp();
     loadEnquiries();
     loadMeetings();
     loadFeedback();
@@ -785,6 +810,32 @@
   document.getElementById("agent-reset").addEventListener("click", function () {
     document.getElementById("agent-prompt").value = DEFAULT_PROMPT;
     say("agent-status", "Default restored in the box. Press Save to apply it.", "info");
+  });
+
+  // ------------------------------------------------------------------
+  // WHATSAPP
+  // ------------------------------------------------------------------
+
+  function loadWhatsapp() {
+    api("GET", "/admin/whatsapp").then(function (data) {
+      document.getElementById("wa-number").value = data.number || "";
+      document.getElementById("wa-message").value = data.message || "";
+    }).catch(function (error) {
+      say("wa-status", error.message, "bad");
+    });
+  }
+
+  document.getElementById("wa-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    say("wa-status", "Saving…", "info");
+    api("PUT", "/admin/whatsapp", {
+      number: document.getElementById("wa-number").value.trim(),
+      message: document.getElementById("wa-message").value.trim()
+    }).then(function (data) {
+      say("wa-status", data.link ? "Saved. The button is live." : "Saved. The button is hidden (no number set).", "ok");
+    }).catch(function (error) {
+      say("wa-status", error.message, "bad");
+    });
   });
 
   // ------------------------------------------------------------------

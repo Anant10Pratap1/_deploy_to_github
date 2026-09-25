@@ -114,6 +114,11 @@ class Plan:
     # "b2c" for individuals, "b2b" for businesses. The pricing page
     # keeps the two apart so nobody has to work out which is which.
     audience: str = "b2c"
+    # Chat is a conversation, not a report - it gets its own, separate
+    # daily allowance so a visitor (or a paying customer) can actually
+    # talk to the agent without spending the monthly report quota one
+    # message at a time. 0 = unlimited.
+    chat_messages_per_day: int = 0
     # True when the price is a starting point that a conversation
     # customises, rather than a fixed self-serve amount.
     customisable: bool = False
@@ -203,6 +208,7 @@ FREE = Plan(
     tagline="See your real chart before you pay for anything.",
     price_inr_month=0,
     reports_per_month=3,
+    chat_messages_per_day=15,
     audience="b2c",
     sections=FREE_SECTIONS,
     kundli=True,
@@ -223,6 +229,7 @@ PREMIUM = Plan(
     tagline="Your complete reading, and every number behind it.",
     price_inr_month=500,
     reports_per_month=0,
+    chat_messages_per_day=0,
     sections=ALL_SECTIONS,
     kundli=True,
     technical_chart=True,
@@ -254,6 +261,7 @@ BUSINESS = Plan(
     price_inr_month=5000,
     price_inr_year=45000,
     reports_per_month=0,
+    chat_messages_per_day=0,
     sections=ALL_SECTIONS,
     kundli=True,
     technical_chart=True,
@@ -290,6 +298,7 @@ DEMO = Plan(
     tagline="The complete agent, for evaluation.",
     price_inr_month=0,
     reports_per_month=3,
+    chat_messages_per_day=30,
     sections=ALL_SECTIONS,
     kundli=True,
     technical_chart=True,
@@ -299,6 +308,7 @@ DEMO = Plan(
         "Every interpretation section",
         "North and South Indian kundli",
         "Full technical chart data and dasha timeline",
+        "30 chatbot questions per day",
     ],
 )
 

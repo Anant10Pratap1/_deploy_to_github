@@ -437,6 +437,29 @@ def usage_today(identity: str) -> int:
     return int(row["n"])
 
 
+def chat_usage_today(identity: str) -> int:
+    """
+    Successful /chat calls by this identity since midnight UTC.
+
+    Counted separately from usage_today/usage_this_month, which cover
+    report generation (chart, full report, kundli, ...). A chat message
+    is a much cheaper, much more frequent action than a full report, so
+    it is metered on its own - see Plan.chat_messages_per_day.
+    """
+
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT COUNT(*) AS n FROM usage "
+            "WHERE identity = ? AND ok = 1 AND endpoint = '/chat' "
+            "AND created_at LIKE ?",
+            (identity, f"{day}%"),
+        ).fetchone()
+
+    return int(row["n"])
+
+
 def summary() -> Dict[str, Any]:
     """Numbers for the admin dashboard."""
 

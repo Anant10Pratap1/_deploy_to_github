@@ -258,6 +258,11 @@ class AgentSettings(BaseModel):
     system_prompt: str | None = None
 
 
+class WhatsAppSettings(BaseModel):
+    number: str | None = None
+    message: str | None = None
+
+
 class EnquiryStatus(BaseModel):
     status: str = Field(..., min_length=1, max_length=40)
 
@@ -858,7 +863,7 @@ def admin_revoke_key(
 @app.post("/chat", response_model=ChatResponse)
 def chat(
     request: ChatRequest,
-    principal: deps.Principal = Depends(deps.enforce_quota),
+    principal: deps.Principal = Depends(deps.enforce_chat_quota),
 ):
     """
     One conversational turn with the agent.
@@ -907,7 +912,15 @@ def chat(
     # revision (see agent_graph._compile), so a per-request language
     # choice is carried as an instruction on the user's own turn
     # instead of rebuilding the whole graph on every message.
-    user_content = request.message + languages.instruction(lang)
+    #
+    # RAG grounding is folded in the same way: rag_grounded_message()
+    # retrieves matching reference material from the classical corpus
+    # and prepends it, so every chat turn is grounded by default rather
+    # than only when the model happens to call lookup_reference.
+    user_content = (
+        agent_graph.rag_grounded_message(request.message)
+        + languages.instruction(lang)
+    )
 
     messages.append({"role": "user", "content": user_content})
 
@@ -1317,6 +1330,48 @@ def admin_save_agent(
     return {"saved": True, "status": agent_graph.describe()}
 
 
+@app.get("/admin/whatsapp", tags=["admin"])
+def admin_whatsapp(_: deps.Principal = Depends(deps.require_admin)):
+    """The WhatsApp inquiry button's current number/message, and where
+    it is coming from (this admin panel, or the WHATSAPP_NUMBER env
+    var, or nowhere - in which case the button is hidden site-wide)."""
+
+    import integrations
+
+    configured = store.get_setting(integrations.WHATSAPP_NUMBER, "").strip()
+
+    return {
+        **integrations.whatsapp_config(),
+        "source": "admin" if configured else (
+            "environment" if config.WHATSAPP_NUMBER else "none"
+        ),
+    }
+
+
+@app.put("/admin/whatsapp", tags=["admin"])
+def admin_save_whatsapp(
+    body: WhatsAppSettings,
+    _: deps.Principal = Depends(deps.require_admin),
+):
+    """
+    Set the WhatsApp click-to-chat number for business inquiries - the
+    number a visitor reaches when they click "Inquire on WhatsApp" on
+    the live demo or contact page. Send an empty/omitted number to turn
+    the button off again.
+
+    This is exactly what makes the agent resellable without a code
+    change: whoever we hand an API key and an admin token to sets THEIR
+    OWN WhatsApp number here, and every page they deploy picks it up
+    from GET /api/site.
+    """
+
+    import integrations
+
+    integrations.set_whatsapp(body.number, body.message)
+
+    return {"saved": True, **integrations.whatsapp_config()}
+
+
 # ======================================================================
 # ADMIN - ENQUIRIES
 # ======================================================================
@@ -1454,6 +1509,8 @@ def site_settings(request: Request):
     URL, which payment methods are live, and the price of each plan.
     """
 
+    import integrations
+
     return {
         "base_url": config.public_base_url(str(request.base_url)),
         "app": config.APP_NAME,
@@ -1464,6 +1521,9 @@ def site_settings(request: Request):
         "created_by_title": "Founder & CEO, Sanatan Drishti",
         "business_contact_email": BUSINESS_CONTACT_EMAIL,
         "business_contact_phone": BUSINESS_CONTACT_PHONE,
+        # Click-to-chat WhatsApp inquiry link - admin-configurable per
+        # deployment (Settings -> WhatsApp), None/hidden if never set.
+        "whatsapp": integrations.whatsapp_config(),
     }
 
 
