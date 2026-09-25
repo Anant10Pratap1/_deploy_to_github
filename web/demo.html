@@ -109,6 +109,15 @@
                   background:var(--parchment); }
   .birth-run    { grid-column:1/-1; display:flex; gap:9px; flex-wrap:wrap;
                   align-items:center; }
+  .birth-bar select,
+  .compat-side select { width:100%; padding:7px 9px; font:inherit; font-size:.88rem;
+                  border:1px solid var(--line-strong); border-radius:6px;
+                  background:var(--parchment); }
+  .birth-bar input[type="radio"],
+  .compat-side input[type="radio"] { width:auto; }
+  .birth-bar .time-group { grid-template-columns:1fr 1fr 1.3fr; gap:5px; }
+  .birth-bar .time-group select { padding:7px 3px; font-size:.82rem; }
+  .birth-bar .meridiem label { padding:7px 4px; font-size:.72rem; }
 
   .dtable       { width:100%; border-collapse:collapse; font-size:.85rem; }
   .dtable th    { text-align:left; font-size:.7rem; text-transform:uppercase;
@@ -288,9 +297,18 @@
           <div><label for="b-name">Name</label>
             <input id="b-name" value="Anaya Sharma" required></div>
           <div><label for="b-date">Date of birth</label>
-            <input id="b-date" value="15-01-1990" placeholder="DD-MM-YYYY" required></div>
-          <div><label for="b-time">Time</label>
-            <input id="b-time" value="3:30 PM" placeholder="3:30 PM" required></div>
+            <input id="b-date" type="date" value="1990-01-15" required></div>
+          <div><label for="b-time-hour">Time</label>
+            <div class="time-group">
+              <select id="b-time-hour" data-time-hour required aria-label="Hour"></select>
+              <select id="b-time-minute" data-time-minute required aria-label="Minute"></select>
+              <div class="meridiem">
+                <input type="radio" name="b-meridiem" id="b-am" value="AM" data-time-meridiem>
+                <label for="b-am">AM</label>
+                <input type="radio" name="b-meridiem" id="b-pm" value="PM" data-time-meridiem checked>
+                <label for="b-pm">PM</label>
+              </div>
+            </div></div>
           <div><label for="b-place">Place</label>
             <input id="b-place" value="Lucknow, India" required></div>
           <div class="lang-field">
@@ -353,18 +371,40 @@
           <div class="out-view" data-view="compat">
             <form class="compat-form" id="compat-form">
               <div class="compat-pair">
-                <div class="compat-side">
+                <div class="compat-side" id="g-side">
                   <h4>Groom / Person A</h4>
                   <div class="field"><label for="g-name">Name</label><input id="g-name" value="Anaya Sharma" required></div>
-                  <div class="field"><label for="g-date">Date of birth</label><input id="g-date" value="15-01-1990" placeholder="DD-MM-YYYY" required></div>
-                  <div class="field"><label for="g-time">Time</label><input id="g-time" value="3:30 PM" required></div>
+                  <div class="field"><label for="g-date">Date of birth</label><input id="g-date" type="date" value="1990-01-15" required></div>
+                  <div class="field"><label for="g-time-hour">Time</label>
+                    <div class="time-group">
+                      <select id="g-time-hour" data-time-hour required aria-label="Hour"></select>
+                      <select id="g-time-minute" data-time-minute required aria-label="Minute"></select>
+                      <div class="meridiem">
+                        <input type="radio" name="g-meridiem" id="g-am" value="AM" data-time-meridiem>
+                        <label for="g-am">AM</label>
+                        <input type="radio" name="g-meridiem" id="g-pm" value="PM" data-time-meridiem checked>
+                        <label for="g-pm">PM</label>
+                      </div>
+                    </div>
+                  </div>
                   <div class="field"><label for="g-place">Place</label><input id="g-place" value="Lucknow, India" required></div>
                 </div>
-                <div class="compat-side">
+                <div class="compat-side" id="br-side">
                   <h4>Bride / Person B</h4>
                   <div class="field"><label for="br-name">Name</label><input id="br-name" value="Rohan Verma" required></div>
-                  <div class="field"><label for="br-date">Date of birth</label><input id="br-date" value="02-07-1988" placeholder="DD-MM-YYYY" required></div>
-                  <div class="field"><label for="br-time">Time</label><input id="br-time" value="9:15 AM" required></div>
+                  <div class="field"><label for="br-date">Date of birth</label><input id="br-date" type="date" value="1988-07-02" required></div>
+                  <div class="field"><label for="br-time-hour">Time</label>
+                    <div class="time-group">
+                      <select id="br-time-hour" data-time-hour required aria-label="Hour"></select>
+                      <select id="br-time-minute" data-time-minute required aria-label="Minute"></select>
+                      <div class="meridiem">
+                        <input type="radio" name="br-meridiem" id="br-am" value="AM" data-time-meridiem checked>
+                        <label for="br-am">AM</label>
+                        <input type="radio" name="br-meridiem" id="br-pm" value="PM" data-time-meridiem>
+                        <label for="br-pm">PM</label>
+                      </div>
+                    </div>
+                  </div>
                   <div class="field"><label for="br-place">Place</label><input id="br-place" value="Jaipur, India" required></div>
                 </div>
               </div>
@@ -469,6 +509,19 @@
   var history  = [];       // sent back so the agent keeps context
   var lastChart = null;
   var busy     = false;
+
+  // Native date pickers + hour/minute/AM-PM dropdowns for time, instead
+  // of free-text fields the visitor has to type in a specific format.
+  function initTimePicker(hourId, minuteId, defaultHour, defaultMinute) {
+    var hourEl = document.getElementById(hourId);
+    var minuteEl = document.getElementById(minuteId);
+    SD.fillTimeSelects(hourEl, minuteEl);
+    hourEl.value = String(defaultHour);
+    minuteEl.value = String(defaultMinute);
+  }
+  initTimePicker("b-time-hour", "b-time-minute", 3, 30);
+  initTimePicker("g-time-hour", "g-time-minute", 3, 30);
+  initTimePicker("br-time-hour", "br-time-minute", 9, 15);
 
   function esc(s) {
     return String(s === null || s === undefined ? "" : s)
@@ -634,8 +687,8 @@
     var langEl = document.getElementById("b-lang");
     return {
       name: document.getElementById("b-name").value.trim(),
-      date_of_birth: document.getElementById("b-date").value.trim(),
-      birth_time: document.getElementById("b-time").value.trim(),
+      date_of_birth: document.getElementById("b-date").value,
+      birth_time: SD.readBirthTime(document.getElementById("birth-form")) || "",
       birth_place: document.getElementById("b-place").value.trim(),
       language: langEl ? langEl.value : "en"
     };
@@ -953,8 +1006,8 @@
   function personDetails(prefix) {
     return {
       name: document.getElementById(prefix + "-name").value.trim(),
-      date_of_birth: document.getElementById(prefix + "-date").value.trim(),
-      birth_time: document.getElementById(prefix + "-time").value.trim(),
+      date_of_birth: document.getElementById(prefix + "-date").value,
+      birth_time: SD.readBirthTime(document.getElementById(prefix + "-side")) || "",
       birth_place: document.getElementById(prefix + "-place").value.trim()
     };
   }
