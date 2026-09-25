@@ -43,6 +43,47 @@ SIGN_NUMBER = {
 NUMBER_SIGN = {number: sign for sign, number in SIGN_NUMBER.items()}
 
 
+# Pastel, colour-vision-checked fill per house (ColorBrewer Set3 lineage,
+# reordered so no two numerically-adjacent houses - which are also the
+# spatially-adjacent regions on both diagrams - share a red/green or
+# near-identical hue). Decorative/secondary channel only: position and
+# the "H<n>" / rashi number label remain the primary identifier, per the
+# house always being labelled regardless of colour.
+HOUSE_COLORS = {
+    1:  "#8dd3c7",   # teal
+    2:  "#fb8072",   # coral
+    3:  "#80b1d3",   # blue
+    4:  "#fdb462",   # orange
+    5:  "#bebada",   # lavender
+    6:  "#b3de69",   # green
+    7:  "#fccde5",   # pink
+    8:  "#ffed6f",   # yellow
+    9:  "#bc80bd",   # purple
+    10: "#ccebc5",   # mint
+    11: "#f2b4bf",   # rose
+    12: "#ffffb3",   # pale gold
+}
+
+
+# One-line plain-English meaning per house, used as a native SVG hover
+# tooltip on the coloured region (<title>) - so what a house "means" is
+# explained right where a reader is looking, not just in a glossary.
+HOUSE_MEANINGS = {
+    1:  "Self, body, personality and overall vitality",
+    2:  "Wealth, family, speech and personal values",
+    3:  "Courage, siblings, communication and short journeys",
+    4:  "Home, mother, comfort, property and emotional roots",
+    5:  "Children, intelligence, creativity and romance",
+    6:  "Health, daily work, debts and obstacles",
+    7:  "Marriage, partnerships and business dealings",
+    8:  "Longevity, transformation and hidden matters",
+    9:  "Fortune, father, higher learning and dharma",
+    10: "Career, status, public reputation and authority",
+    11: "Gains, income, elder siblings and aspirations",
+    12: "Losses, expenses, foreign lands and spirituality",
+}
+
+
 # ======================================================================
 # SHARED HELPERS
 # ======================================================================
@@ -111,6 +152,45 @@ def _number(value: int, x: float, y: float) -> str:
 # NORTH INDIAN (DIAMOND)
 # ======================================================================
 
+# House-region polygons for the coloured fill, in the same 400 x 400 box.
+# The diamond (outer square + both diagonals + the rhombus joining the
+# four edge midpoints) splits the square into 4 kite quadrilaterals
+# (houses 1/4/7/10, each pointing at an edge midpoint) and 8 corner
+# triangles (the rest, two per corner).
+NORTH_HOUSE_POLYGONS = {
+    1:  [(200, 1),   (100, 100), (200, 200), (300, 100)],
+    2:  [(1, 1),     (200, 1),   (100, 100)],
+    3:  [(1, 1),     (100, 100), (1, 200)],
+    4:  [(1, 200),   (100, 300), (200, 200), (100, 100)],
+    5:  [(1, 399),   (1, 200),   (100, 300)],
+    6:  [(1, 399),   (100, 300), (200, 399)],
+    7:  [(200, 399), (300, 300), (200, 200), (100, 300)],
+    8:  [(399, 399), (200, 399), (300, 300)],
+    9:  [(399, 399), (300, 300), (399, 200)],
+    10: [(399, 200), (300, 100), (200, 200), (300, 300)],
+    11: [(399, 1),   (399, 200), (300, 100)],
+    12: [(399, 1),   (300, 100), (200, 1)],
+}
+
+
+def _house_fills() -> str:
+    """Coloured fill for every house region (drawn under the grid lines)."""
+
+    parts = []
+
+    for house, points in NORTH_HOUSE_POLYGONS.items():
+        path_d = "M" + " L".join(f"{x} {y}" for x, y in points) + " Z"
+        colour = HOUSE_COLORS[house]
+        meaning = HOUSE_MEANINGS[house]
+        parts.append(
+            f'<g><title>House {house} \u2014 {meaning}</title>'
+            f'<path d="{path_d}" fill="{colour}" fill-opacity="0.62" '
+            f'stroke="none"/></g>'
+        )
+
+    return "\n".join(parts)
+
+
 # Centre of each house region, and where its rashi number sits,
 # in a 400 x 400 box.
 NORTH_LAYOUT = {
@@ -135,6 +215,9 @@ def north_indian_svg(chart: Dict[str, Any]) -> str:
     signs = _house_signs(chart)
 
     body: List[str] = []
+
+    # Coloured house fills, painted first so the grid draws on top.
+    body.append(_house_fills())
 
     # Frame: outer square, both diagonals, inner diamond.
     body.append(
@@ -206,10 +289,15 @@ def south_indian_svg(chart: Dict[str, Any]) -> str:
         x = column * cell
         y = row * cell
 
+        house_here = house_of_sign[sign_number]
+
         body.append(
+            f'<g><title>House {house_here} \u2014 '
+            f'{HOUSE_MEANINGS[house_here]}</title>'
             f'<rect x="{x:.0f}" y="{y:.0f}" width="{cell:.0f}" '
-            f'height="{cell:.0f}" fill="none" stroke="currentColor" '
-            f'stroke-width="1" opacity="0.8"/>'
+            f'height="{cell:.0f}" fill="{HOUSE_COLORS[house_here]}" '
+            f'fill-opacity="0.62" stroke="currentColor" '
+            f'stroke-width="1" stroke-opacity="0.8"/></g>'
         )
 
         # Lagna marker: the traditional diagonal across the rising sign.
@@ -227,7 +315,7 @@ def south_indian_svg(chart: Dict[str, Any]) -> str:
                 f'La</text>'
             )
 
-        house = house_of_sign[sign_number]
+        house = house_here
 
         body.append(_number(sign_number, x + 14, y + 13))
 

@@ -195,6 +195,19 @@
   .verdict-band { padding:14px 16px; border-radius:var(--radius-sm); margin:14px 0;
                   background:var(--gold-pale); border-left:3px solid var(--gold); }
   .verdict-band strong { font-family:var(--serif); font-size:1.15rem; color:var(--wine); }
+
+  /* ---------- glossary tooltips ---------- */
+  .gloss        { border-bottom:1px dotted var(--ink-faint); cursor:help; }
+  .gloss:hover  { border-bottom-color:var(--gold); color:var(--wine); }
+  .gloss:focus  { outline:2px solid var(--gold); outline-offset:2px; border-radius:2px; }
+  .gloss-tip    { position:fixed; z-index:80; max-width:270px;
+                  background:var(--parchment); border:1px solid var(--line-strong);
+                  border-radius:var(--radius-sm); box-shadow:var(--shadow-lg);
+                  padding:10px 13px; font-size:.82rem; line-height:1.45;
+                  color:var(--ink-soft); pointer-events:none; }
+  .gloss-tip strong { display:block; color:var(--wine); font-size:.72rem;
+                  text-transform:uppercase; letter-spacing:.05em; margin-bottom:4px;
+                  font-family:var(--sans); }
 </style>
 </head>
 <body>
@@ -336,8 +349,11 @@
         <div class="out-tabs" role="tablist">
           <button class="out-tab" role="tab" data-out="chart"  aria-selected="true">Chart</button>
           <button class="out-tab" role="tab" data-out="kundli" aria-selected="false">Kundli</button>
+          <button class="out-tab" role="tab" data-out="numerology" aria-selected="false">Numerology</button>
+          <button class="out-tab" role="tab" data-out="strengths" aria-selected="false">Strengths</button>
           <button class="out-tab" role="tab" data-out="dasha"  aria-selected="false">Dasha</button>
           <button class="out-tab" role="tab" data-out="yoga"   aria-selected="false">Yoga</button>
+          <button class="out-tab" role="tab" data-out="remedies" aria-selected="false">Remedies</button>
           <button class="out-tab" role="tab" data-out="horoscope" aria-selected="false">Horoscope</button>
           <button class="out-tab" role="tab" data-out="compat" aria-selected="false">Compatibility</button>
           <button class="out-tab" role="tab" data-out="report" aria-selected="false">Reading</button>
@@ -352,8 +368,11 @@
               timezone for that date, and computes positions.</div>
           </div>
           <div class="out-view" data-view="kundli"><div class="empty">Calculate a chart to draw both kundli styles.</div></div>
+          <div class="out-view" data-view="numerology"><div class="empty">Calculate a chart to see the birth, destiny and name numbers.</div></div>
+          <div class="out-view" data-view="strengths"><div class="empty">Calculate a chart to see a snapshot of career, wealth, marriage, health and education.</div></div>
           <div class="out-view" data-view="dasha"><div class="empty">Calculate a chart to see the Vimshottari dasha timeline.</div></div>
           <div class="out-view" data-view="yoga"><div class="empty">Calculate a chart to see which classical named yogas it actually forms.</div></div>
+          <div class="out-view" data-view="remedies"><div class="empty">Calculate a chart to see traditional remedy associations for the current dasha lord and any debilitated planet.</div></div>
           <div class="out-view" data-view="report"><div class="empty"><strong>No reading yet</strong>Press <em>Write the full reading</em>. This one does use the model &mdash; it interprets the calculated values, and cannot change them.</div></div>
           <div class="out-view" data-view="horoscope">
             <div class="period-btns">
@@ -411,7 +430,7 @@
               <button class="btn btn-gold btn-sm" type="submit">Check the match</button>
               <span id="compat-status" style="font-size:.82rem;color:var(--ink-faint)"></span>
             </form>
-            <div id="compat-out" style="padding:0 18px 14px"><div class="empty">36-point Ashtakoot (Guna Milan) matching, calculated from both charts' Moon sign and Nakshatra.</div></div>
+            <div id="compat-out" style="padding:0 18px 14px"><div class="empty">36-point <span class="gloss" tabindex="0" data-gloss="koota">Ashtakoot</span> (<span class="gloss" tabindex="0" data-gloss="guna-milan">Guna Milan</span>) matching, calculated from both charts' Moon sign and Nakshatra.</div></div>
           </div>
           <div class="out-view" data-view="json"><div class="empty">The raw JSON your systems would receive appears here.</div></div>
         </div>
@@ -528,6 +547,114 @@
       .replace(/&/g, "&amp;").replace(/</g, "&lt;")
       .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
+
+  // ------------------------------------------------------------------
+  // GLOSSARY TOOLTIPS - a handful of Jyotish terms are genuinely
+  // technical, so they carry a short plain-English explanation on
+  // hover (mouse), focus (keyboard) or tap (touch) instead of being
+  // left unexplained.
+  // ------------------------------------------------------------------
+
+  var GLOSSARY = {
+    "lagna": ["Lagna (Ascendant)", "The zodiac sign rising on the eastern horizon at the exact moment of birth. It fixes House 1 and sets the frame for the whole chart."],
+    "rashi": ["Rashi", "The zodiac sign a planet or point falls in — one of the 12 sidereal, star-based signs used in Vedic astrology."],
+    "nakshatra": ["Nakshatra", "One of the 27 lunar mansions the zodiac is divided into. Finer-grained than a Rashi; used for dasha timing and marriage matching."],
+    "pada": ["Pada", "A quarter-division of a Nakshatra (each Nakshatra has 4). Used in some matching and timing calculations."],
+    "graha": ["Graha", "A “planet” in Jyotish — the Sun, Moon, five visible planets, plus the lunar nodes Rahu and Ketu."],
+    "house": ["House (Bhava)", "One of the 12 life-areas a chart is divided into — self, wealth, home, career and so on."],
+    "dasha": ["Vimshottari Dasha", "The classical 120-year planetary-period timeline used to time when a graha's effects are most active in a life."],
+    "mahadasha": ["Mahadasha", "The current major period in the Vimshottari Dasha sequence, ruled by one graha at a time."],
+    "yoga": ["Yoga", "A specific, named combination of planets and positions that classical texts associate with a particular result — calculated as actually present in this chart, never assumed."],
+    "ayanamsa": ["Ayanamsa", "The correction (Lahiri, here) applied to align tropical positions to the sidereal zodiac Vedic astrology uses."],
+    "retrograde": ["Retrograde", "A planet that appears to move backward as seen from Earth. Classically read as turning that planet's themes inward or intensifying them."],
+    "gochara": ["Gochara (Transit)", "Where a planet is right now in the sky, read against your fixed natal Moon sign — the basis for daily, monthly and yearly horoscopes."],
+    "guna-milan": ["Guna Milan (Ashtakoot)", "The traditional 36-point, eight-factor system for checking compatibility between two birth charts before marriage."],
+    "koota": ["Koota", "One of the eight factors compared in Guna Milan, each scored out of its own maximum, summing to 36 points total."],
+    "dosha": ["Dosha", "A classically flagged concern in a chart or match — traditionally reviewed for context and remedies, not treated as an automatic bar."],
+    "nadi-dosha": ["Nadi Dosha", "Both partners share the same Nadi (constitutional) type — the single highest-weighted concern in Guna Milan, worth 8 of the 36 points."],
+    "bhakoot-dosha": ["Bhakoot Dosha", "The Moon signs of both partners fall in a classically inauspicious relationship to each other."],
+    "varna": ["Varna Koota", "Compares the spiritual/temperament class of each partner's Moon sign. Maximum 1 point."],
+    "vashya": ["Vashya Koota", "Compares mutual influence and control between the partners' signs. Maximum 2 points."],
+    "tara": ["Tara Koota", "Compares the birth-star counting between the two Nakshatras, for general well-being. Maximum 3 points."],
+    "yoni": ["Yoni Koota", "Compares instinctive compatibility via each Nakshatra's symbolic animal. Maximum 4 points."],
+    "graha-maitri": ["Graha Maitri Koota", "Compares the natural friendship between the partners' Moon-sign lords. Maximum 5 points."],
+    "gana": ["Gana Koota", "Compares temperament type (deva / manushya / rakshasa) between the two Nakshatras. Maximum 6 points."],
+    "bhakoot": ["Bhakoot Koota", "Compares the distance between the two Moon signs, for household harmony. Maximum 7 points."],
+    "nadi": ["Nadi Koota", "Compares constitutional type for health and progeny compatibility — the highest-weighted koota. Maximum 8 points."],
+    "moolank": ["Moolank (Birth Number)", "Reduced from the day of the month you were born (1–31 → a single digit 1–9). The most personal of the three numbers."],
+    "bhagyank": ["Bhagyank (Destiny Number)", "Reduced from your full date of birth. Read as the broader life-path number, alongside the Moolank."],
+    "exalted": ["Exalted", "A planet placed in the one sign where classical texts consider it at its strongest and most naturally expressed."],
+    "debilitated": ["Debilitated", "A planet placed in the sign directly opposite its exaltation — classically its weakest, most strained placement."]
+  };
+
+  function gloss(key, label) {
+    var entry = GLOSSARY[key];
+    if (!entry) { return esc(label !== undefined ? label : key); }
+    return '<span class="gloss" tabindex="0" data-gloss="' + esc(key) + '">' +
+      esc(label !== undefined ? label : entry[0]) + "</span>";
+  }
+
+  // Backend koota names are bare ("Varna", "Graha Maitri", ...) - map to
+  // the matching glossary key without a hardcoded list of every variant.
+  function glossKoota(name) {
+    var key = String(name || "").trim().toLowerCase().replace(/\s+/g, "-");
+    return GLOSSARY[key] ? gloss(key, name) : esc(name);
+  }
+
+  (function () {
+    var tip = document.createElement("div");
+    tip.className = "gloss-tip";
+    tip.style.display = "none";
+    tip.setAttribute("role", "tooltip");
+    document.body.appendChild(tip);
+
+    var openEl = null;
+
+    function place(el) {
+      var entry = GLOSSARY[el.getAttribute("data-gloss")];
+      if (!entry) { return; }
+      tip.innerHTML = "<strong>" + esc(entry[0]) + "</strong>" + esc(entry[1]);
+      tip.style.left = "-9999px";
+      tip.style.top = "-9999px";
+      tip.style.display = "block";
+      var r = el.getBoundingClientRect();
+      var tw = tip.offsetWidth, th = tip.offsetHeight;
+      var left = Math.min(Math.max(r.left, 10), window.innerWidth - tw - 10);
+      var top = r.bottom + 8;
+      if (top + th > window.innerHeight - 10) { top = r.top - th - 8; }
+      tip.style.left = left + "px";
+      tip.style.top = Math.max(top, 10) + "px";
+      openEl = el;
+    }
+
+    function hide() {
+      tip.style.display = "none";
+      openEl = null;
+    }
+
+    function target(e) {
+      return e.target && e.target.closest ? e.target.closest(".gloss") : null;
+    }
+
+    document.addEventListener("mouseover", function (e) { var el = target(e); if (el) { place(el); } });
+    document.addEventListener("mouseout", function (e) { var el = target(e); if (el && el === openEl) { hide(); } });
+    document.addEventListener("focusin", function (e) { var el = target(e); if (el) { place(el); } });
+    document.addEventListener("focusout", function (e) { var el = target(e); if (el && el === openEl) { hide(); } });
+    document.addEventListener("click", function (e) {
+      var el = target(e);
+      // mouseover/focusin already opened it for mouse & keyboard users;
+      // click only needs to guarantee it is open for touch taps (a tap
+      // fires focusin then click, so a toggle here would immediately
+      // close what focusin just opened).
+      if (el) { e.preventDefault(); place(el); return; }
+      if (openEl) { hide(); }
+    });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && openEl) { hide(); } });
+    // Reposition (never hide) on scroll - including the scroll a click
+    // or focus itself can trigger while bringing the term into view,
+    // which would otherwise close the tooltip the same instant it opens.
+    window.addEventListener("scroll", function () { if (openEl) { place(openEl); } }, true);
+  })();
 
   function view(name) {
     return document.querySelector('[data-view="' + name + '"]');
@@ -700,6 +827,12 @@
       esc(value) + "</b></div>";
   }
 
+  function factG(term, label, value) {
+    if (value === undefined || value === null || value === "") { return ""; }
+    return '<div class="fact"><span>' + gloss(term, label) + "</span><b>" +
+      esc(value) + "</b></div>";
+  }
+
   function deg(value) {
     return (typeof value === "number") ? value.toFixed(2) + "°" : esc(value);
   }
@@ -728,10 +861,10 @@
 
     // ---- Chart tab ----
     var html = '<div class="facts">' +
-      fact("Ascendant", (asc.sign || "") + " " + deg(asc.degree_in_sign)) +
+      factG("lagna", "Ascendant", (asc.sign || "") + " " + deg(asc.degree_in_sign)) +
       fact("Moon sign", moon.sign) +
-      fact("Lagna nakshatra", nak.name || nak.nakshatra) +
-      fact("Ayanamsa", deg(chart.ayanamsa)) +
+      factG("nakshatra", "Lagna nakshatra", nak.name || nak.nakshatra) +
+      factG("ayanamsa", "Ayanamsa", deg(chart.ayanamsa)) +
       fact("Resolved place", profile.resolved_place) +
       fact("Timezone", profile.timezone) +
       "</div>";
@@ -744,8 +877,10 @@
     var planets = planetsList(chart);
 
     if (planets.length) {
-      html += '<table class="dtable"><thead><tr><th>Graha</th><th>Rashi</th>' +
-        "<th>Degree</th><th>House</th><th>Nakshatra</th><th>Pada</th><th>Motion</th>" +
+      html += '<table class="dtable"><thead><tr><th>' + gloss("graha", "Graha") +
+        "</th><th>" + gloss("rashi", "Rashi") + "</th><th>Degree</th><th>" +
+        gloss("house", "House") + "</th><th>" + gloss("nakshatra", "Nakshatra") +
+        "</th><th>" + gloss("pada", "Pada") + "</th><th>Motion</th>" +
         "</tr></thead><tbody>";
 
       planets.forEach(function (p) {
@@ -755,7 +890,7 @@
           esc(p.house !== undefined ? p.house : "") + "</td><td>" +
           esc(n.name || n.nakshatra || "") + "</td><td>" +
           esc(n.pada !== undefined ? n.pada : "") + "</td><td>" +
-          (p.retrograde ? "retrograde" : "direct") + "</td></tr>";
+          (p.retrograde ? gloss("retrograde", "retrograde") : "direct") + "</td></tr>";
       });
 
       html += "</tbody></table>";
@@ -785,13 +920,13 @@
 
     if (sequence.length) {
       var d = '<div class="facts">' +
-        fact("Running now", current.lord) +
+        factG("mahadasha", "Running now", current.lord) +
         fact("Started", (current.started || "").slice(0, 10)) +
         fact("Ends", (current.ends || "").slice(0, 10)) +
         "</div>";
 
-      d += '<table class="dtable"><thead><tr><th>Mahadasha</th>' +
-        "<th>Begins</th><th>Years</th></tr></thead><tbody>";
+      d += '<table class="dtable"><thead><tr><th>' + gloss("mahadasha", "Mahadasha") +
+        "</th><th>Begins</th><th>Years</th></tr></thead><tbody>";
 
       sequence.forEach(function (period) {
         var isNow = current.lord && period.lord === current.lord;
@@ -811,7 +946,8 @@
 
     if (yogasFound.length) {
       var y = '<p class="small muted" style="margin:0 0 14px">' +
-        esc(yogaData.count) + " classical yoga" + (yogaData.count === 1 ? "" : "s") +
+        esc(yogaData.count) + " classical " + gloss("yoga", "yoga") +
+        (yogaData.count === 1 ? "" : "s") +
         " calculated as actually formed in this chart &mdash; never a fixed " +
         "list shown to every customer.</p>";
 
@@ -842,6 +978,145 @@
         "Budhaditya, Chandra-Mangal, Lakshmi, Saraswati, Kemadruma) are formed " +
         "in this specific chart. That is itself the calculated, honest answer " +
         "&mdash; nothing is invented to fill the tab.</div>";
+    }
+
+    // ---- Numerology tab ----
+    var num = chart.numerology || {};
+
+    if (num.moolank || num.bhagyank || num.name_number) {
+      var numHtml = '<div class="facts">' +
+        factG("moolank", "Moolank", num.moolank !== undefined && num.moolank !== null
+          ? num.moolank + (num.moolank_planet ? " \u2014 " + num.moolank_planet : "") : "") +
+        factG("bhagyank", "Bhagyank", num.bhagyank !== undefined && num.bhagyank !== null
+          ? num.bhagyank + (num.bhagyank_planet ? " \u2014 " + num.bhagyank_planet : "") : "") +
+        (num.name_number ? fact("Name number", num.name_number +
+          (num.name_planet ? " \u2014 " + num.name_planet : "")) : "") +
+        "</div>";
+
+      numHtml += '<p class="small muted" style="margin-top:0">Moolank comes from ' +
+        "the day of the month you were born; Bhagyank from your full date of " +
+        "birth; the name number uses the classical Chaldean letter-to-number " +
+        "system on the name given at birth. Each is linked to a ruling graha, " +
+        "the same way a Rashi is.</p>";
+
+      view("numerology").innerHTML = numHtml;
+    } else {
+      view("numerology").innerHTML = '<div class="empty">This chart produced no numerology numbers.</div>';
+    }
+
+    // ---- Strengths & Life Areas tab ----
+    var allHouses = chart.houses || [];
+    var houseByNumber = {};
+    allHouses.forEach(function (h) { houseByNumber[h.house] = h; });
+
+    var LIFE_AREAS = [
+      { label: "Career & status", term: "house", houses: [10] },
+      { label: "Wealth & resources", term: "house", houses: [2, 11] },
+      { label: "Marriage & partnerships", term: "house", houses: [7] },
+      { label: "Health & daily work", term: "house", houses: [6] },
+      { label: "Education & wisdom", term: "house", houses: [5, 9] }
+    ];
+    var LIFE_BENEFICS = ["Jupiter", "Venus", "Mercury", "Moon"];
+    var LIFE_MALEFICS = ["Saturn", "Mars", "Sun", "Rahu", "Ketu"];
+
+    function areaNote(occupants) {
+      if (!occupants.length) {
+        return "No graha placed directly here \u2014 read mainly through this house's lord and where that lord itself sits.";
+      }
+      var benefics = occupants.filter(function (p) { return LIFE_BENEFICS.indexOf(p) >= 0; });
+      var malefics = occupants.filter(function (p) { return LIFE_MALEFICS.indexOf(p) >= 0; });
+      if (benefics.length && !malefics.length) {
+        return "Naturally supportive placements here (" + benefics.join(", ") + ").";
+      }
+      if (malefics.length && !benefics.length) {
+        return "Classically read as an area that rewards sustained effort (" + malefics.join(", ") + " placed here).";
+      }
+      return "A mixed picture \u2014 both supportive and demanding influences present.";
+    }
+
+    if (allHouses.length) {
+      var stHtml = '<div class="cap-grid">';
+
+      LIFE_AREAS.forEach(function (area) {
+        var houseDetails = area.houses.map(function (n) { return houseByNumber[n]; }).filter(Boolean);
+        var occupants = [];
+        houseDetails.forEach(function (h) { occupants = occupants.concat(h.occupants || []); });
+
+        stHtml += '<article class="card feature"><h3>' + esc(area.label) + "</h3><p>";
+        stHtml += houseDetails.map(function (h) {
+          return "<strong>" + gloss("house", "House " + h.house) + "</strong> \u2014 " +
+            esc(h.sign) + " (lord " + esc(h.lord) + ")" +
+            (h.occupants && h.occupants.length ? ", holding " + esc(h.occupants.join(", ")) : "");
+        }).join("<br>");
+        stHtml += "<br><br>" + esc(areaNote(occupants)) + "</p></article>";
+      });
+
+      stHtml += "</div>";
+      stHtml += '<p class="small muted" style="margin-top:16px">A descriptive ' +
+        "snapshot from the placements already calculated above \u2014 not a " +
+        "prediction, and never a substitute for the full reading.</p>";
+
+      view("strengths").innerHTML = stHtml;
+    } else {
+      view("strengths").innerHTML = '<div class="empty">This chart produced no house data.</div>';
+    }
+
+    // ---- Remedies tab ----
+    var REMEDIES = {
+      Sun:     { gem: "Ruby",                      colour: "Red / orange",         day: "Sunday",    mantra: "Om Suryaya Namah" },
+      Moon:    { gem: "Pearl",                      colour: "White",                day: "Monday",    mantra: "Om Chandraya Namah" },
+      Mars:    { gem: "Red Coral",                  colour: "Red",                  day: "Tuesday",   mantra: "Om Angarakaya Namah" },
+      Mercury: { gem: "Emerald",                    colour: "Green",                day: "Wednesday", mantra: "Om Budhaya Namah" },
+      Jupiter: { gem: "Yellow Sapphire",             colour: "Yellow",               day: "Thursday",  mantra: "Om Brihaspataye Namah" },
+      Venus:   { gem: "Diamond / White Sapphire",    colour: "White / pastel",       day: "Friday",    mantra: "Om Shukraya Namah" },
+      Saturn:  { gem: "Blue Sapphire",               colour: "Dark blue / black",    day: "Saturday",  mantra: "Om Shanaischaraya Namah" },
+      Rahu:    { gem: "Hessonite (Gomed)",           colour: "Smoky / multicoloured", day: "Saturday", mantra: "Om Rahave Namah" },
+      Ketu:    { gem: "Cat's Eye (Lehsunia)",        colour: "Brown / grey",         day: "Tuesday",   mantra: "Om Ketave Namah" }
+    };
+    var GRAHA_EXALTATION = { Sun: "Aries", Moon: "Taurus", Mars: "Capricorn", Mercury: "Virgo", Jupiter: "Cancer", Venus: "Pisces", Saturn: "Libra" };
+    var GRAHA_DEBILITATION = { Sun: "Libra", Moon: "Scorpio", Mars: "Cancer", Mercury: "Pisces", Jupiter: "Capricorn", Venus: "Virgo", Saturn: "Aries" };
+
+    var remedyTargets = [];
+    var remedySeen = {};
+    var dashaLord = (chart.dasha && chart.dasha.current && chart.dasha.current.lord) || "";
+
+    if (dashaLord && REMEDIES[dashaLord]) {
+      remedyTargets.push({ planet: dashaLord, reason: gloss("mahadasha", "Currently running (Mahadasha)") });
+      remedySeen[dashaLord] = true;
+    }
+
+    planetsList(chart).forEach(function (p) {
+      var debilSign = GRAHA_DEBILITATION[p.name];
+      if (debilSign && p.sign === debilSign && !remedySeen[p.name]) {
+        remedyTargets.push({ planet: p.name, reason: gloss("debilitated", "Debilitated") + " in " + esc(p.sign) });
+        remedySeen[p.name] = true;
+      }
+    });
+
+    if (remedyTargets.length) {
+      var rHtml = '<div class="cap-grid">';
+
+      remedyTargets.forEach(function (t) {
+        var r = REMEDIES[t.planet];
+        if (!r) { return; }
+        rHtml += '<article class="card feature"><h3>' + esc(t.planet) +
+          '</h3><p class="small muted" style="margin:0 0 10px">' + t.reason + "</p><p>" +
+          "<strong>Gemstone</strong> " + esc(r.gem) + "<br>" +
+          "<strong>Colour</strong> " + esc(r.colour) + "<br>" +
+          "<strong>Day</strong> " + esc(r.day) + "<br>" +
+          '<strong>Mantra</strong> <span class="mono">' + esc(r.mantra) + "</span></p></article>";
+      });
+
+      rHtml += "</div>";
+      rHtml += '<p class="small muted" style="margin-top:16px">Traditional ' +
+        "associations, offered for context \u2014 not medical or financial " +
+        "advice. Gemstones in particular are classically recommended only " +
+        "after review by a qualified astrologer, never worn on the strength " +
+        "of a single online chart.</p>";
+
+      view("remedies").innerHTML = rHtml;
+    } else {
+      view("remedies").innerHTML = '<div class="empty">No dasha lord or debilitated graha identified for a remedy suggestion.</div>';
     }
 
     // ---- JSON tab ----
@@ -1036,11 +1311,11 @@
         esc(data.total_points) + " / " + esc(data.max_points) +
         "</strong> &mdash; " + esc(data.verdict) + "</div>";
 
-      html += '<table class="koota-table"><thead><tr><th>Koota</th>' +
-        "<th>Score</th></tr></thead><tbody>";
+      html += '<table class="koota-table"><thead><tr><th>' + gloss("koota", "Koota") +
+        "</th><th>Score</th></tr></thead><tbody>";
 
       (data.kootas || []).forEach(function (k) {
-        html += "<tr><td>" + esc(k.name) + "</td><td>" +
+        html += "<tr><td>" + glossKoota(k.name) + "</td><td>" +
           esc(k.points) + " / " + esc(k.max) + "</td></tr>";
       });
 
@@ -1049,8 +1324,8 @@
       var doshas = data.doshas || {};
       if (doshas.nadi_dosha || doshas.bhakoot_dosha) {
         html += '<div class="note note-warn" style="margin-top:14px">' +
-          (doshas.nadi_dosha ? "Nadi dosha. " : "") +
-          (doshas.bhakoot_dosha ? "Bhakoot dosha. " : "") +
+          (doshas.nadi_dosha ? gloss("nadi-dosha", "Nadi dosha") + ". " : "") +
+          (doshas.bhakoot_dosha ? gloss("bhakoot-dosha", "Bhakoot dosha") + ". " : "") +
           "Classically flagged &mdash; often read alongside remedies or a " +
           "fuller chart comparison, not as an automatic disqualifier.</div>";
       }
