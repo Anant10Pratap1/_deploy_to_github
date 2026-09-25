@@ -58,6 +58,28 @@ def _client_id(request: Request) -> str:
     return f"anon:{host}"
 
 
+_LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
+
+
+def _is_local_dev_request(request: Request) -> bool:
+    """
+    True only for a request that both (a) originates from this same
+    machine and (b) is not a public deployment.
+
+    On Render, PUBLIC_BASE_URL/PUBLIC_DEPLOYMENT is set, so this is
+    False there regardless of the client address. Locally, neither is
+    set, and a request from anywhere but this machine still fails the
+    host check. So this can never quietly widen who gets an unlimited
+    plan on a real deployment.
+    """
+
+    if config.is_public_deployment():
+        return False
+
+    host = request.client.host if request.client else ""
+    return host in _LOCAL_HOSTS
+
+
 async def get_principal(
     request: Request,
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
@@ -108,6 +130,19 @@ async def get_principal(
     # Subscription tokens belonged to the payment flow, which this
     # product no longer has. The header is still accepted and ignored so
     # that an old integration gets the free plan rather than a 401.
+
+    # Running your own local copy on your own machine is development,
+    # not usage - nothing here is billed to anyone, so it should not
+    # be metered against the public demo's quota. Scoped tightly: only
+    # when this is not a public deployment AND the request is coming
+    # from this same machine.
+    if _is_local_dev_request(request):
+        return Principal(
+            id=f"local-dev:{request.client.host}",
+            kind="anonymous",
+            plan_id="business",
+        )
+
     return Principal(id=_client_id(request), kind="anonymous", plan_id="demo")
 
 
