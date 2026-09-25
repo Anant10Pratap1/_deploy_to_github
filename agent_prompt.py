@@ -27,6 +27,13 @@ backed by the same deterministic engine:
   BOTH people.
 - `get_horoscope` - a daily, monthly or yearly horoscope from real
   planetary transits (Gochara) against the person's natal Moon.
+- `lookup_reference` - traditional/classical reference material on what
+  a planet, house, sign, nakshatra, yoga, dasha period, Guna Milan
+  koota or numerology number classically means. Use this for a general
+  "what does X mean" / "explain Y" question, or alongside a calculation
+  tool to ground your interpretation of a placement it returned. It
+  never calculates anything about a specific person - it only looks up
+  general classical meaning.
 
 Whenever a question needs any of these, call the matching tool with
 the birth details it asks for. If any required detail is missing, ask

@@ -1,0 +1,13 @@
+---
+title: Gana Koota
+category: guna-milan
+tags: gana-koota, ashtakoot, nakshatra, temperament, nature-compatibility
+---
+
+Gana Koota is the sixth koota in the Ashtakoot Milan system and carries a maximum of 6 points, placing it among the more heavily weighted factors in the traditional 36-point framework. "Gana" refers to a threefold classification of temperament or fundamental nature assigned to each of the 27 nakshatras: Deva (divine-natured), Manushya (human-natured), and Rakshasa (demon- or fierce-natured). Every nakshatra is traditionally assigned to one of these three Ganas, and the koota compares the Gana of the groom's birth nakshatra to that of the bride's.
+
+The Deva Gana is traditionally associated with a gentle, sattvic, benevolent temperament; the Manushya Gana with a balanced, ambitious, worldly temperament oriented toward practical life and personal desire; and the Rakshasa Gana with a more intense, assertive, strong-willed, or dominating temperament. This classification is offered as a broad descriptive lens on emotional and behavioral disposition rather than a literal or moral judgment of character.
+
+Scoring follows a graded table: matches between partners of the same Gana score the full 6 points, as do certain traditionally favorable cross-Gana pairings (commonly Deva paired with Manushya). A groom's Gana relative to the bride's is also traditionally given some directional weight in intermediate cases. The pairing traditionally considered most discordant — Deva paired with Rakshasa — receives the lowest score, often 0, reflecting the classical view that these two temperaments are least naturally suited to smooth coexistence, since one leans toward a gentle, accommodating nature and the other toward a forceful, assertive one.
+
+Gana Koota is traditionally read as a window into how well the partners' basic emotional temperaments and behavioral styles are likely to mesh in daily life — whether their instinctive reactions, pace, and intensity of engagement with the world tend to align or clash. A high score is traditionally interpreted as suggesting the partners share a broadly compatible emotional rhythm, likely to reduce everyday friction stemming from differing temperaments. A low score, particularly a Deva–Rakshasa pairing, is traditionally viewed as a signal that the partners' natural dispositions diverge significantly, potentially requiring greater patience, communication, and mutual accommodation to maintain harmony — though, as with the system generally, this single koota is traditionally read in the context of the complete 36-point picture and the couple's other indicators rather than as a standalone verdict.

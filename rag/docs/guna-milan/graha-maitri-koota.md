@@ -1,0 +1,15 @@
+---
+title: Graha Maitri Koota
+category: guna-milan
+tags: graha-maitri-koota, ashtakoot, moon-sign, planetary-friendship, mental-compatibility
+---
+
+Graha Maitri Koota, meaning "planetary friendship," is the fifth koota in the Ashtakoot Milan system and carries a maximum of 5 points, making it one of the more heavily weighted factors alongside Gana, Bhakoot, and Nadi. It evaluates compatibility based on the traditional friendship, neutrality, or enmity between the ruling planets (lords) of the groom's and bride's respective Moon signs.
+
+In classical Vedic astrology, each of the nine grahas is assigned a fixed set of natural relationships to the other planets — traditionally categorized as friend, neutral, or enemy, based on classical rules concerning each planet's own dignities and dispositions. Since every zodiac sign has a ruling planet, this koota is calculated by identifying the lord of the groom's Moon sign and the lord of the bride's Moon sign, and then examining the natural relationship between those two ruling planets according to the traditional friendship tables. Where the two sign lords are the same planet, the relationship is treated as maximally friendly by default.
+
+The scoring scale reflects the closeness of this planetary relationship: the full 5 points are given when the two sign lords are mutual natural friends (or identical), a middling score is given for a neutral relationship, and progressively lower scores — down to 0 — are given as the relationship tends toward one-sided or mutual enmity between the ruling planets. Because planetary friendship in classical astrology is not always symmetrical (one planet may consider another a friend while the reverse is not true), the traditional calculation typically accounts for this directionality when assigning intermediate point values.
+
+Graha Maitri is traditionally understood to reflect the compatibility of mindset, values, and general mental or intellectual rapport between the partners — the ease with which they are likely to understand each other's thinking, form shared opinions, and cooperate as a team in decision-making and daily life. Because it draws on the ruling planets of the Moon signs, it is often read as a somewhat deeper or more temperament-oriented compatibility factor than the purely symbolic kootas like Yoni or Vashya.
+
+A high Graha Maitri score is traditionally read as suggesting natural mental harmony, shared outlook, and a cooperative, friendly dynamic between the partners — a sense of being "on the same wavelength." A low score is traditionally read as a caution that the partners' fundamental ways of thinking or approaching life may differ more substantially, potentially requiring greater conscious effort toward mutual understanding and compromise. Given its relatively high weight in the overall score, classical practitioners tend to give Graha Maitri meaningful consideration alongside Gana, Bhakoot, and Nadi when assessing the deeper compatibility dimensions of a proposed match.

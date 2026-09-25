@@ -1,0 +1,23 @@
+---
+title: Nakshatras: Ashwini, Bharani, Krittika
+category: nakshatras
+tags: ashwini, bharani, krittika, nakshatra, ketu, venus, sun, aries, taurus
+---
+
+### Ashwini
+
+Ashwini is the first nakshatra of the zodiac, spanning 0°00' to 13°20' within Mesha (Aries). Its presiding deities are the Ashwini Kumaras, the twin horse-headed physicians of the gods, associated with healing, vitality, and swift intervention. Its ruling planet in the Vimshottari dasha sequence is Ketu. The symbol of Ashwini is the horse's head, evoking speed, forward motion, and instinctive energy.
+
+Traditionally, those with Moon or Ascendant in Ashwini are described as quick-witted, energetic, and eager to initiate new undertakings. Because it is the first nakshatra, classical texts associate it with pioneering spirit, impatience for results, and a natural inclination toward action over deliberation. The connection to the divine healers lends Ashwini a thematic link to healing arts, first aid, and restorative capability — natives are often said to have an instinct for fixing problems quickly, whether physical, mechanical, or situational. There is also a classical association with travel, movement, and comfort with change, since the horse symbolism suggests restlessness and a dislike of stagnation. Ashwini natives are traditionally read as courageous, competitive, and drawn to being first, though this same haste can manifest as impulsiveness or difficulty with patience. The Ketu rulership is said to add an independent, somewhat detached quality, and an ability to grasp things intuitively rather than through prolonged study.
+
+### Bharani
+
+Bharani is the second nakshatra, spanning 13°20' to 26°40' within Mesha (Aries). Its presiding deity is Yama, the god of death and dharma (cosmic law), making Bharani a nakshatra classically linked to themes of mortality, restraint, and moral accountability. Its ruling planet is Venus. The traditional symbol is the yoni, representing the womb and the creative-generative force, as well as the vagina or the female reproductive organ in some texts — signifying both birth and the boundary between life and death.
+
+Classical interpretation holds that Bharani natives (Moon or Ascendant here) carry a strong sense of responsibility and an awareness of consequence, often described as having to "carry a burden" or bear difficult transformations gracefully. The Yama connection gives Bharani associations with discipline, endurance, and the capacity to guide others through hardship or transition. Because Venus rules the nakshatra, there is also a classical thread of sensuality, creativity, artistic sensibility, and attachment to relationships and material comforts — producing a personality sometimes described as torn between restraint (Yama) and indulgence (Venus). Bharani is traditionally associated with fertility, nurturing potential, and the management of life-cycle transitions such as birth, growth, and loss. Natives are often described as strong-willed, protective of what they value, and capable of great personal sacrifice when duty calls, though they may also be prone to intensity or possessiveness in close relationships.
+
+### Krittika
+
+Krittika is the third nakshatra, spanning the final 6°40' of Mesha (Aries, 26°40'–30°00') and the first 10°00' of Vrishabha (Taurus, 0°00'–10°00'), making it one of the nakshatras that straddles two rashis. Its presiding deity is Agni, the god of fire, and its ruling planet is the Sun. The symbol is a flame or a razor/sharp blade, evoking both illumination and the capacity to cut away impurity.
+
+Traditionally, Krittika natives are described as sharp — sharp in intellect, sharp in speech, and sharp in their capacity for discernment. The fire symbolism links this nakshatra to purification, transformation through intensity, and an ability to burn away what is unnecessary or false. Classical texts associate Krittika with critical thinking, high standards, and a tendency toward directness that can be perceived as cutting or blunt. Because it spans both fiery Aries and earthy, Venus-ruled Taurus, Krittika is sometimes read as combining assertive initiative with a later grounding toward material stability and sensory refinement, depending on the exact degree. The Sun's rulership contributes themes of leadership, visibility, and a desire for recognition or authority. Krittika natives are traditionally regarded as nurturing in a protective, almost parental way (the nakshatra is sometimes linked to the mythological "nurses of Skanda," the war-god's foster mothers) while simultaneously being capable of decisive, even severe, judgment when standards are not met.

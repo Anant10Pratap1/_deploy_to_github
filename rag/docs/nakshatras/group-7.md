@@ -1,0 +1,23 @@
+---
+title: Nakshatras: Mula, Purva Ashadha, Uttara Ashadha
+category: nakshatras
+tags: mula, purva ashadha, uttara ashadha, nakshatra, ketu, venus, sun, scorpio, sagittarius, capricorn
+---
+
+### Mula
+
+Mula is the nineteenth nakshatra, spanning 0°00' to 13°20' within Dhanu (Sagittarius). Its presiding deity is Nirriti, the goddess of destruction, dissolution, and calamity, though also understood as a force that clears away the old to reveal deeper truth. Its ruling planet is Ketu. The symbol is a bunch of roots or a tied bundle of roots, representing the foundation beneath visible growth and the process of getting to the root of things.
+
+Traditionally, Mula natives are described as investigative, philosophically inclined, and driven to uncover fundamental truths beneath surface appearances — the very name Mula means "root." The Nirriti connection gives this nakshatra a classical association with destruction that precedes transformation: old structures, beliefs, or attachments may need to be dismantled before genuine understanding or growth can occur. Ketu's rulership reinforces this theme of detachment, spiritual searching, and a willingness to question or dismantle convention in pursuit of deeper meaning. Mula is classically linked to research, philosophy, medicine (getting to the root cause of an ailment), and any pursuit requiring the courage to dig beneath comfortable assumptions. Natives are often described as intense, direct, and unafraid of difficult truths, sometimes experiencing significant upheaval in early life that later becomes a source of wisdom. There is a traditional caution that Mula's transformative intensity can be disruptive to those around the native, even when the underlying intent is understanding rather than harm.
+
+### Purva Ashadha
+
+Purva Ashadha is the twentieth nakshatra, spanning 13°20' to 26°40' within Dhanu (Sagittarius). Its presiding deity is Apas, the water deity representing purification and invincibility. Its ruling planet is Venus. The symbol is a fan, a winnowing basket, or an elephant tusk, suggesting the ability to separate the essential from the superfluous and to hold ground firmly.
+
+Classical texts describe Purva Ashadha natives as confident, persuasive, and difficult to defeat once they have committed to a position — the name translates roughly to "the invincible one" or "the undefeated." The Apas connection lends associations with purification, cleansing, and renewal through water symbolism, alongside themes of emotional and intellectual clarity. Venus's rulership contributes charm, eloquence, and a talent for persuasion, making Purva Ashadha natives classically skilled at debate, negotiation, and rallying others to a cause. Sagittarius's broader influence adds an optimistic, philosophical, and freedom-loving quality, so this nakshatra is often associated with strong convictions pursued with both passion and grace. Purva Ashadha individuals are traditionally regarded as proud and resilient, able to recover from setbacks with renewed determination, though classical texts note a tendency toward stubbornness once a position has been taken, mirroring the "invincible" and unyielding quality of the nakshatra's core symbolism.
+
+### Uttara Ashadha
+
+Uttara Ashadha is the twenty-first nakshatra, spanning the final 6°40' of Dhanu (Sagittarius, 26°40'–30°00') and the first 10°00' of Makara (Capricorn, 0°00'–10°00'), straddling both rashis. Its presiding deities are the Vishvadevas, a collective of universal gods representing shared ideals and collective good. Its ruling planet is the Sun. The symbol is an elephant tusk or a small cot, signifying strength, endurance, and lasting achievement.
+
+Traditionally, Uttara Ashadha natives are described as principled, disciplined, and oriented toward achievements that benefit not just themselves but the broader community — the Vishvadevas connection emphasizes collective welfare over purely personal gain. Because Uttara Ashadha spans idealistic, philosophical Sagittarius and disciplined, ambitious Capricorn, classical readings describe a personality that combines high ideals with the patience and structure needed to realize them over the long term. The Sun's rulership adds leadership qualities, a sense of duty, and a desire for lasting, honorable accomplishment rather than fleeting success. This nakshatra is often associated with final, culminating victories — efforts that take sustained commitment but result in achievements of genuine, lasting significance. Uttara Ashadha natives are classically regarded as trustworthy, responsible, and capable of great endurance, often rising to positions of respect through consistent integrity and a reputation for keeping their word.

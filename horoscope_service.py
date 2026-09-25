@@ -26,6 +26,7 @@ import astro_service
 import horoscope
 import languages
 import llm_provider
+from rag import query as rag_query
 
 
 # ======================================================================
@@ -185,7 +186,22 @@ def generate_horoscope(
 
     facts = _facts_block(horoscope_data)
 
+    # RAG: same self-authored reference corpus used by generate_report(),
+    # here grounded in the natal chart plus this period's actual active
+    # transits and yogas. See report_service.py for why this is a local,
+    # network-free lookup rather than an embeddings API call.
+    reference_block = rag_query.grounding_for_horoscope(chart, horoscope_data)
+
     system_prompt = BASE_RULES + languages.instruction(lang)
+
+    reference_section = (
+        "\n\n===================================\n\n"
+        "TRADITIONAL REFERENCE MATERIAL (classical Jyotish - self-authored "
+        "reference corpus, not from this person's chart). Use it to ground "
+        "your traditional interpretation; it never overrides or adds to "
+        "the calculated facts above.\n\n"
+        f"{reference_block}"
+    ) if reference_block else ""
 
     response, model_used = llm_provider.invoke_active(
         [
@@ -194,7 +210,8 @@ def generate_horoscope(
                 content=(
                     "CALCULATED GOCHARA (TRANSIT) FACTS\n"
                     "===================================\n\n"
-                    f"{facts}\n\n"
+                    f"{facts}"
+                    f"{reference_section}\n\n"
                     "===================================\n\n"
                     f"Write the {horoscope_data['period']} horoscope for "
                     f"{chart['birth_profile']['name']} using only these "

@@ -1,0 +1,23 @@
+---
+title: Nakshatras: Purva Bhadrapada, Uttara Bhadrapada, Revati
+category: nakshatras
+tags: purva bhadrapada, uttara bhadrapada, revati, nakshatra, jupiter, saturn, mercury, aquarius, pisces
+---
+
+### Purva Bhadrapada
+
+Purva Bhadrapada is the twenty-fifth nakshatra, spanning the final 10°00' of Kumbha (Aquarius, 20°00'–30°00') and the first 3°20' of Meena (Pisces, 0°00'–3°20'), straddling both rashis. Its presiding deity is Aja Ekapada, a fierce one-footed form associated with primal, transformative fire. Its ruling planet is Jupiter. The symbol is the front legs of a funeral cot, or a two-faced man, suggesting a duality between worldly detachment and intense, driven purpose.
+
+Traditionally, Purva Bhadrapada natives are described as intense, idealistic, and capable of great passion in pursuit of transformative or spiritual goals, sometimes at the cost of comfort or conventional stability. The Aja Ekapada connection lends this nakshatra a classical association with austerity, penance, and fervent conviction, a fire that burns steadily toward a singular purpose. Because it spans intellectually detached Aquarius and mystically inclined Pisces, classical readings often describe a personality that blends unconventional thinking with deep spiritual or philosophical yearning. Jupiter's rulership contributes wisdom, idealism, and a broad moral vision to this intensity. Purva Bhadrapada natives are classically regarded as passionate truth-seekers, sometimes drawn to extremes, renunciation, or transformative causes, with a dual nature that can appear calm and detached on the surface while harboring deep inner fire and conviction underneath.
+
+### Uttara Bhadrapada
+
+Uttara Bhadrapada is the twenty-sixth nakshatra, spanning 3°20' to 16°40' within Meena (Pisces). Its presiding deity is Ahir Budhnya, the serpent of the deep, associated with hidden wisdom, kundalini energy, and the stabilizing depths beneath the surface. Its ruling planet is Saturn. The symbol is a pair of back legs of a funeral cot, or a serpent in water, suggesting depth, stability, and quiet strength beneath a calm exterior.
+
+Classical texts describe Uttara Bhadrapada natives as calm, wise, and possessing a deep, steady inner strength that is not always visible at first glance. The Ahir Budhnya connection lends associations with hidden depths, spiritual maturity, and a capacity to remain composed and grounded even amid emotional or spiritual intensity — a contrast to the more overt fire of its neighboring nakshatra. Saturn's rulership brings patience, discipline, and endurance, reinforcing a personality that matures slowly but reaches genuine depth and wisdom over time. Because Uttara Bhadrapada falls within compassionate, intuitive Pisces, classical readings often note a natural inclination toward selfless service, healing, and quiet spiritual practice. Natives are traditionally regarded as introspective, trustworthy, and capable of great compassion expressed through steady, undramatic support rather than overt display, with a reputation for offering calm counsel and stability to those experiencing turmoil.
+
+### Revati
+
+Revati is the twenty-seventh and final nakshatra, spanning 16°40' to 30°00' within Meena (Pisces), marking the completion of the zodiacal cycle. Its presiding deity is Pushan, the nourisher and protector of travelers, associated with safe journeys and guidance toward a destination. Its ruling planet is Mercury. The symbol is a fish, or a pair of fish, or a drum, signifying abundance, safe passage, and the completion of a cycle.
+
+Traditionally, Revati natives are described as gentle, nurturing, and protective, particularly of those undertaking journeys, transitions, or vulnerable passages in life — reflecting Pushan's role as guardian of travelers. As the final nakshatra, Revati carries a classical association with completion, culmination, and the wrapping-up of cycles, often linked to themes of closure, transition, and preparation for a new beginning. Mercury's rulership contributes adaptability, communication skill, and a compassionate intelligence, while Pisces' broader influence reinforces sensitivity, imagination, and a caring, empathetic nature. Revati natives are classically regarded as kind-hearted, generous, and instinctively protective of the weak or those in need of guidance, often serving as a calming, reassuring presence for others during periods of change. There is also a traditional association with nourishment and prosperity that comes through selfless care for others, along with a gentle, non-confrontational temperament that seeks harmony and peaceful resolution wherever possible.

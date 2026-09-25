@@ -32,6 +32,7 @@ import languages
 import llm_provider
 import plans
 import report_builder
+from rag import query as rag_query
 
 
 # ======================================================================
@@ -206,12 +207,33 @@ def generate_report(
 
     facts = report_builder.build_facts_block(chart)
 
+    # RAG: reference material from the self-authored corpus in rag/docs/,
+    # selected from what THIS chart actually calculated (its dasha lord,
+    # its named yogas, its numerology numbers, ...). This grounds the
+    # traditional-interpretation half of the reading in a fixed,
+    # reviewed corpus instead of whatever the model already "knows" -
+    # it never supplies a number, and retrieval is local (no network
+    # call), so it adds no meaningful latency of its own. If the corpus
+    # can't be loaded for any reason, this is simply "" and the reading
+    # falls back to exactly the old behaviour.
+    reference_block = rag_query.grounding_for_report(chart)
+
     system_prompt = (
         BASE_RULES
         + "\n\n"
         + _sections_instruction(plan.sections)
         + languages.instruction(lang)
     )
+
+    reference_section = (
+        "\n\n======================\n\n"
+        "TRADITIONAL REFERENCE MATERIAL (classical Jyotish - self-authored "
+        "reference corpus, not from this person's chart). Use it to ground "
+        "and phrase your traditional interpretation; it never overrides or "
+        "adds to the calculated facts above, and it may cover placements "
+        "this chart does not have - use only what is relevant.\n\n"
+        f"{reference_block}"
+    ) if reference_block else ""
 
     # invoke_active, not invoke: reports run on whichever provider the
     # admin panel has activated, exactly like the chat agent does.
@@ -222,7 +244,8 @@ def generate_report(
                 content=(
                     "CALCULATED CHART FACTS\n"
                     "======================\n\n"
-                    f"{facts}\n\n"
+                    f"{facts}"
+                    f"{reference_section}\n\n"
                     "======================\n\n"
                     f"Write the short reading for "
                     f"{chart['birth_profile']['name']} using only these "

@@ -52,6 +52,8 @@ import horoscope_service
 import integrations
 import llm_provider
 import report_builder
+from rag import query as rag_query
+from rag import retriever as rag_retriever
 
 
 logger = logging.getLogger("sanatan_drishti.agent")
@@ -118,6 +120,62 @@ def calculate_birth_chart(
         "invent or adjust an astronomical value.\n\n"
         + report_builder.build_facts_block(chart)
     )
+
+
+@tool
+def lookup_reference(topic: str) -> str:
+    """Look up TRADITIONAL/classical Vedic astrology or numerology
+    reference material - what a planet, house, sign, nakshatra, yoga,
+    dasha period or Guna Milan koota classically means, or what a
+    numerology number means.
+
+    Use this for a general "what does X mean" / "explain Y" question
+    about Jyotish concepts. For anything about a SPECIFIC person's own
+    chart, calculate it first with calculate_birth_chart (or the other
+    calculation tools) and only use this alongside it for the
+    traditional meaning of a placement that calculation returned.
+
+    Args:
+        topic: What to look up, in plain language, e.g. "Saturn in the
+            10th house", "Gajakesari yoga", "Nadi dosha", "number 7 in
+            numerology", "Scorpio ascendant", "Jupiter mahadasha".
+
+    Returns:
+        Up to 3 matching reference documents from a fixed, self-authored
+        corpus - or a no_match status if nothing matched closely enough,
+        in which case say so and answer from general knowledge instead,
+        making clear it is general astrological knowledge rather than a
+        Sanatan Drishti reference lookup.
+    """
+
+    try:
+        docs = rag_retriever.retrieve(topic, k=3)
+    except Exception as error:
+        return json.dumps({
+            "status": "engine_error",
+            "error_type": type(error).__name__,
+            "message": str(error),
+        })
+
+    if not docs:
+        return (
+            "STATUS: no_match\n"
+            "No closely matching reference document found in the corpus "
+            "for this topic."
+        )
+
+    parts = [
+        "STATUS: ok",
+        "TRADITIONAL REFERENCE MATERIAL (classical Jyotish - not a "
+        "calculation about any specific person):",
+        "",
+    ]
+    for doc in docs:
+        parts.append(f"### {doc.title}")
+        parts.append(doc.body)
+        parts.append("")
+
+    return "\n".join(parts)
 
 
 @tool
@@ -198,6 +256,17 @@ def check_marriage_compatibility(
         f"Nadi dosha: {'YES' if result['doshas']['nadi_dosha'] else 'no'} | "
         f"Bhakoot dosha: {'YES' if result['doshas']['bhakoot_dosha'] else 'no'}"
     )
+    reference_block = rag_query.grounding_for_guna_milan(
+        groom_chart, bride_chart, result,
+    )
+    if reference_block:
+        lines.append("")
+        lines.append(
+            "=== TRADITIONAL REFERENCE MATERIAL (classical Jyotish - not "
+            "a calculation) ==="
+        )
+        lines.append(reference_block)
+
     lines.append("")
     lines.append(result["disclaimer"])
 
@@ -311,12 +380,14 @@ def build_tools() -> List[Any]:
         calculate_birth_chart,
         check_marriage_compatibility,
         get_horoscope,
+        lookup_reference,
     ]
 
     seen = {
         "calculate_birth_chart",
         "check_marriage_compatibility",
         "get_horoscope",
+        "lookup_reference",
     }
 
     try:

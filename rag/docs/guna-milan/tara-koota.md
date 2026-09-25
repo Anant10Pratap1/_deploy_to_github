@@ -1,0 +1,13 @@
+---
+title: Tara Koota
+category: guna-milan
+tags: tara-koota, ashtakoot, nakshatra, star-compatibility, wellbeing
+---
+
+Tara Koota, sometimes called Dina-Tara, is the third koota in the Ashtakoot Milan system and carries a maximum of 3 points. "Tara" means star, and this koota specifically evaluates compatibility based on the nakshatras (the 27 traditional lunar mansions) occupied by each partner's Moon, rather than their broader Moon signs. It is one of two kootas in the system (alongside Nadi Koota) that draws directly on nakshatra placement rather than Rashi.
+
+The traditional method involves counting the number of nakshatras from the bride's birth nakshatra to the groom's, and separately from the groom's to the bride's, and then reducing each count by dividing by 9 (corresponding to nine traditional Tara categories cycling through the 27 nakshatras) to determine which of the nine Tara categories each count falls into. These nine categories are traditionally named (commonly rendered as Janma, Sampat, Vipat, Kshema, Pratyak, Sadhaka, Vadha, Mitra, and Ati-Mitra Tara), each carrying its own traditional association — some considered auspicious for general wellbeing, others considered more challenging or even inauspicious.
+
+Points are awarded based on how many of these categories, counted in both directions (bride-to-groom and groom-to-bride), fall into favorable versus unfavorable Tara categories, with the full 3 points reflecting a fully favorable result in both directions and progressively fewer points as more unfavorable categories appear in the count. A frequently cited convention treats certain categories (such as Vipat, Pratyak, and Vadha Tara) as unfavorable, while others (such as Sampat, Kshema, Sadhaka, Mitra, and Ati-Mitra) are treated as favorable, with Janma Tara sometimes read as a neutral-to-cautionary category depending on the specific tradition followed.
+
+A high Tara Koota score is traditionally read as indicating that the couple's fundamental well-being — health, general life-circumstance, and the smooth unfolding of shared life events — is likely to be mutually supportive rather than a source of recurring difficulty. It is often described as a marker of whether the partners' respective destinies flow together comfortably or generate friction in practical, everyday matters. A low score is traditionally viewed as a caution flag suggesting the couple may need to be more attentive to each other's welfare and to navigate more obstacles together, though — as with other individual kootas — this is traditionally weighed in the context of the full 36-point total and the other seven kootas rather than treated as decisive on its own.

@@ -966,6 +966,130 @@ def test_deployment():
         sys.modules.pop("store", None)
 
 
+def test_rag_corpus():
+    """
+    The RAG reference corpus (rag/docs/) and the retrieval module built
+    on top of it (rag/retriever.py, rag/query.py). Pure stdlib + numpy,
+    so this runs in any environment, including one with no astropy or
+    FastAPI installed.
+    """
+
+    print("\n13. RAG reference corpus")
+
+    import rag.retriever as rag_retriever
+    rag_retriever._load_index.cache_clear()
+
+    stats = rag_retriever.stats()
+
+    check("reference corpus loads", lambda: _assert(bool(stats)))
+
+    check("every expected category is present", lambda: _assert(
+        set(stats) == {
+            "bhavas", "dasha", "grahas", "guna-milan", "nakshatras",
+            "numerology", "rashis", "yogas",
+        },
+        f"got categories {sorted(stats)}",
+    ))
+
+    check("at least 50 reference documents (the 50-60 target)", lambda: _assert(
+        sum(stats.values()) >= 50, f"got {sum(stats.values())}",
+    ))
+
+    check("every graha has its own document", lambda: _assert(
+        stats.get("grahas") == 9, f"got {stats.get('grahas')}",
+    ))
+
+    check("every bhava (house) has its own document", lambda: _assert(
+        stats.get("bhavas") == 12, f"got {stats.get('bhavas')}",
+    ))
+
+    check("every rashi (sign) has its own document", lambda: _assert(
+        stats.get("rashis") == 12, f"got {stats.get('rashis')}",
+    ))
+
+    check("every ashtakoot has its own document", lambda: _assert(
+        stats.get("guna-milan") == 9, f"got {stats.get('guna-milan')}",
+    ))
+
+    check("every numerology number 1-9 has its own document", lambda: _assert(
+        {rag_retriever.get(f"number-{n}", category="numerology") is not None
+         for n in range(1, 10)} == {True},
+    ))
+
+    check("exact slug lookup works (get)", lambda: _assert(
+        rag_retriever.get("saturn", category="grahas") is not None
+        and rag_retriever.get("saturn", category="grahas").title.lower().startswith("saturn")
+    ))
+
+    check("digits are not dropped by the tokenizer", lambda: _assert(
+        # A prior version of the word regex silently dropped digits,
+        # making every numerology document look equally relevant to
+        # "number 7" - guard against that regressing.
+        rag_retriever.retrieve("number 7 numerology", k=1)
+        and rag_retriever.retrieve("number 7 numerology", k=1)[0].slug == "number-7"
+    ))
+
+    check("search respects the category filter", lambda: _assert(
+        all(d.category == "yogas"
+            for d in rag_retriever.retrieve("Jupiter", k=5, category="yogas"))
+    ))
+
+    check("unmatched query degrades to an empty list, not an error", lambda: _assert(
+        # Pure gibberish with no overlap at all with the corpus
+        # vocabulary - a query built from ordinary English words will
+        # legitimately score >0 against *something* in a 75-document
+        # corpus, which is correct TF-IDF behaviour, not a bug.
+        rag_retriever.retrieve("xqzptmv wjklbnf qzxvbm fpjklqz", k=3) == []
+    ))
+
+    check("retrieve_block never exceeds its character budget", lambda: _assert(
+        len(rag_retriever.retrieve_block("Saturn Jupiter dasha yoga", k=6, max_chars=500)) <= 520
+    ))
+
+    import rag.query as rag_query
+
+    mock_chart = {
+        "ascendant": {"sign": "Leo", "nakshatra": {"name": "Magha"}},
+        "planets": {
+            "moon": {"name": "Moon", "sign": "Taurus", "house": 10,
+                     "nakshatra": {"name": "Rohini"}},
+        },
+        "dasha": {"current": {"lord": "Jupiter"}, "nakshatra": "Magha"},
+        "yogas": {"yogas": [{"name": "Gajakesari Yoga"}]},
+        "numerology": {"moolank": 7, "bhagyank": 3, "name_number": 1},
+        "dominant_planet": "Saturn",
+    }
+
+    report_block = rag_query.grounding_for_report(mock_chart)
+
+    check("grounding_for_report grounds the running dasha lord", lambda: _assert(
+        "Jupiter Mahadasha" in report_block
+    ))
+
+    check("grounding_for_report grounds a named yoga", lambda: _assert(
+        "Gajakesari Yoga" in report_block
+    ))
+
+    check("grounding_for_report never invents a yoga the chart did not form", lambda: _assert(
+        "Budhaditya" not in report_block and "Chandra-Mangal" not in report_block
+    ))
+
+    check("grounding_for_report degrades to empty text for an empty chart", lambda: _assert(
+        rag_query.grounding_for_report({}) == ""
+    ))
+
+    guna_result = {"kootas": [
+        {"name": "Nadi", "points": 0, "max": 8},
+        {"name": "Bhakoot", "points": 7, "max": 7},
+    ]}
+    guna_block = rag_query.grounding_for_guna_milan(mock_chart, mock_chart, guna_result)
+
+    check("grounding_for_guna_milan grounds only the kootas actually scored", lambda: _assert(
+        "Nadi Koota" in guna_block and "Bhakoot Koota" in guna_block
+        and "Varna Koota" not in guna_block
+    ))
+
+
 def main():
 
     argv = sys.argv[1:]
@@ -1004,6 +1128,7 @@ def main():
     test_agent_stack()
     test_seo_assets()
     test_deployment()
+    test_rag_corpus()
 
     print()
     print("=" * 70)

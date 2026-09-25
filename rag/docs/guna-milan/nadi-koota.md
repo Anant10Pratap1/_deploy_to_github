@@ -1,0 +1,15 @@
+---
+title: Nadi Koota
+category: guna-milan
+tags: nadi-koota, ashtakoot, nakshatra, nadi-dosha, health, progeny
+---
+
+Nadi Koota is the eighth and final koota in the Ashtakoot Milan system and carries the highest maximum of any individual koota: 8 points out of the 36-point total. Because of both its weight and the specific nature of what it evaluates, it is traditionally regarded as one of the two most important individual factors in horoscope matching, alongside Bhakoot Koota.
+
+"Nadi" refers to a threefold physiological-symbolic classification traditionally assigned to each of the 27 nakshatras: Aadi (Vata), Madhya (Pitta), and Antya (Kapha), corresponding to the classical tridosha framework found in traditional Indian thought more broadly. Each nakshatra is assigned to one of these three Nadi categories, and this koota compares the Nadi of the groom's birth nakshatra to that of the bride's.
+
+The scoring rule is binary and comparatively simple relative to other kootas: if the groom and bride fall into different Nadi categories, the full 8 points are awarded. If both partners share the same Nadi category, the score is 0, and this condition is specifically named Nadi Dosha. Because same-Nadi pairing is a relatively common occurrence (roughly one-third of random nakshatra pairings would statistically fall into the same category), Nadi Dosha is one of the most frequently encountered concerns in traditional matchmaking practice.
+
+Traditionally, Nadi compatibility (or its absence) is associated primarily with the physiological and genetic harmony of the couple, and by extension with the health, vitality, and wellbeing of future children. The underlying classical rationale draws on the same tridosha-based framework used in traditional Indian medicine, where matching Nadi types are thought to indicate an excess of shared constitutional traits that classical tradition associates with reduced complementary balance between partners, particularly relevant to conception and progeny.
+
+Because Nadi carries the single highest point value in the system, Nadi Dosha is traditionally treated with particular seriousness — a same-Nadi pairing subtracts a full 8 points at once, which can meaningfully depress the total score even when every other koota scores well. However, classical tradition also describes a number of recognized exceptions (traditionally called Nadi Dosha Pariharas) under which a same-Nadi pairing may be considered less concerning — for example, when the specific nakshatras or signs involved differ in certain traditionally defined ways, or when other strong supportive factors are present elsewhere in both charts. As with Bhakoot Dosha, traditional practice generally recommends that a flagged Nadi Dosha be reviewed carefully on its own merits — including whether any classical exception applies — rather than being treated as an automatic disqualification, though it remains, by traditional convention, one of the most closely scrutinized outcomes in the entire Guna Milan process.
