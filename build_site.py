@@ -342,7 +342,9 @@ def business_band() -> str:
           <span class="now">{plan.price_inr_year_display}<span class="per">&nbsp;/ year</span></span>
           <span class="save-badge">SAVE {plan.annual_savings_display} &mdash;
             {plan.annual_discount_percent}% OFF</span>
-        </div>"""
+        </div>
+        <div class="price-usd">about {plan.price_usd_year_display} per year
+          &middot; billed annually</div>"""
 
     return f"""<div class="business-band">
   <div class="mandala" aria-hidden="true"

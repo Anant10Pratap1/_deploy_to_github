@@ -143,6 +143,14 @@ class Plan:
         return f"${self.price_usd_month:,.2f}"
 
     @property
+    def price_usd_year(self) -> float:
+        return inr_to_usd(self.price_inr_year)
+
+    @property
+    def price_usd_year_display(self) -> str:
+        return f"${self.price_usd_year:,.2f}"
+
+    @property
     def price_inr_year_full(self) -> int:
         """12 months at the monthly rate, before the annual discount."""
         return self.price_inr_month * 12
