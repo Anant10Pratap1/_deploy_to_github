@@ -31,7 +31,12 @@ Hora Shastra.
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
+
+try:                                    # optional: high-precision core
+    from jyotish import precision as _prec
+except Exception:                       # pragma: no cover
+    _prec = None
 
 
 # ======================================================================
@@ -70,6 +75,33 @@ def greenwich_mean_sidereal_time(julian_day_ut: float) -> float:
     )
 
     return norm360(gmst)
+
+
+def apparent_sidereal_and_obliquity(
+    julian_day_ut: float,
+    julian_day_tt: float,
+) -> Tuple[float, float, bool]:
+    """
+    (Greenwich apparent sidereal time, true obliquity, precise?) - IAU 2006
+    GMST + nutation, true obliquity = mean + nutation in obliquity.
+    Falls back to the mean values (Meeus) if jyotish.precision is absent.
+    """
+
+    if _prec is not None:
+        try:
+            return (
+                _prec.gast(julian_day_ut, julian_day_tt),
+                _prec.true_obliquity(julian_day_tt),
+                True,
+            )
+        except Exception:
+            pass
+
+    return (
+        greenwich_mean_sidereal_time(julian_day_ut),
+        mean_obliquity(julian_day_tt),
+        False,
+    )
 
 
 def ecliptic_to_equatorial(
@@ -223,11 +255,11 @@ def chart_angles(
     function stays the single source of truth for the Lagna.
     """
 
-    gmst = greenwich_mean_sidereal_time(julian_day_ut)
+    gmst, obliquity, _precise = apparent_sidereal_and_obliquity(
+        julian_day_ut, julian_day_tt,
+    )
 
     lst = norm360(gmst + longitude_east)
-
-    obliquity = mean_obliquity(julian_day_tt)
 
     # Midheaven: the ecliptic point on the local meridian.
     # RA of the MC is the local sidereal time, and beta = 0, so

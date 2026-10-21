@@ -114,12 +114,58 @@ def calculate_birth_chart(
             "message": str(error),
         })
 
+    deep_text = ""
+    try:
+        import deep
+        deep_text = deep.facts_block(chart)
+        if deep_text and chart.get("chart_id"):
+            deep_text = (
+                f"\n\nchart_id: {chart['chart_id']} (pass it to report_lookup "
+                "for follow-up questions about this person)\n\n"
+                "RULE-BASED DEEP ANALYSIS (strengths, traits, career and "
+                "relationship factors, dated timing windows - quote dates "
+                "exactly; timing is a traditional indication, not a "
+                "certainty):\n\n" + deep_text
+            )
+    except Exception:
+        deep_text = ""
+
     return (
         "STATUS: ok\n"
         "These values are CALCULATED. Reproduce them exactly; never "
         "invent or adjust an astronomical value.\n\n"
         + report_builder.build_facts_block(chart)
+        + deep_text
     )
+
+
+@tool
+def report_lookup(chart_id: str, question: str) -> str:
+    """Look up facts in ONE person's own generated report (traits, dominant
+    planets, career and relationship factors, dasha periods and the dated
+    timing windows for career, marriage, wealth, relocation, study).
+
+    Use this when the user asks about THEIR OWN chart and a chart_id is
+    known from the conversation. Answer only from what it returns.
+
+    Args:
+        chart_id: the 16-character id shown in the grounding block.
+        question: what the user wants to know, in their own words.
+    """
+
+    try:
+        from rag import chart_index
+        block = chart_index.grounding_block(chart_id, question)
+    except Exception as error:
+        return json.dumps({"status": "error", "message": str(error)})
+
+    if not block:
+        return json.dumps({
+            "status": "unknown_chart_id",
+            "message": "No report is stored for that chart_id; ask the user to generate their report again.",
+        })
+
+    return "STATUS: ok\n" + block
 
 
 @tool
@@ -381,6 +427,7 @@ def build_tools() -> List[Any]:
         check_marriage_compatibility,
         get_horoscope,
         lookup_reference,
+        report_lookup,
     ]
 
     seen = {
@@ -388,6 +435,7 @@ def build_tools() -> List[Any]:
         "check_marriage_compatibility",
         "get_horoscope",
         "lookup_reference",
+        "report_lookup",
     }
 
     try:
@@ -552,7 +600,7 @@ def _as_text(content: Any) -> str:
     return str(content or "")
 
 
-def rag_grounded_message(message: str) -> str:
+def rag_grounded_message(message: str, chart_id: str | None = None) -> str:
     """
     Fold classical-reference grounding into the user's own turn, so the
     agent answers from the Sanatan Drishti corpus BY DEFAULT rather than
@@ -572,11 +620,31 @@ def rag_grounded_message(message: str) -> str:
     current message text does not ("tell me more about that yoga").
     """
 
+    # The person's OWN report, when the browser sent its chart_id: this is
+    # the primary source for any question about them, ahead of the
+    # general corpus below.
+    personal = ""
+    if chart_id:
+        try:
+            from rag import chart_index
+            personal = chart_index.grounding_block(chart_id, message)
+        except Exception:
+            logger.warning("personal RAG failed for a chat turn", exc_info=True)
+
     try:
-        block = rag_retriever.retrieve_block(message, k=4, max_chars=3000)
+        block = rag_retriever.retrieve_block(message, k=4, max_chars=3000 if not personal else 1800)
     except Exception:
         logger.warning("RAG retrieval failed for a chat turn", exc_info=True)
-        return message
+        block = ""
+
+    if personal:
+        return (
+            personal
+            + ("\n\nGeneral classical reference (background only, never overrides the report):\n\n"
+               + block if block else "")
+            + "\n\n---\n\nUser's question: "
+            + message
+        )
 
     if not block:
         return message

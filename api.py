@@ -239,6 +239,9 @@ class ChatRequest(BaseModel):
             "the agent replies in."
         ),
     )
+    # Returned in chart["chart_id"] by /api/report and /api/chart. When
+    # present, the agent answers from THAT person's own generated report.
+    chart_id: str | None = Field(default=None, max_length=16)
 
 
 class ChatResponse(BaseModel):
@@ -274,6 +277,12 @@ class FeedbackRequest(BaseModel):
     company: str | None = None
     feedback: str = Field(..., min_length=1, max_length=4000)
     rating: int = Field(..., ge=1, le=5)
+
+
+class TraitFeedbackRequest(BaseModel):
+    chart_id: str = Field(..., min_length=16, max_length=16)
+    # trait name -> how well the description fits the person, 0.0 .. 1.0
+    ratings: dict[str, float] = Field(..., min_length=1, max_length=20)
 
 
 class MeetingBookingRequest(BaseModel):
@@ -918,7 +927,7 @@ def chat(
     # and prepends it, so every chat turn is grounded by default rather
     # than only when the model happens to call lookup_reference.
     user_content = (
-        agent_graph.rag_grounded_message(request.message)
+        agent_graph.rag_grounded_message(request.message, request.chart_id)
         + languages.instruction(lang)
     )
 
@@ -970,6 +979,58 @@ def chat(
         model=described.get("model"),
         provider=described.get("provider_label") or described.get("provider"),
     )
+
+
+@app.post("/api/trait-feedback", tags=["demo"])
+def trait_feedback(request: TraitFeedbackRequest):
+    """
+    Teach the trait model: the person rates how well each trait fits them.
+
+    Stored as a self-report label against the chart behind `chart_id`
+    (one record per chart_id - a newer submission replaces the older
+    one). It immediately personalises that person's own scores. It only
+    moves the shared model once enough DIFFERENT charts are labelled
+    (see jyotish/traits.py), and a leave-one-out check must show an
+    improvement before any learned feature weight is used.
+    """
+
+    from jyotish import learning, traits
+    from rag import chart_index
+
+    entry = chart_index.get(request.chart_id)
+    chart_snapshot = (entry or {}).get("meta", {}).get("chart")
+
+    if not chart_snapshot:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="That report is no longer available. Generate it again, then rate it.",
+        )
+
+    ratings = {}
+    for name, value in request.ratings.items():
+        if name not in traits.TRAITS:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Unknown trait: {name}",
+            )
+        if not 0.0 <= float(value) <= 1.0:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Rating for {name} must be between 0 and 1.",
+            )
+        ratings[name] = float(value)
+
+    learning.add_label(
+        chart_snapshot, ratings, source="user_feedback",
+        chart_id=request.chart_id,
+    )
+    report = learning.retrain_throttled()
+
+    return {
+        "status": "received",
+        "message": "Thank you - this refines your own scores right away.",
+        "labelled_charts": report.get("n_samples"),
+    }
 
 
 @app.get("/api/agent", tags=["demo"])

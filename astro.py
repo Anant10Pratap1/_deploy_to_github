@@ -534,33 +534,30 @@ def parse_birth_time(time_text):
 
 def find_birth_place(place):
 
-    geolocator = Nominatim(
+    # Cached, retried with back-off on rate limits, and falling back to an
+    # offline gazetteer of major Indian cities (see geocache.py).
+    import geocache
 
-        user_agent=
-        "astro_sanatan_v2"
-    )
+    def _online(text):
 
-    location = geolocator.geocode(
+        geolocator = Nominatim(
 
-        place,
-
-        exactly_one=True,
-
-        timeout=20
-    )
-
-    if location is None:
-
-        raise ValueError(
-            f"Could not locate: {place}"
+            user_agent=
+            "astro_sanatan_v2"
         )
 
-    latitude = float(
-        location.latitude
-    )
+        return geolocator.geocode(
 
-    longitude = float(
-        location.longitude
+            text,
+
+            exactly_one=True,
+
+            timeout=20
+        )
+
+    latitude, longitude, address, approximate = geocache.locate(
+        place,
+        _online,
     )
 
     timezone_finder = (
@@ -591,7 +588,7 @@ def find_birth_place(place):
 
         timezone_name,
 
-        location.address
+        address
     )
 
 
@@ -842,7 +839,32 @@ def calculate_lahiri_ayanamsa(
 ):
 
     """
-    Transparent Lahiri-style approximation.
+    TRUE Lahiri ayanamsa, Swiss-Ephemeris definition (mean ayanamsa from
+    the IAU 2006 precession, plus nutation in longitude), via
+    jyotish.precision.  astropy's GeocentricTrueEcliptic longitudes are
+    referred to the TRUE equinox of date, so subtracting the true
+    ayanamsa lets nutation cancel exactly, as in the Swiss Ephemeris.
+
+    If the jyotish package cannot be imported, the original linear
+    approximation below is used instead (accurate to ~2 arc-seconds near
+    2000, with nutation uncancelled).
+    """
+
+    try:
+        from jyotish import precision as _precision
+        return normalize_degree(_precision.lahiri_true(julian_day_tt))
+    except Exception:
+        pass
+
+    return _calculate_lahiri_ayanamsa_linear(julian_day_tt)
+
+
+def _calculate_lahiri_ayanamsa_linear(
+    julian_day_tt
+):
+
+    """
+    Transparent Lahiri-style approximation (fallback).
 
     This is NOT being presented as equivalent to a dedicated
     Swiss Ephemeris Lahiri calculation.
@@ -980,6 +1002,18 @@ def calculate_rahu(
 
         + (T ** 3) / 450000.0
     )
+
+    # The series above is referred to the MEAN equinox of date. Planet
+    # longitudes from astropy are referred to the TRUE equinox, and the
+    # ayanamsa now subtracted is the TRUE one, so the node is moved to
+    # the true equinox by adding nutation in longitude; the nutation
+    # then cancels and the sidereal node is exactly mean node - mean
+    # ayanamsa.
+    try:
+        from jyotish import precision as _precision
+        rahu += _precision.nutation(julian_day_tt)[0]
+    except Exception:
+        pass
 
     return normalize_degree(
         rahu

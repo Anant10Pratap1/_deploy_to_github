@@ -533,6 +533,7 @@
   var runStat  = document.getElementById("run-status");
 
   var history  = [];       // sent back so the agent keeps context
+  var chartId  = null;     // id of the report the chat should answer from
   var lastChart = null;
   var busy     = false;
 
@@ -869,7 +870,7 @@
     fetch("/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: text, history: history.slice(-16), language: chatLang })
+      body: JSON.stringify({ message: text, history: history.slice(-16), language: chatLang, chart_id: chartId })
     }).then(function (r) {
       return r.ok ? r.json() : fail(r);
     }).then(function (data) {
@@ -1255,6 +1256,7 @@
     }).then(function (r) {
       return r.ok ? r.json() : fail(r);
     }).then(function (chart) {
+      if (chart && chart.chart_id) { chartId = chart.chart_id; }
       renderChart(chart);
       runStat.textContent = "Calculated.";
       showTab("chart");
@@ -1305,7 +1307,11 @@
 
       view("report").innerHTML = head + '<div class="prose">' + body + "</div>";
 
-      if (data.chart) { renderChart(data.chart); showTab("report"); }
+      if (data.chart) {
+        if (data.chart.chart_id) { chartId = data.chart.chart_id; }
+        renderChart(data.chart); showTab("report");
+        renderTeachPanel(data.chart);
+      }
 
       runStat.textContent = "Reading complete.";
 
@@ -1317,6 +1323,56 @@
       button.disabled = false;
     });
   });
+
+
+  // ------------------------------------------------------------------
+  // TEACH THE MODEL - the person rates how well each trait fits them
+  // ------------------------------------------------------------------
+
+  var FIT_CHOICES = [
+    ["", "No rating"], ["0.05", "Not me"], ["0.3", "A little"],
+    ["0.55", "Somewhat"], ["0.8", "Mostly me"], ["0.95", "Exactly me"]
+  ];
+
+  function renderTeachPanel(chart) {
+    var deep = chart && chart.deep;
+    if (!deep || !deep.traits || !chart.chart_id) { return; }
+    var rows = "";
+    Object.keys(deep.traits).forEach(function (key) {
+      var t = deep.traits[key];
+      var opts = FIT_CHOICES.map(function (c) {
+        return '<option value="' + c[0] + '">' + esc(c[1]) + "</option>";
+      }).join("");
+      rows += '<tr><td>' + esc(t.label) + " <small>(model: " + esc(t.band) +
+        ")</small></td><td><select data-trait=\"" + esc(key) + '">' + opts +
+        "</select></td></tr>";
+    });
+    var box = document.createElement("div");
+    box.className = "note note-info";
+    box.innerHTML = "<strong>Help the model learn.</strong> Rate how well each " +
+      "description fits you. Your ratings refine your own scores immediately; " +
+      "they change the shared model only after enough different people have " +
+      "rated their charts, and only if that measurably improves its accuracy." +
+      '<table style="margin-top:.6rem;width:100%">' + rows + "</table>" +
+      '<button type="button" class="btn" id="teach-send" style="margin-top:.6rem">' +
+      'Send my ratings</button> <span id="teach-stat"></span>';
+    view("report").appendChild(box);
+    document.getElementById("teach-send").addEventListener("click", function () {
+      var ratings = {};
+      box.querySelectorAll("select[data-trait]").forEach(function (sel) {
+        if (sel.value !== "") { ratings[sel.getAttribute("data-trait")] = parseFloat(sel.value); }
+      });
+      var stat = document.getElementById("teach-stat");
+      if (!Object.keys(ratings).length) { stat.textContent = "Pick at least one rating."; return; }
+      fetch("/api/trait-feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chart_id: chart.chart_id, ratings: ratings })
+      }).then(function (r) { return r.ok ? r.json() : fail(r); })
+        .then(function (d) { stat.textContent = d.message || "Thank you."; })
+        .catch(function (e) { stat.textContent = e.message; });
+    });
+  }
 
   // ------------------------------------------------------------------
   // HOROSCOPE

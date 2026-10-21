@@ -28,6 +28,7 @@ from typing import Any, Dict, List
 from langchain_core.messages import HumanMessage, SystemMessage
 
 import astro_service
+import deep
 import languages
 import llm_provider
 import plans
@@ -207,6 +208,9 @@ def generate_report(
 
     facts = report_builder.build_facts_block(chart)
 
+    # Rule-based deep analysis (computed in Python, like the facts above).
+    deep_facts = deep.facts_block(chart, include_timing=plan.technical_chart)
+
     # RAG: reference material from the self-authored corpus in rag/docs/,
     # selected from what THIS chart actually calculated (its dasha lord,
     # its named yogas, its numerology numbers, ...). This grounds the
@@ -245,7 +249,19 @@ def generate_report(
                     "CALCULATED CHART FACTS\n"
                     "======================\n\n"
                     f"{facts}"
-                    f"{reference_section}\n\n"
+                    + (
+                        "\n\n======================\n\n"
+                        "RULE-BASED DEEP ANALYSIS (computed by Python from the "
+                        "chart: strengths, traits, natal career/relationship factors "
+                        "and dasha+transit timing windows). Use it for the Career, "
+                        "Relationships and Future parts of the reading. Quote every "
+                        "date window exactly as written; never create a date that is "
+                        "not here; present timing as traditional indications, not "
+                        "certainties.\n\n"
+                        f"{deep_facts}"
+                        if deep_facts else ""
+                    )
+                    + f"{reference_section}\n\n"
                     "======================\n\n"
                     f"Write the short reading for "
                     f"{chart['birth_profile']['name']} using only these "
@@ -263,8 +279,27 @@ def generate_report(
     if plan.kundli:
         parts.append(report_builder.build_kundli_section(chart))
 
+    deep_md = deep.markdown_section(chart, include_timing=plan.technical_chart)
+    if deep_md:
+        parts.append(deep_md)
+
     if plan.technical_chart:
         parts.append(report_builder.build_technical_section(chart))
+
+    # Index the finished report with the deep sections, so the chatbot can
+    # answer from THIS person's report (chart_id travels back to /chat).
+    try:
+        if chart.get("chart_id") and chart.get("deep"):
+            from rag import chart_index
+            chart_index.register(
+                chart["chart_id"],
+                [s for s in chart["deep"]["sections"]
+                 if plan.technical_chart or not s["id"].startswith("timing_")],
+                report_markdown="\n\n".join([reading] + ([deep_md] if deep_md else [])),
+                meta=(chart_index.get(chart["chart_id"]) or {}).get("meta"),
+            )
+    except Exception:
+        pass
 
     locked = [
         section for section in plans.ALL_SECTIONS

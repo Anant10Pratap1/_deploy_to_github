@@ -7,3 +7,7 @@ venv/
 .DS_Store
 # The key is injected at run time via env_file, never copied into the image.
 .env
+
+# scratch/backup folders: never part of the image
+_to_delete/
+_backup_*/

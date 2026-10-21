@@ -359,9 +359,13 @@ def compute_chart(
         birth["longitude"],
     )
 
-    _gmst = angles_module.greenwich_mean_sidereal_time(julian_day)
+    # Apparent sidereal time and true obliquity (IAU 2006 + nutation);
+    # the ayanamsa above is the matching TRUE Lahiri value, so the
+    # Ascendant and the planets share one consistent reference frame.
+    _gmst, _obliquity, _precise = angles_module.apparent_sidereal_and_obliquity(
+        julian_day, julian_day_tt,
+    )
     _lst = angles_module.norm360(_gmst + birth["longitude"])
-    _obliquity = angles_module.mean_obliquity(julian_day_tt)
 
     tropical_ascendant = angles_module.ascendant_tropical(
         _lst,
@@ -514,7 +518,12 @@ def compute_chart(
 
         "meta": {
             "engine": "astro.py (astropy builtin ephemeris)",
-            "ayanamsa_system": "Lahiri (sidereal)",
+            "ayanamsa_system": "Lahiri (sidereal, true ayanamsa - Swiss Ephemeris definition)",
+            "precision": {
+                "sidereal_time": "IAU 2006 GMST + nutation (apparent)",
+                "obliquity": "IAU 2006 mean + IAU 1980 nutation (true)",
+                "nutation_series": "IAU 1980, 63 terms",
+            },
             "house_system": "Whole sign",
             "dasha_system": "Vimshottari (Moon nakshatra)",
             "generated_at": datetime.now(timezone.utc),
@@ -605,6 +614,16 @@ def compute_chart(
     # every yoga here is checked against this chart's actual positions,
     # never a fixed list shown to every customer.
     chart["yogas"] = yoga_detection.compute_yogas(chart)
+
+    # Deep analysis (strengths, traits, career/relationship factors, dasha +
+    # transit timing windows) and the per-person RAG registration. This is
+    # an addition: it never raises, and the chart above is complete without it.
+    try:
+        import deep
+        deep.attach(chart)
+    except Exception:
+        import logging
+        logging.getLogger("sanatan_drishti.deep").exception("deep analysis unavailable")
 
     return chart
 
