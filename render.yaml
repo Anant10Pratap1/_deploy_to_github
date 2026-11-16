@@ -16,12 +16,20 @@ services:
     healthCheckPath: /api/health
 
     envVars:
-      # Behind Render's load balancer every request arrives from the
-      # same internal address. Without this the free-plan quota would
-      # count every visitor in the world as one person, and the third
-      # report ever generated would be the last.
-      - key: FORWARDED_ALLOW_IPS
-        value: "*"
+      # Render is public by definition. The app also detects Render's own
+      # RENDER=true, but saying it here keeps the admin-token length rule
+      # and the quota identity checks on from the very first deploy
+      # (Stage 1 finding C1: a fresh deploy used to be treated as
+      # localhost until PUBLIC_BASE_URL was typed in).
+      - key: PUBLIC_DEPLOYMENT
+        value: "true"
+
+      # Reverse proxies between the internet and the app. The visitor's
+      # address is the Nth entry from the RIGHT of X-Forwarded-For.
+      # Verify with a real request before raising it above 1; too high
+      # reads a forged entry, too low merges visitors (the safe error).
+      - key: SD_TRUSTED_PROXY_HOPS
+        value: "1"
 
       # The free instance has no disk. This path is ordinary container
       # storage: it works, and it is wiped on every restart and deploy.

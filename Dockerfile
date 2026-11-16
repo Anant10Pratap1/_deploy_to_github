@@ -49,11 +49,12 @@ RUN mkdir -p /data
 # $PORT themselves and ignore EXPOSE.
 ENV PORT=8000
 
-# Which upstream addresses may set X-Forwarded-For. Left at localhost
-# nothing is trusted, which is right on your own machine. A managed
-# host puts its own proxy in front of every request, so there it is set
-# to "*" - the proxy is the only thing that can reach the container.
-ENV FORWARDED_ALLOW_IPS=127.0.0.1
+# Visitor identity is resolved by the app (clientip.py), NOT by uvicorn.
+# uvicorn's --proxy-headers took the LEFTMOST X-Forwarded-For entry,
+# which the visitor writes, so quota could be bypassed with a forged
+# header (Stage 1 finding C1). The app instead reads the Nth entry from
+# the right, where N = SD_TRUSTED_PROXY_HOPS (default 1 when public).
+ENV SD_TRUSTED_PROXY_HOPS=
 
 EXPOSE 8000
 
@@ -65,5 +66,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 CMD uvicorn api:app \
     --host 0.0.0.0 \
     --port "${PORT}" \
-    --proxy-headers \
-    --forwarded-allow-ips "${FORWARDED_ALLOW_IPS}"
+    --no-proxy-headers

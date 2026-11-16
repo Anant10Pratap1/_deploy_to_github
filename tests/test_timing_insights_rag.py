@@ -200,7 +200,11 @@ class InsightsAndRag(unittest.TestCase):
         self.assertIsNotNone(ins)
         cid = eng["chart_id"]
         self.assertRegex(cid, r"^[0-9a-f]{16}$")
-        self.assertEqual(cid, C.chart_id_for("anant", "28-11-1995", "15:10", "bulandshahr"))
+        # Stage 2: the id the browser receives is a random capability, NOT a hash
+        # of the birth data; the deterministic person key is kept server-side.
+        self.assertNotEqual(cid, C.chart_id_for("anant", "28-11-1995", "15:10", "bulandshahr"))
+        self.assertEqual(C.get(cid)["meta"]["person_key"],
+                         C.chart_id_for("anant", "28-11-1995", "15:10", "bulandshahr"))
         block = C.grounding_block(cid, "When will I get the best job, which month and year?")
         self.assertIn(cid, block)
         self.assertIn("Timing - career advancement", block)

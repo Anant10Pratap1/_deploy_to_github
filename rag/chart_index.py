@@ -31,6 +31,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import threading
 import time
 from collections import OrderedDict
@@ -49,9 +50,28 @@ _IDX: Dict[str, Any] = {}
 
 
 def chart_id_for(name: str, dob: str, birth_time: str, place: str) -> str:
-    """Stable 16-hex id from normalised birth data (the same person -> the same id)."""
+    """Stable 16-hex PERSON KEY from normalised birth data (same person -> same key).
+
+    This is server-side bookkeeping only (it de-duplicates the trait-feedback
+    labels so one person cannot count as several charts). It is derived from
+    guessable inputs, so it must NEVER be handed to a browser or accepted as
+    a credential - see new_chart_id() (Stage 1 finding: guessable chart_id).
+    """
     key = "|".join(re.sub(r"\s+", " ", (x or "").strip().lower()) for x in (name, dob, birth_time, place))
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+
+
+person_key_for = chart_id_for
+
+
+def new_chart_id() -> str:
+    """Fresh unguessable 16-hex id for ONE generated report.
+
+    It is a bearer capability: only whoever generated the report receives it,
+    and knowing someone's birth details does not let you compute it. 64 random
+    bits, with the per-visitor request quotas, is not enumerable.
+    """
+    return secrets.token_hex(8)
 
 
 def _dir() -> Optional[Path]:

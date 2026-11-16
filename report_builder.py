@@ -50,6 +50,25 @@ DISPLAY_ORDER = [
 # FORMATTING HELPERS
 # ======================================================================
 
+def _num_text(numerology: Dict[str, Any], kind: str) -> str:
+    """'moolank' | 'bhagyank' | 'name' -> text; never prints 'None (None)'."""
+    import numerology as _n
+
+    if kind == "moolank":
+        return _n.describe(numerology.get("moolank"), numerology.get("moolank_planet"))
+
+    key = "name_number" if kind == "name" else kind
+    root_key = f"{kind}_root"
+    master_key = f"{kind}_is_master"
+
+    return _n.describe(
+        numerology.get(key),
+        numerology.get(f"{kind}_planet"),
+        numerology.get(root_key),
+        bool(numerology.get(master_key)),
+    )
+
+
 def _deg(value: Any, places: int = 2) -> str:
     try:
         return f"{float(value):.{places}f}°"
@@ -254,12 +273,9 @@ def build_facts_block(chart: Dict[str, Any]) -> str:
     lines.append("")
     lines.append("=== NUMEROLOGY (calculated) ===")
     lines.append(
-        f"Moolank {numerology['moolank']} "
-        f"({numerology['moolank_planet']}), "
-        f"Bhagyank {numerology['bhagyank']} "
-        f"({numerology['bhagyank_planet']}), "
-        f"Name number {numerology['name_number']} "
-        f"({numerology['name_planet']})"
+        f"Moolank {_num_text(numerology, 'moolank')}, "
+        f"Bhagyank {_num_text(numerology, 'bhagyank')}, "
+        f"Name number {_num_text(numerology, 'name')}"
     )
     lines.append(f"Dominant graha by engine score: {chart['dominant_planet']}")
 
@@ -635,18 +651,9 @@ def build_technical_section(chart: Dict[str, Any]) -> str:
 
     out.append("### Numerology")
     out.append("")
-    out.append(
-        f"- **Moolank:** {numerology['moolank']} "
-        f"({numerology['moolank_planet']})"
-    )
-    out.append(
-        f"- **Bhagyank:** {numerology['bhagyank']} "
-        f"({numerology['bhagyank_planet']})"
-    )
-    out.append(
-        f"- **Name number:** {numerology['name_number']} "
-        f"({numerology['name_planet']})"
-    )
+    out.append(f"- **Moolank:** {_num_text(numerology, 'moolank')}")
+    out.append(f"- **Bhagyank:** {_num_text(numerology, 'bhagyank')}")
+    out.append(f"- **Name number:** {_num_text(numerology, 'name')}")
     out.append("")
 
     out.append("---")

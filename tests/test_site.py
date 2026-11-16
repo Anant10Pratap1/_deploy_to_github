@@ -1,0 +1,258 @@
+"""
+Stage 2 / Batch D: the web front end.
+
+Covers the Stage 1 findings that were front-end or site-generation faults:
+dead UI calling an endpoint that does not exist (/api/me), a mobile menu that
+toggled open and shut in the same click, stale or placeholder canonical URLs,
+unreadable validation errors, status messages built from unsanitised text, a
+rating widget whose CSS class collided with a decorative one, and a sample page
+that read fields the API does not return.
+
+Pure-Python checks read the files that ship; the JavaScript is executed under
+Node (skipped if Node is missing). Nothing here needs fastapi or astropy.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+sys.path.insert(0, ROOT)
+
+
+import pageserve  # noqa: E402
+
+WEB = Path(ROOT) / "web"
+NODE = shutil.which("node")
+HARNESS = os.path.join(HERE, "js", "harness.js")
+DOM_HARNESS = os.path.join(HERE, "js", "dom_harness.js")
+
+
+def _served_pages():
+    """The page names api.py serves, read from its PAGES list (api.py needs fastapi to import)."""
+    text = (Path(ROOT) / "api.py").read_text(encoding="utf-8")
+    block = re.search(r"^PAGES = \[(.*?)\]", text, re.S | re.M).group(1)
+    return re.findall(r'"([a-z\-]+)"', block)
+
+
+def _js(fn, value):
+    p = subprocess.run([NODE, HARNESS], input=json.dumps({"fn": fn, "inputs": [value]}),
+                       capture_output=True, text=True, timeout=60)
+    if p.returncode != 0:
+        raise RuntimeError(p.stderr)
+    return json.loads(p.stdout)[0]
+
+
+def _dom(scenario):
+    p = subprocess.run([NODE, DOM_HARNESS], input=json.dumps({"scenario": scenario}),
+                       capture_output=True, text=True, timeout=60)
+    if p.returncode != 0:
+        raise RuntimeError(p.stderr)
+    return json.loads(p.stdout)
+
+
+class ServedPages(unittest.TestCase):
+
+    def test_every_served_page_exists(self):
+        for name in _served_pages():
+            with self.subTest(page=name):
+                self.assertTrue((WEB / f"{name}.html").is_file())
+
+    def test_no_dead_endpoint_or_placeholder_in_any_page(self):
+        banned = ["/api/me", "showUpsell", "yourdomain", "sanatandrishti.example",
+                  "onrender.com", "access token"]
+        for name in _served_pages():
+            text = (WEB / f"{name}.html").read_text(encoding="utf-8")
+            for word in banned:
+                with self.subTest(page=name, word=word):
+                    self.assertNotIn(word, text)
+
+    def test_canonical_and_og_url_use_the_token(self):
+        for name in _served_pages():
+            if name in ("admin",):
+                continue
+            text = (WEB / f"{name}.html").read_text(encoding="utf-8")
+            with self.subTest(page=name):
+                m = re.search(r'<link rel="canonical" href="([^"]+)"', text)
+                self.assertIsNotNone(m)
+                self.assertTrue(m.group(1).startswith(pageserve.BASE_TOKEN))
+                self.assertIsNotNone(re.search(
+                    r'<meta property="og:url" content="' + re.escape(pageserve.BASE_TOKEN), text))
+
+    def test_token_is_never_inside_an_executable_script(self):
+        # The CSP allows inline scripts by hash of the file's text; substituting the
+        # token inside one would change its hash and the browser would refuse it.
+        for name in _served_pages():
+            text = (WEB / f"{name}.html").read_text(encoding="utf-8")
+            for m in re.finditer(r"<script(?P<attrs>[^>]*)>(?P<body>.*?)</script>", text, re.S):
+                if "ld+json" in m.group("attrs"):
+                    continue
+                with self.subTest(page=name):
+                    self.assertNotIn(pageserve.BASE_TOKEN, m.group("body"))
+
+    def test_generated_pages_match_the_generator(self):
+        import build_site
+        from site_pages import PAGES
+        for page in PAGES:
+            slug = page["slug"]
+            if slug in build_site.HAND_WRITTEN or slug in build_site.RETIRED:
+                continue
+            with self.subTest(page=slug):
+                self.assertEqual(
+                    (WEB / f"{slug}.html").read_text(encoding="utf-8"),
+                    build_site.render(page),
+                    "web/%s.html is stale: run python build_site.py" % slug)
+
+    def test_one_h1_per_served_page(self):
+        for name in _served_pages():
+            if name == "admin":
+                continue
+            text = (WEB / f"{name}.html").read_text(encoding="utf-8")
+            with self.subTest(page=name):
+                self.assertEqual(len(re.findall(r"<h1\b", text)), 1)
+
+    def test_local_links_point_at_served_pages(self):
+        served = set(_served_pages()) | {""}
+        for name in _served_pages():
+            text = (WEB / f"{name}.html").read_text(encoding="utf-8")
+            for href in re.findall(r'<a [^>]*href="(/[^"#?]*)', text):
+                if href.startswith(("/static/", "/api/", "/v1/", "/docs", "/openapi", "/sitemap", "/robots")):
+                    continue
+                with self.subTest(page=name, href=href):
+                    self.assertIn(href.strip("/").removesuffix(".html"), served)
+
+    def test_report_page_has_no_token_panel_and_has_notes_slot(self):
+        text = (WEB / "report.html").read_text(encoding="utf-8")
+        self.assertIn('id="report-notes"', text)
+        self.assertNotIn("sd_access_token", text)
+
+    def test_sample_page_reads_fields_the_api_returns(self):
+        text = (WEB / "sample.html").read_text(encoding="utf-8")
+        for good in ("house.sign", "house.occupants", "birth_place_entered"):
+            with self.subTest(field=good):
+                self.assertIn(good, text)
+        for bad in ("house.rashi", "house.grahas", "birth_profile.birth_place :"):
+            with self.subTest(field=bad):
+                self.assertNotIn(bad, text)
+
+
+class FeedbackPage(unittest.TestCase):
+
+    def test_rating_widget_does_not_use_the_decorative_stars_class(self):
+        css = (WEB / "app.css").read_text(encoding="utf-8")
+        # app.css defines .stars as an absolutely-positioned decorative layer
+        self.assertRegex(css, r"\.stars\s*\{[^}]*position:\s*absolute")
+        text = (WEB / "feedback.html").read_text(encoding="utf-8")
+        self.assertNotRegex(text, r'class="stars"')
+        self.assertIn('class="rating-stars"', text)
+        self.assertEqual(len(re.findall(r'type="radio" name="rating"', text)), 5)
+
+    def test_every_star_input_has_a_label(self):
+        text = (WEB / "feedback.html").read_text(encoding="utf-8")
+        for i in range(1, 6):
+            with self.subTest(star=i):
+                self.assertIn(f'id="star{i}"', text)
+                self.assertIn(f'for="star{i}"', text)
+
+
+class PageServing(unittest.TestCase):
+
+    def test_substitution(self):
+        out = pageserve.substitute('<a href="__BASE_URL__/faq">x</a>', "https://example.com/")
+        self.assertEqual(out, '<a href="https://example.com/faq">x</a>')
+
+    def test_host_header_cannot_inject_markup(self):
+        hostile = [
+            'http://evil.com"><script>alert(1)</script>',
+            "http://a.com/path", "javascript:alert(1)", "//evil.com", "http://",
+            "http://exa mple.com", "http://a.com\r\nSet-Cookie: x=1", "ftp://a.com",
+            "http://-bad.com", "http://a.com:99999999", "", None,
+            "http://user:pw@evil.com", "http://a.com'onmouseover='x",
+        ]
+        for h in hostile:
+            with self.subTest(host=h):
+                self.assertEqual(pageserve.safe_base(h), pageserve.DEFAULT_BASE)
+
+    def test_good_origins_pass(self):
+        for h, want in [("https://sanatan-drishti.onrender.com/", "https://sanatan-drishti.onrender.com"),
+                        ("http://localhost:8000", "http://localhost:8000"),
+                        ("https://sanatandrishti.com", "https://sanatandrishti.com"),
+                        ("http://127.0.0.1:8000/", "http://127.0.0.1:8000")]:
+            with self.subTest(host=h):
+                self.assertEqual(pageserve.safe_base(h), want)
+
+    def test_cache_rereads_a_changed_file_and_is_bounded(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "x.html"
+            p.write_text("A __BASE_URL__", encoding="utf-8")
+            c = pageserve.PageCache()
+            self.assertEqual(c.render(p, "https://a.com"), "A https://a.com")
+            self.assertEqual(c.render(p, "https://b.com"), "A https://b.com")
+            time.sleep(0.01)
+            p.write_text("B __BASE_URL__ longer", encoding="utf-8")
+            self.assertEqual(c.render(p, "https://a.com"), "B https://a.com longer")
+            for i in range(200):
+                c.render(p, f"https://h{i}.example")
+            self.assertLessEqual(len(c._items), pageserve.PageCache.MAX_ENTRIES)
+
+    def test_served_index_has_no_token_left_after_substitution(self):
+        for name in _served_pages():
+            text = (WEB / f"{name}.html").read_text(encoding="utf-8")
+            with self.subTest(page=name):
+                self.assertNotIn(pageserve.BASE_TOKEN, pageserve.substitute(text, "https://x.example"))
+
+
+@unittest.skipUnless(NODE, "node not installed")
+class BrowserCode(unittest.TestCase):
+
+    def test_mobile_nav_is_idempotent(self):
+        r = _dom("nav_twice")
+        self.assertEqual(r["listeners"], 1)
+        self.assertTrue(r["open"])
+        self.assertEqual(r["expanded"], "true")
+        self.assertFalse(r["openAfterSecond"])
+
+    def test_status_messages_are_sanitized(self):
+        r = _dom("say_sanitizes")
+        self.assertNotIn("onerror", r["html"])
+        self.assertNotIn("<img", r["html"])
+        self.assertNotIn("<script", r["html"])
+        self.assertIn("<strong>ok</strong>", r["html"])
+        self.assertIn('class="spinner"', r["html"])
+        self.assertEqual(r["className"], "status err")
+
+    def test_birth_date_limits(self):
+        r = _dom("date_limits")
+        self.assertEqual(r["a"]["min"], "1900-01-01")
+        self.assertEqual(r["a"]["max"], r["today"])
+        self.assertEqual(r["b"]["min"], "1950-01-01")        # existing limits are kept
+        self.assertEqual(r["b"]["max"], "2000-01-01")
+
+    def test_validation_errors_become_sentences(self):
+        detail = [{"loc": ["body", "date_of_birth"], "msg": "Field required", "type": "missing"},
+                  {"loc": ["body", "birth_place"], "msg": "String should have at least 2 characters"}]
+        text = _js("formatDetail", detail)
+        self.assertEqual(text, "Date of birth: Field required. "
+                               "Place of birth: String should have at least 2 characters")
+
+    def test_other_detail_shapes(self):
+        for value, want in [("plain text", "plain text"),
+                            ({"message": "Busy"}, "Busy"),
+                            ([], "[]"),
+                            (["just a string"], "just a string"),
+                            ([{"msg": "no loc"}], "no loc"),
+                            ([{"loc": ["body", "some_field"]}], "some field: is not valid")]:
+            with self.subTest(value=str(value)):
+                self.assertEqual(_js("formatDetail", value), want)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -181,18 +181,7 @@ PLANET_THEMES = {
 # NUMEROLOGY PLANETARY ASSOCIATIONS
 # ======================================================================
 
-NUMBER_PLANET = {
-
-    1: "Sun",
-    2: "Moon",
-    3: "Jupiter",
-    4: "Rahu",
-    5: "Mercury",
-    6: "Venus",
-    7: "Ketu",
-    8: "Saturn",
-    9: "Mars",
-}
+from numerology import NUMBER_PLANET  # noqa: E402  (moved: pure, unit-tested)
 
 
 # ======================================================================
@@ -416,35 +405,9 @@ def angular_separation(
     return float(result)
 
 
-def reduce_number(number):
-
-    number = abs(
-        int(number)
-    )
-
-    while (
-        number > 9
-        and number not in [11, 22, 33]
-    ):
-
-        number = sum(
-            int(x)
-            for x in str(number)
-        )
-
-    return number
+from numerology import reduce_number, digit_sum  # noqa: E402,F401  (moved: pure, unit-tested)
 
 
-def digit_sum(text):
-
-    return sum(
-
-        int(x)
-
-        for x in text
-
-        if x.isdigit()
-    )
 
 
 # ======================================================================
@@ -708,126 +671,7 @@ def create_birth_data(
 # NUMEROLOGY
 # ======================================================================
 
-def calculate_numerology(
-
-    name,
-
-    birth_datetime
-):
-
-    # --------------------------------------------------------------
-    # MOOLANK
-    # --------------------------------------------------------------
-
-    moolank = reduce_number(
-
-        birth_datetime.day
-    )
-
-    # --------------------------------------------------------------
-    # BHAGYANK
-    # --------------------------------------------------------------
-
-    date_string = (
-
-        f"{birth_datetime.day:02d}"
-        f"{birth_datetime.month:02d}"
-        f"{birth_datetime.year:04d}"
-    )
-
-    bhagyank = reduce_number(
-
-        digit_sum(
-            date_string
-        )
-    )
-
-    # --------------------------------------------------------------
-    # NAME NUMBER
-    # --------------------------------------------------------------
-
-    chaldean = {
-
-        "A": 1,
-        "I": 1,
-        "J": 1,
-        "Q": 1,
-        "Y": 1,
-
-        "B": 2,
-        "K": 2,
-        "R": 2,
-
-        "C": 3,
-        "G": 3,
-        "L": 3,
-        "S": 3,
-
-        "D": 4,
-        "M": 4,
-        "T": 4,
-
-        "E": 5,
-        "H": 5,
-        "N": 5,
-        "X": 5,
-
-        "U": 6,
-        "V": 6,
-        "W": 6,
-
-        "O": 7,
-        "Z": 7,
-
-        "F": 8,
-        "P": 8,
-    }
-
-    total = 0
-
-    for character in name.upper():
-
-        if character in chaldean:
-
-            total += chaldean[
-                character
-            ]
-
-    name_number = (
-
-        reduce_number(total)
-
-        if total > 0
-
-        else None
-    )
-
-    return {
-
-        "moolank":
-            moolank,
-
-        "bhagyank":
-            bhagyank,
-
-        "name_number":
-            name_number,
-
-        "moolank_planet":
-            NUMBER_PLANET.get(
-                moolank
-            ),
-
-        "bhagyank_planet":
-            NUMBER_PLANET.get(
-                bhagyank
-            ),
-
-        "name_planet":
-            NUMBER_PLANET.get(
-                name_number
-            ),
-    }
+from numerology import calculate_numerology  # noqa: E402,F401  (moved; fixes master-number planets)
 
 
 # ======================================================================
@@ -1280,67 +1124,38 @@ def calculate_planet(
 # ======================================================================
 
 def calculate_ascendant(
-
     astropy_time,
-
     latitude,
-
     longitude
 ):
+    """
+    Tropical ecliptic longitude of the Ascendant (the rising point).
 
-    gst = astropy_time.sidereal_time(
+    Stage 2 correction (Stage 1 finding): this function used to negate both
+    arguments of atan2 and so returned the DESCENDANT, exactly 180 degrees
+    away, at every latitude and sidereal time. The web service had worked
+    around it with its own copy of the formula (angles.py); the command-line
+    tool in this file still printed the wrong Lagna. There is now a single
+    implementation - angles.ascendant_tropical(), checked against four cases
+    that follow from geometry alone - and this function delegates to it, using
+    the same apparent sidereal time and true obliquity as the service.
+    """
 
-        "apparent",
+    import angles
 
-        "greenwich"
+    gmst, obliquity, _precise = angles.apparent_sidereal_and_obliquity(
+        float(astropy_time.jd),
+        float(astropy_time.tt.jd),
     )
 
-    gst_deg = float(
-
-        gst.to_value(
-            u.deg
-        )
-    )
-
-    lst_deg = normalize_degree(
-
-        gst_deg
-        + longitude
-    )
-
-    epsilon = np.radians(
-        23.4392911
-    )
-
-    phi = np.radians(
-        latitude
-    )
-
-    theta = np.radians(
-        lst_deg
-    )
-
-    y = -np.cos(theta)
-
-    x = (
-
-        np.sin(theta)
-        * np.cos(epsilon)
-
-        + np.tan(phi)
-        * np.sin(epsilon)
-    )
-
-    ascendant = np.degrees(
-
-        np.arctan2(
-            y,
-            x
-        )
-    )
+    local_sidereal_time = normalize_degree(gmst + longitude)
 
     return normalize_degree(
-        ascendant
+        angles.ascendant_tropical(
+            local_sidereal_time,
+            latitude,
+            obliquity
+        )
     )
 
 

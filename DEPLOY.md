@@ -364,3 +364,22 @@ In order. Do not skip the first one.
 | After Route B Part 4 | same URL, correct SEO, ready for Search Console |
 | Keeps its settings? | not until Part 5 item 1 |
 | Cost so far | ₹0 |
+
+---
+
+## Part 6 — Operating it (added in Stage 2)
+
+* **Persistence.** The free Render instance has no disk: everything in the database is lost on every
+  restart and deploy. Before issuing API keys to a customer use `render.persistent.example.yaml`
+  (paid instance + disk mounted at `/data`) or an external database.
+* **Backup / check / prune** (run in the Render shell, or locally):
+  `python store.py check`, `python store.py backup /data/backups/<name>.db`,
+  `python store.py prune 400` (dry run; add `--yes` to delete old usage rows only).
+* **CI.** `.github/workflows/ci.yml` runs the full test suite, rebuilds the generated pages and fails
+  if they are stale, scans for committed credentials, and builds the Docker image. It never deploys.
+* **Pinning dependencies.** Open a green CI run, download the `resolved-requirements` artifact,
+  commit it as `requirements.lock`, and change the Dockerfile's `pip install -r requirements.txt` to
+  use it. Until then builds take whatever versions are newest.
+* **Page addresses.** Pages carry `__BASE_URL__`; the server fills in `PUBLIC_BASE_URL` (or the
+  request's own host) when it serves them, so changing the domain needs no rebuild.
+* Full status and open items: `docs/BUG_REGISTER_STAGE2.md`, `docs/PRODUCTION_READINESS.md`.

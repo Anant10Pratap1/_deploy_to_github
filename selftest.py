@@ -120,38 +120,40 @@ def test_ascendant_formula():
             one,
         )
 
-    def opposite():
-        """astro.py's version must be exactly 180 degrees away."""
-        import math
+    def engine_matches():
+        """
+        Stage 2: astro.calculate_ascendant (used by the command-line tool)
+        must now equal the service's corrected formula. The old check
+        re-implemented the buggy expression inline and never called the
+        real function, so it could not have caught a regression.
+        """
+        import astro
 
-        eps = 23.4392911
+        class _TT:
+            def __init__(self, jd):
+                self.jd = jd
 
-        for lst, latitude in [(37.0, 26.8), (210.0, -12.5), (300.0, 51.5)]:
+        class _Time:
+            """Just enough of an astropy Time for calculate_ascendant."""
+            def __init__(self, jd_ut):
+                self.jd = jd_ut
+                self.tt = _TT(jd_ut + 69.2 / 86400.0)
 
-            correct = angles.ascendant_tropical(lst, latitude, eps)
+        for jd_ut, latitude, longitude in [
+            (2460000.25, 26.8, 80.9), (2451545.0, -12.5, -77.0),
+            (2440587.5, 51.5, 0.0), (2469807.3, 28.6, 77.2),
+        ]:
+            t = _Time(jd_ut)
+            gmst, eps, _ = angles.apparent_sidereal_and_obliquity(t.jd, t.tt.jd)
+            lst = angles.norm360(gmst + longitude)
+            want = angles.ascendant_tropical(lst, latitude, eps)
+            got = astro.calculate_ascendant(t, latitude, longitude)
+            diff = abs((got - want + 180.0) % 360.0 - 180.0)
+            _assert(diff < 1e-9,
+                    f"astro.calculate_ascendant is {diff:.6f} deg from the "
+                    f"verified formula at JD {jd_ut}")
 
-            theta = math.radians(lst)
-            phi = math.radians(latitude)
-            e = math.radians(eps)
-
-            engine = angles.norm360(
-                math.degrees(
-                    math.atan2(
-                        -math.cos(theta),
-                        math.sin(theta) * math.cos(e)
-                        + math.tan(phi) * math.sin(e),
-                    )
-                )
-            )
-
-            difference = (engine - correct) % 360.0
-
-            _assert(
-                abs(difference - 180.0) < 1e-9,
-                f"expected a 180 deg offset, found {difference:.6f}",
-            )
-
-    check("astro.calculate_ascendant is exactly 180° off", opposite)
+    check("astro.calculate_ascendant agrees with the verified formula", engine_matches)
 
 
 # ======================================================================
@@ -737,16 +739,17 @@ def test_deployment():
         "CMD uvicorn" in dockerfile and 'CMD ["uvicorn"' not in dockerfile
     ))
 
-    check("Dockerfile reads proxy headers", lambda: _assert(
-        # Behind a load balancer request.client.host is the balancer.
-        # Without this every visitor counts as the same person and the
-        # third free report ever generated is the last one.
-        "--proxy-headers" in dockerfile
-        and "--forwarded-allow-ips" in dockerfile
+    check("uvicorn does not trust forwarded headers itself", lambda: _assert(
+        # Stage 2 (C1): uvicorn's proxy-headers mode took the leftmost,
+        # visitor-controlled X-Forwarded-For entry. Identity is now
+        # resolved in clientip.py from the right-hand, proxy-written side.
+        "--no-proxy-headers" in dockerfile
+        and "--forwarded-allow-ips" not in dockerfile
+        and "--proxy-headers" not in dockerfile.replace("--no-proxy-headers", "")
     ))
 
-    check("proxy trust is closed by default", lambda: _assert(
-        "ENV FORWARDED_ALLOW_IPS=127.0.0.1" in dockerfile
+    check("proxy hops are configured, not assumed", lambda: _assert(
+        "SD_TRUSTED_PROXY_HOPS" in dockerfile
     ))
 
     compose = (here / "docker-compose.yml").read_text(encoding="utf-8")
@@ -788,8 +791,10 @@ def test_deployment():
                     for marker in ("AIza", "sd_live_", "rzp_live", "rzp_test"))
     ))
 
-    check("render.yaml sets FORWARDED_ALLOW_IPS", lambda: _assert(
-        "FORWARDED_ALLOW_IPS" in render
+    check("render.yaml declares itself public and sets proxy hops", lambda: _assert(
+        "key: PUBLIC_DEPLOYMENT" in render
+        and "key: SD_TRUSTED_PROXY_HOPS" in render
+        and "key: FORWARDED_ALLOW_IPS" not in render
     ))
 
     # ---- the admin panel on a public address ----
@@ -823,8 +828,9 @@ def test_deployment():
               < go_public.index("docker compose --profile public up")
           ))
 
-    check("_GO_PUBLIC lets the app see real visitor addresses",
-          lambda: _assert("set FORWARDED_ALLOW_IPS=*" in go_public))
+    check("_GO_PUBLIC tells the app how many proxies are in front",
+          lambda: _assert("set SD_TRUSTED_PROXY_HOPS=1" in go_public
+                          and "set FORWARDED_ALLOW_IPS=*" not in go_public))
 
     check("_GO_PUBLIC replaces a weak admin token before exposing it",
           lambda: _assert(

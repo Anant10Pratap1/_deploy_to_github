@@ -15,20 +15,77 @@ load_dotenv()
 
 
 # ----------------------------------------------------------------------
+# Placeholder detection (Stage 2, security fix C3)
+# ----------------------------------------------------------------------
+#
+# .env.example ships readable placeholder text. A copied example must
+# never be accepted as a real credential: "change-me-to-something-long-
+# and-random" is 38 characters, so a length check alone waved it through
+# as a strong admin token.
+
+_PLACEHOLDER_MARKERS = (
+    "change-me", "changeme", "change_me", "your-", "your_", "yourdomain",
+    "example", "replace-me", "replace_me", "placeholder", "paste-here",
+    "xxxx", "<", ">", "...",
+)
+_WEAK_EXACT = {
+    "admin", "password", "secret", "token", "test", "demo", "default",
+    "12345678", "123456789", "1234567890", "qwerty", "letmein",
+}
+
+
+def is_placeholder(value) -> bool:
+    """True for empty, template-looking or trivially weak values."""
+    if value is None:
+        return True
+    text = str(value).strip().lower()
+    if not text:
+        return True
+    if text in _WEAK_EXACT:
+        return True
+    return any(marker in text for marker in _PLACEHOLDER_MARKERS)
+
+
+def _clean_secret(value):
+    """Return the value, or None if it is only a template placeholder."""
+    if value is None:
+        return None
+    value = value.strip()
+    return None if is_placeholder(value) else value
+
+
+def _env_number(name: str, default, cast, low=None, high=None):
+    """A numeric env var that can never stop the server booting: junk or out-of-range -> default."""
+    raw = os.getenv(name)
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        value = cast(str(raw).strip())
+    except (TypeError, ValueError):
+        return default
+    if (low is not None and value < low) or (high is not None and value > high):
+        return default
+    return value
+
+
+
+# ----------------------------------------------------------------------
 # Gemini
 # ----------------------------------------------------------------------
 
 # The project historically used GEMINI_API_KEY; GOOGLE_API_KEY is accepted
 # as a fallback because langchain-google-genai also uses that name.
+# A placeholder such as "your-google-ai-studio-key" counts as unset, so
+# the app does not report "configured" and then fail on the first call.
 GEMINI_API_KEY = (
-    os.getenv("GEMINI_API_KEY")
-    or os.getenv("GOOGLE_API_KEY")
+    _clean_secret(os.getenv("GEMINI_API_KEY"))
+    or _clean_secret(os.getenv("GOOGLE_API_KEY"))
 )
 
 # Keep the model the project was already using; override in .env if needed.
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
 
-GEMINI_TEMPERATURE = float(os.getenv("GEMINI_TEMPERATURE", "0.4"))
+GEMINI_TEMPERATURE = _env_number("GEMINI_TEMPERATURE", 0.4, float, 0.0, 2.0)
 
 # Google returns 503 "this model is currently experiencing high demand"
 # on popular models at busy times. Rather than hanging, try these next,
@@ -51,7 +108,23 @@ GEMINI_FALLBACK_MODELS = [
 
 # Per-attempt ceiling, seconds. Keeps one busy model from holding a
 # customer's request open indefinitely.
-GEMINI_TIMEOUT_SECONDS = float(os.getenv("GEMINI_TIMEOUT_SECONDS", "45"))
+GEMINI_TIMEOUT_SECONDS = _env_number("GEMINI_TIMEOUT_SECONDS", 45.0, float, 1.0, 600.0)
+
+# Output-token ceilings (Stage 2). Without an explicit limit each provider
+# applies its own default - Anthropic's adapter silently uses a small one - and
+# a long reading is cut off mid-sentence. 14 sections in Hindi or another Indic
+# script can need several times the tokens of English, hence the generous
+# report ceiling. Chat answers are short by design.
+LLM_MAX_OUTPUT_TOKENS = _env_number("LLM_MAX_OUTPUT_TOKENS", 8192, int, 256, 65536)
+CHAT_MAX_OUTPUT_TOKENS = _env_number("CHAT_MAX_OUTPUT_TOKENS", 1500, int, 64, 16384)
+
+# Wall-clock budget for ONE report across every model and retry. Per-attempt
+# timeouts alone allow models x passes x timeout (about 7 minutes by default).
+LLM_TOTAL_DEADLINE_SECONDS = _env_number("LLM_TOTAL_DEADLINE_SECONDS", 150.0, float, 5.0, 900.0)
+
+# How long an identical report request is answered from memory instead of
+# being paid for again (double-click, refresh, retry after a dropped page).
+REPORT_CACHE_SECONDS = _env_number("REPORT_CACHE_SECONDS", 900, int, 0, 86400)
 
 
 # ----------------------------------------------------------------------
@@ -100,7 +173,14 @@ ADMIN_TOKEN_MIN_LENGTH = 24
 #
 # Left unset, the app falls back to the host the request arrived on,
 # which is what you want while developing.
-PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/") or None
+#
+# Render injects RENDER_EXTERNAL_URL itself, so a Render deploy knows its
+# own address without anyone typing it. A template value such as
+# "https://yourdomain.com" counts as unset.
+PUBLIC_BASE_URL = _clean_secret(
+    os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
+    or os.getenv("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
+) or None
 
 # Set by whatever exposes this server to the internet - a host, or the
 # tunnel started by _GO_PUBLIC.bat. It does not need to know the address,
@@ -108,6 +188,34 @@ PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/") or None
 PUBLIC_DEPLOYMENT = os.getenv("PUBLIC_DEPLOYMENT", "").strip().lower() in (
     "1", "true", "yes", "on"
 )
+
+# Render sets RENDER=true in every service it runs. A deploy there is
+# public by definition, whether or not anyone remembered to say so
+# (Stage 1 finding C1: a fresh Render deploy with neither variable set
+# was treated as localhost).
+ON_RENDER = os.getenv("RENDER", "").strip().lower() in ("1", "true", "yes", "on")
+
+# How many reverse proxies sit between the internet and this process and
+# append to X-Forwarded-For. The visitor's address is then the Nth entry
+# FROM THE RIGHT: the right-hand entries were written by our own proxies,
+# the left-hand ones can be forged by the visitor. 0 = trust nothing and
+# use the socket address. Unset: 1 on a public deployment (one proxy, as
+# on Render and on the Cloudflare tunnel), 0 on a laptop.
+#
+# If Render in fact puts two hops in front, every visitor shares one
+# identity (over-limiting) - the safe direction to be wrong in. Raise it
+# to 2 only after checking real headers.
+def _proxy_hops() -> int:
+    raw = os.getenv("SD_TRUSTED_PROXY_HOPS", "").strip()
+    if raw:
+        try:
+            return max(0, min(5, int(raw)))
+        except ValueError:
+            return 0
+    return 1 if (PUBLIC_DEPLOYMENT or ON_RENDER or PUBLIC_BASE_URL) else 0
+
+
+TRUSTED_PROXY_HOPS = _proxy_hops()
 
 SITE_TAGLINE = os.getenv(
     "SITE_TAGLINE",
@@ -145,16 +253,22 @@ def is_public_deployment() -> bool:
     set by whatever makes the site reachable, regardless of whether the
     address is known yet.
     """
-    return bool(PUBLIC_BASE_URL or PUBLIC_DEPLOYMENT)
+    return bool(PUBLIC_BASE_URL or PUBLIC_DEPLOYMENT or ON_RENDER)
 
 
 def admin_token_is_weak() -> bool:
     """
     True when the admin panel should refuse to open. Never returns or
     logs the token itself - only the verdict.
+
+    A template placeholder ("change-me-...") is refused everywhere, not
+    just on public addresses: a copied .env.example must not open the
+    panel. Length is enforced once the site is public.
     """
     if not ADMIN_TOKEN:
         return False
+    if is_placeholder(ADMIN_TOKEN):
+        return True
     if not is_public_deployment():
         return False
     return len(ADMIN_TOKEN) < ADMIN_TOKEN_MIN_LENGTH
@@ -181,7 +295,7 @@ def public_base_url(request_base: str | None = None) -> str:
 AUTH_ENABLED = os.getenv("AUTH_ENABLED", "false").lower() == "true"
 
 # Reports allowed per identity per day. 0 = unlimited (current behaviour).
-FREE_DAILY_REPORT_LIMIT = int(os.getenv("FREE_DAILY_REPORT_LIMIT", "0"))
+FREE_DAILY_REPORT_LIMIT = _env_number("FREE_DAILY_REPORT_LIMIT", 0, int, low=0, high=100000)
 
 
 def gemini_is_configured() -> bool:

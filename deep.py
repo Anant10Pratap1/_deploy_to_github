@@ -64,11 +64,16 @@ def attach(chart: Dict[str, Any], gender: Optional[str] = None,
         from jyotish import core, insights, learning
         from rag import chart_index
         sections = insights.sections(ins)
-        cid = chart_id_of(chart)
+        # The id sent to the browser is a random per-report capability, NOT a
+        # hash of the birth details (which anyone who knows them could
+        # recompute). The deterministic person key stays server-side, for
+        # de-duplicating feedback labels.
+        cid = chart_index.new_chart_id()
         lite = core.from_engine_chart(chart)
         chart_index.register(cid, sections, meta={
             "generated": datetime.utcnow().isoformat(),
             "chart": learning._chart_snapshot(lite),
+            "person_key": chart_id_of(chart),
         })
         chart["chart_id"] = cid
         chart["deep"] = _plain({
@@ -78,7 +83,8 @@ def attach(chart: Dict[str, Any], gender: Optional[str] = None,
                            "source": v.get("source")} for k, v in ins["traits"].items()},
             "relationship": ins["relationship"],
             "career": {k: ins["career"][k] for k in ("tenth_sign", "tenth_lord", "lean", "ranked_fields")},
-            "forecast": {a: {"label": f["label"], "windows": f["windows"][:4]}
+            "forecast": {a: {"label": f["label"], "windows": f["windows"][:4],
+                             "precision": f.get("precision")}
                          for a, f in ins.get("forecast", {}).items()},
             "birth_time_sensitivity": ins.get("birth_time_sensitivity"),
             "astronomy_audit": ins.get("astronomy_audit"),

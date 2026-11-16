@@ -30,6 +30,7 @@ from astropy.coordinates import EarthLocation
 
 import angles as angles_module
 import astro
+import birthinput
 import kundli
 import yoga_detection
 
@@ -72,20 +73,12 @@ def normalise_date(date_text: str) -> str:
     common slash forms.
     """
 
-    text = (date_text or "").strip().replace("/", "-").replace(".", "-")
-
-    if not text:
-        raise ChartError("Date of birth is required.")
-
-    for fmt in ("%d-%m-%Y", "%Y-%m-%d", "%d-%m-%y"):
-        try:
-            return datetime.strptime(text, fmt).strftime("%d-%m-%Y")
-        except ValueError:
-            continue
-
-    raise ChartError(
-        "Date of birth must look like 14-03-1995 or 1995-03-14."
-    )
+    # Stage 2: validation lives in birthinput.py (pure, unit-tested without
+    # astropy). Two-digit years, future dates and pre-1900 dates are refused.
+    try:
+        return birthinput.parse_birth_date(date_text)
+    except birthinput.InputError as error:
+        raise ChartError(str(error)) from error
 
 
 def normalise_time(time_text: str) -> str:
@@ -267,11 +260,13 @@ def compute_chart(
     and lets genuine engine failures propagate (HTTP 502/500).
     """
 
-    if not (name or "").strip():
-        raise ChartError("Name is required.")
-
-    if not (birth_place or "").strip():
-        raise ChartError("Place of birth is required.")
+    # Reduced to what a name / place contains before anything else sees them:
+    # they are later copied into a language-model prompt (see birthinput).
+    try:
+        name = birthinput.clean_name(name)
+        birth_place = birthinput.clean_place(birth_place)
+    except birthinput.InputError as error:
+        raise ChartError(str(error)) from error
 
     date_text = normalise_date(date_of_birth)
     time_text = normalise_time(birth_time)
@@ -289,6 +284,14 @@ def compute_chart(
         )
     except ValueError as error:
         raise ChartError(str(error)) from error
+
+    # Which UTC offset was applied, and is it believable for this date and
+    # place (war time, pre-1955 India, DST gaps)? Reported, never hidden.
+    time_audit = birthinput.audit_local_time(
+        birth["local_datetime"].replace(tzinfo=None),
+        birth["timezone"],
+        birth["longitude"],
+    )
 
     # ------------------------------------------------------------------
     # 2. Time scales
@@ -344,13 +347,14 @@ def compute_chart(
     # ------------------------------------------------------------------
     # 7. Ascendant / Lagna
     #
-    # astro.calculate_ascendant() has a sign error that returns the
-    # Descendant instead of the Ascendant - exactly 180 degrees off, at
-    # every latitude and every sidereal time. See the long note in
-    # angles.ascendant_tropical(), and the four geometric test cases in
-    # angles.verify_formula() that selftest.py asserts.
+    # astro.calculate_ascendant() used to have a sign error that returned
+    # the Descendant instead of the Ascendant - exactly 180 degrees off.
+    # Fixed in Stage 2: it now delegates to angles.ascendant_tropical()
+    # (see the note there and the four geometric test cases in
+    # angles.verify_formula() that selftest.py asserts).
     #
-    # Both values are kept so the correction stays visible and auditable.
+    # Both values are still computed and compared, so any future
+    # divergence between the CLI engine and this service is visible.
     # ------------------------------------------------------------------
 
     engine_ascendant = astro.calculate_ascendant(
@@ -548,6 +552,9 @@ def compute_chart(
             "latitude": birth["latitude"],
             "longitude": birth["longitude"],
             "timezone": birth["timezone"],
+            "utc_offset": time_audit["utc_offset"],
+            "utc_offset_name": time_audit["utc_offset_name"],
+            "time_warnings": time_audit["warnings"],
             "local_datetime": birth["local_datetime"],
             "utc_datetime": birth["utc_datetime"],
             "julian_day": julian_day,
@@ -564,12 +571,16 @@ def compute_chart(
             "sign_lord": astro.SIGN_LORDS[ascendant_sign],
             "nakshatra": astro.longitude_to_nakshatra(sidereal_ascendant),
             "engine_raw_tropical": engine_ascendant,
+            "engine_agrees": abs(
+                (engine_ascendant - tropical_ascendant + 180.0) % 360.0 - 180.0
+            ) < 1e-6,
             "correction": (
-                "astro.calculate_ascendant() returns the Descendant "
-                "(sign error, exactly 180 degrees off). The Ascendant "
-                "above is computed by angles.ascendant_tropical(), "
-                "whose formula is checked against four cases that "
-                "follow from geometry alone."
+                "astro.calculate_ascendant() used to return the Descendant "
+                "(sign error, exactly 180 degrees off). It now delegates to "
+                "angles.ascendant_tropical(), whose formula is checked "
+                "against four cases that follow from geometry alone, so "
+                "the command-line engine and this service agree; "
+                "engine_agrees records that they do."
             ),
         },
 

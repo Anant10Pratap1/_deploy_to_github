@@ -92,7 +92,7 @@ class GoldenAgainstEngine(unittest.TestCase):
         self.assertEqual(int(u["pl"]["sun"][1] // 30), 7)   # Sun in Scorpio
         self.assertEqual(int(u["pl"]["mars"][1] // 30), 8)  # Mars in Sagittarius
         self.assertEqual(int(u["pl"]["moon"][1] // 30), 10) # Moon in Aquarius
-        self.assertEqual(P.nakshatra_position(u["pl"]["moon"][1])["name"], "Dhanishta")
+        self.assertEqual(P.nakshatra_position(u["pl"]["moon"][1])["name"], "Dhanishtha")
         self.assertEqual(u["dasha"][0], "Mars")
 
 

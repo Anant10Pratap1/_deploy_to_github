@@ -151,33 +151,29 @@ def ascendant_tropical(
 
         tan(Asc) = cos(theta) / -( sin(theta)cos(eps) + tan(phi)sin(eps) )
 
-    NOTE ON A CORRECTION
-    --------------------
-    astro.calculate_ascendant() builds the same expression but with the
-    signs of both atan2 arguments flipped, which returns a point exactly
-    180 degrees away - the Descendant, not the Ascendant.
+    HISTORY OF A CORRECTION
+    -----------------------
+    Before Stage 2, astro.calculate_ascendant() built the same expression with
+    the signs of both atan2 arguments flipped, which returned a point exactly
+    180 degrees away - the Descendant, not the Ascendant. The service layer
+    already used this module's value, so charts were right, but the
+    command-line engine was not. Stage 2 made astro.calculate_ascendant()
+    delegate to this function, so there is now one formula.
 
-    This is checkable without any ephemeris. For an observer on the
-    equator (phi = 0) the answer is exact and can be reasoned out:
-    with the vernal point on the meridian (theta = 0) the eastern
-    horizon cuts the ecliptic at 90 degrees, so the Ascendant is
-    Cancer 0. astro.py's version returns 270 (Capricorn 0).
+    The formula is checkable without any ephemeris. For an observer on the
+    equator (phi = 0) the answer can be reasoned out: with the vernal point
+    on the meridian (theta = 0) the eastern horizon cuts the ecliptic at 90
+    degrees, so the Ascendant is Cancer 0.
 
-        theta   phi   correct   astro.py
-            0     0        90        270
-           90     0       180        360
-          180     0       270         90
-          270     0         0        180
+        theta   phi   Ascendant
+            0     0        90
+           90     0       180
+          180     0       270
+          270     0         0
 
-    The difference is exactly 180 degrees for every latitude and every
-    sidereal time. verify_formula() below re-checks this at import-time
-    cost of nothing, and selftest.py asserts it.
-
-    The consequence of the original sign error was that every chart got
-    the opposite rising sign and therefore a house grid rotated by six
-    houses. astro.py itself is left untouched; the corrected value is
-    computed here and used by the service layer, and both values are
-    reported so the difference stays visible.
+    verify_formula() re-checks these four cases, selftest.py asserts it, and
+    tests/test_astro_pure.py repeats them and compares the engine function
+    with the independent jyotish.precision implementation for 21 real charts.
     """
 
     theta = math.radians(local_sidereal_time)

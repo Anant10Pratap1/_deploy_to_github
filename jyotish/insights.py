@@ -259,6 +259,7 @@ def build(chart: Dict, now: Optional[datetime] = None, horizon_months: int = 96,
                 "now_score": cur["score"] if cur else None,
                 "now_percentile": (sum(1 for s in scores if s <= cur["score"]) / len(scores)) if cur else None,
                 "months": horizon_months,
+                "precision": f["precision"],
             }
     ins["birth_time_sensitivity"] = birth_time_sensitivity(chart)
     ins["astronomy_audit"] = astronomy_audit(chart)
@@ -366,6 +367,8 @@ def sections(ins: Dict[str, Any]) -> List[Dict[str, str]]:
                          f"{w['peak_score']:.2f}); dasha {w['dasha']}. Why: " + "; ".join(w["reasons"][:3]) + ".")
         if not f["windows"]:
             lines.append("No clearly standout window was found.")
+        if f.get("precision"):
+            lines.append("Precision: " + f["precision"]["statement"])
         out.append({"id": f"timing_{area}", "title": f"Timing - {f['label']}", "text": " ".join(lines)})
 
     bs = ins.get("birth_time_sensitivity")

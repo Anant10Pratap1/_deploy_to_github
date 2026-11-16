@@ -7,6 +7,8 @@
 <meta name="description" content="Talk to the Sanatan Drishti Vedic astrology agent and watch it calculate a real sidereal birth chart, draw both kundli styles and write a full Jyotish reading.">
 <meta name="robots" content="index, follow">
 
+<link rel="canonical" href="__BASE_URL__/demo">
+<meta property="og:url" content="__BASE_URL__/demo">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Sanatan Drishti">
 <meta property="og:title" content="Live Agent Demo — Sanatan Drishti">
@@ -399,39 +401,39 @@
               <div class="compat-pair">
                 <div class="compat-side" id="g-side">
                   <h4>Groom / Person A</h4>
-                  <div class="field"><label for="g-name">Name</label><input id="g-name" value="Anaya Sharma" required></div>
-                  <div class="field"><label for="g-date">Date of birth</label><input id="g-date" type="date" value="1990-01-15" required></div>
+                  <div class="field"><label for="g-name">Name</label><input id="g-name" value="Rohan Verma" required></div>
+                  <div class="field"><label for="g-date">Date of birth</label><input id="g-date" type="date" value="1988-07-02" required></div>
                   <div class="field"><label for="g-time-hour">Time</label>
                     <div class="time-group">
                       <select id="g-time-hour" data-time-hour required aria-label="Hour"></select>
                       <select id="g-time-minute" data-time-minute required aria-label="Minute"></select>
                       <div class="meridiem">
-                        <input type="radio" name="g-meridiem" id="g-am" value="AM" data-time-meridiem>
+                        <input type="radio" name="g-meridiem" id="g-am" value="AM" data-time-meridiem checked>
                         <label for="g-am">AM</label>
-                        <input type="radio" name="g-meridiem" id="g-pm" value="PM" data-time-meridiem checked>
+                        <input type="radio" name="g-meridiem" id="g-pm" value="PM" data-time-meridiem>
                         <label for="g-pm">PM</label>
                       </div>
                     </div>
                   </div>
-                  <div class="field"><label for="g-place">Place</label><input id="g-place" value="Lucknow, India" required></div>
+                  <div class="field"><label for="g-place">Place</label><input id="g-place" value="Jaipur, India" required></div>
                 </div>
                 <div class="compat-side" id="br-side">
                   <h4>Bride / Person B</h4>
-                  <div class="field"><label for="br-name">Name</label><input id="br-name" value="Rohan Verma" required></div>
-                  <div class="field"><label for="br-date">Date of birth</label><input id="br-date" type="date" value="1988-07-02" required></div>
+                  <div class="field"><label for="br-name">Name</label><input id="br-name" value="Anaya Sharma" required></div>
+                  <div class="field"><label for="br-date">Date of birth</label><input id="br-date" type="date" value="1990-01-15" required></div>
                   <div class="field"><label for="br-time-hour">Time</label>
                     <div class="time-group">
                       <select id="br-time-hour" data-time-hour required aria-label="Hour"></select>
                       <select id="br-time-minute" data-time-minute required aria-label="Minute"></select>
                       <div class="meridiem">
-                        <input type="radio" name="br-meridiem" id="br-am" value="AM" data-time-meridiem checked>
+                        <input type="radio" name="br-meridiem" id="br-am" value="AM" data-time-meridiem>
                         <label for="br-am">AM</label>
-                        <input type="radio" name="br-meridiem" id="br-pm" value="PM" data-time-meridiem>
+                        <input type="radio" name="br-meridiem" id="br-pm" value="PM" data-time-meridiem checked>
                         <label for="br-pm">PM</label>
                       </div>
                     </div>
                   </div>
-                  <div class="field"><label for="br-place">Place</label><input id="br-place" value="Jaipur, India" required></div>
+                  <div class="field"><label for="br-place">Place</label><input id="br-place" value="Lucknow, India" required></div>
                 </div>
               </div>
               <button class="btn btn-gold btn-sm" type="submit">Check the match</button>
@@ -547,8 +549,8 @@
     minuteEl.value = String(defaultMinute);
   }
   initTimePicker("b-time-hour", "b-time-minute", 3, 30);
-  initTimePicker("g-time-hour", "g-time-minute", 3, 30);
-  initTimePicker("br-time-hour", "br-time-minute", 9, 15);
+  initTimePicker("g-time-hour", "g-time-minute", 9, 15);
+  initTimePicker("br-time-hour", "br-time-minute", 3, 30);
 
   function esc(s) {
     return String(s === null || s === undefined ? "" : s)
@@ -760,7 +762,7 @@
     return response.text().then(function (text) {
       var data = {};
       try { data = text ? JSON.parse(text) : {}; } catch (e) { data = {}; }
-      throw new Error(data.detail || ("HTTP " + response.status));
+      throw new Error(SD.formatDetail(data.detail || ("HTTP " + response.status)));
     });
   }
 
@@ -983,8 +985,16 @@
 
     html += '<p class="small muted" style="margin:0 0 12px">Birth moment ' +
       esc(profile.date_of_birth || "") + " " + esc(profile.birth_time || "") +
-      " local (" + esc(profile.timezone || "") + "), Julian day " +
-      esc(profile.julian_day || "") + ".</p>";
+      " local (" + esc(profile.timezone || "") +
+      (profile.utc_offset ? ", UTC" + esc(profile.utc_offset) : "") +
+      "), Julian day " + esc(profile.julian_day || "") + ".</p>";
+
+    // Time-zone audit: shown whenever the engine doubts the offset it applied
+    // (historical Indian time, daylight saving, local mean time).
+    (profile.time_warnings || []).forEach(function (w) {
+      html += '<div class="note note-warn" style="margin:0 0 10px">' +
+        esc((w && w.message) || "") + "</div>";
+    });
 
     var planets = planetsList(chart);
 
@@ -1247,6 +1257,7 @@
 
     var button = document.getElementById("run");
     button.disabled = true;
+    chartId = null;     // never let the chat answer from a previous person's chart
     runStat.textContent = "Resolving the place and computing positions…";
 
     fetch("/api/chart", {
@@ -1274,6 +1285,7 @@
 
     var button = this;
     button.disabled = true;
+    chartId = null;
     runStat.textContent = "The model is writing the reading — this takes a moment…";
     showTab("report");
 
@@ -1299,9 +1311,15 @@
         head = '<div class="note note-info">Interpretation written by <strong>' +
           esc(data.model) + "</strong> from the calculated values above. " +
           "It cannot alter them.</div>";
+        if (data.reading_complete === false) {
+          head += '<div class="note note-warn">Part of the reading could not be ' +
+            "completed" + ((data.missing_sections || []).length
+              ? " (missing: " + esc(data.missing_sections.join(", ")) + ")" : "") +
+            ". The chart is complete; run the reading again for the full text.</div>";
+        }
       }
 
-      var body = (window.SD && SD.renderMarkdown)
+      var body =(window.SD && SD.renderMarkdown)
         ? SD.renderMarkdown(data.report_markdown || "")
         : "<pre>" + esc(data.report_markdown || "") + "</pre>";
 

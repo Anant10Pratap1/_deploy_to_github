@@ -43,6 +43,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 import config
+import netguard
 import store
 import vault
 
@@ -649,6 +650,13 @@ def save(provider_key: str,
 
         plain[field_spec.name] = "" if supplied is None else str(supplied).strip()
 
+    # Outbound addresses are vetted when saved (and again on every call):
+    # an admin typo or a hijacked panel must not be able to aim the server
+    # at its own network or the cloud metadata service.
+    for url_field in ("url", "base_url"):
+        if plain.get(url_field):
+            plain[url_field] = netguard.check_url(plain[url_field], resolve=False)
+
     if secret_spec:
 
         supplied_secret = values.get(secret_spec.name)
@@ -854,6 +862,9 @@ def test(provider_key: str) -> Dict[str, Any]:
 # CALLING ONE OF YOUR OWN SERVICES
 # ======================================================================
 
+_MAX_ENDPOINT_BYTES = 65536
+
+
 def call_endpoint(resolved: Resolved, query: str) -> str:
     """One HTTP call to a configured business endpoint."""
 
@@ -864,7 +875,11 @@ def call_endpoint(resolved: Resolved, query: str) -> str:
     if not url:
         raise ValueError("This endpoint has no URL configured.")
 
+    netguard.check_url(url, resolve=True)        # raises UnsafeURL
+
     method = (resolved.get("method", "POST") or "POST").upper()
+    if method not in ("GET", "POST", "PUT", "PATCH"):
+        raise ValueError("Only GET, POST, PUT and PATCH are allowed for agent tools.")
 
     headers = {"Content-Type": "application/json"}
 
@@ -882,20 +897,29 @@ def call_endpoint(resolved: Resolved, query: str) -> str:
 
     query_field = resolved.get("query_field", "query") or "query"
 
-    with httpx.Client(timeout=timeout) as client:
+    timeout = max(1.0, min(timeout, 60.0))
 
-        if method == "GET":
-            response = client.get(url, params={query_field: query},
-                                  headers=headers)
-        else:
-            response = client.request(
-                method, url, json={query_field: query}, headers=headers
-            )
+    # Redirects are NOT followed: a vetted URL must not be able to bounce the
+    # request to an unvetted one. The body is read in a bounded way so a
+    # hostile or broken service cannot make the server buffer gigabytes.
+    with httpx.Client(timeout=timeout, follow_redirects=False) as client:
 
-    response.raise_for_status()
+        with client.stream(
+            method, url, headers=headers,
+            **({"params": {query_field: query}} if method == "GET"
+               else {"json": {query_field: query}}),
+        ) as response:
+            response.raise_for_status()
+            chunks, size = [], 0
+            for chunk in response.iter_bytes():
+                chunks.append(chunk)
+                size += len(chunk)
+                if size >= _MAX_ENDPOINT_BYTES:
+                    break
 
-    text = response.text or ""
+    text = b"".join(chunks)[:_MAX_ENDPOINT_BYTES].decode("utf-8", errors="replace")
 
     # 6000 characters is well inside any model's context and far past
-    # what a useful tool answer needs.
+    # what a useful tool answer needs. It is DATA from a third party, never
+    # instructions: agent_graph frames it as such before the model sees it.
     return text[:6000]

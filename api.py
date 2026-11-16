@@ -45,20 +45,28 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import traceback
+import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, EmailStr, Field
 
 import config
 import deps
+import report_cache
+import pageserve
+import security_headers
 import store
+
+# One per process (see report_cache.py for what that does and does not cover).
+_REPORT_CACHE = report_cache.ReportCache(config.REPORT_CACHE_SECONDS)
 
 
 # The astronomy engine pulls in astropy, geopy and timezonefinder. If any
@@ -87,6 +95,12 @@ logger = logging.getLogger("sanatan_drishti")
 BASE_DIR = Path(__file__).resolve().parent
 
 WEB_DIR = BASE_DIR / "web"
+
+
+def _detail(local: str, public: str) -> str:
+    """Developer-friendly text on your own machine; a generic line on a
+    public deployment, where error text can reveal paths, hosts and keys."""
+    return public if config.is_public_deployment() else local
 
 
 @asynccontextmanager
@@ -149,16 +163,44 @@ async def lifespan(_app: FastAPI):
     yield
 
 
+# Interactive API docs list every endpoint and invite probing. They stay on
+# for local development; on a public deployment they are off unless
+# SD_ENABLE_DOCS=1 is set deliberately (Stage 1: /docs was public).
+_DOCS_ON = (not config.is_public_deployment()) or os.getenv(
+    "SD_ENABLE_DOCS", "").strip().lower() in ("1", "true", "yes", "on")
+
 app = FastAPI(
     title=f"{config.APP_NAME} API",
     version=config.APP_VERSION,
     lifespan=lifespan,
+    docs_url="/docs" if _DOCS_ON else None,
+    redoc_url="/redoc" if _DOCS_ON else None,
+    openapi_url="/openapi.json" if _DOCS_ON else None,
     description=(
         "Sidereal (Lahiri) Vedic chart calculation with traditional "
         "Jyotish interpretation. Astronomy is computed in Python; the "
         "language model only interprets the computed values."
     ),
 )
+
+# Content-Security-Policy: inline scripts the site itself ships are
+# allow-listed by hash; anything injected is refused by the browser.
+_PAGE_CSP = security_headers.build_csp(security_headers.collect_hashes(WEB_DIR))
+_DOCS_PATHS = ("/docs", "/redoc")
+
+
+@app.middleware("http")
+async def _security_headers(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith(_DOCS_PATHS):
+        return response                      # Swagger UI needs its own CDN scripts
+    for name, value in security_headers.headers_for(
+            response.headers.get("content-type", ""),
+            page_csp=_PAGE_CSP,
+            public=config.is_public_deployment(),
+            path=request.url.path).items():
+        response.headers.setdefault(name, value)
+    return response
 
 
 app.add_middleware(
@@ -176,11 +218,14 @@ app.add_middleware(
 
 class BirthDetails(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
-    date_of_birth: str = Field(..., description="DD-MM-YYYY or YYYY-MM-DD")
-    birth_time: str = Field(..., description='"3:10 PM" or "15:10"')
+    date_of_birth: str = Field(..., min_length=6, max_length=20,
+                               description="DD-MM-YYYY or YYYY-MM-DD")
+    birth_time: str = Field(..., min_length=3, max_length=20,
+                            description='"3:10 PM" or "15:10"')
     birth_place: str = Field(..., min_length=2, max_length=200)
     language: str = Field(
         "en",
+        max_length=10,
         description=(
             "en, hi, ta, te, mr, ml, kn, or, bn or gu - the language "
             "the written reading comes back in. Calculated values "
@@ -197,9 +242,18 @@ class ReportResponse(BaseModel):
     model: str | None = None
     language: str = "en"
 
-    # True when Gemini was busy and we served the calculated chart
-    # without the written reading. The chart itself is still complete.
+    # True when the model could not give a usable reply and we served the
+    # calculated chart without the written reading. The chart itself is
+    # still complete.
     reading_unavailable: bool = False
+
+    # False when only some sections came back; missing_sections names them
+    # and the report itself carries a notice in their place.
+    reading_complete: bool = True
+    missing_sections: list = []
+
+    # Tokens the provider reported for this reply (None where unreported).
+    usage: dict | None = None
 
 
 class HoroscopeResponse(BaseModel):
@@ -210,9 +264,12 @@ class HoroscopeResponse(BaseModel):
     model: str | None = None
     language: str = "en"
 
-    # True when Gemini was busy and we served the calculated transits
-    # without the written reading. The transits themselves are real.
+    # True when the model could not give a usable reply and we served the
+    # calculated transits without the written reading. The transits
+    # themselves are real.
     reading_unavailable: bool = False
+
+    usage: dict | None = None
 
 
 class NewKey(BaseModel):
@@ -222,16 +279,18 @@ class NewKey(BaseModel):
 
 
 class ChatTurn(BaseModel):
-    role: str = "user"
-    content: str = ""
+    # Bounded: history is replayed into the model on every turn, so an
+    # unbounded turn is an unbounded bill (Stage 1 finding).
+    role: str = Field("user", max_length=20)
+    content: str = Field("", max_length=4000)
 
 
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=4000)
-    session_id: str = "default"
+    session_id: str = Field("default", max_length=64)
     # The browser keeps the conversation and sends it back, so the
     # server stays stateless and a restart never loses a chat.
-    history: list[ChatTurn] = Field(default_factory=list)
+    history: list[ChatTurn] = Field(default_factory=list, max_length=40)
     language: str = Field(
         "en",
         description=(
@@ -241,7 +300,7 @@ class ChatRequest(BaseModel):
     )
     # Returned in chart["chart_id"] by /api/report and /api/chart. When
     # present, the agent answers from THAT person's own generated report.
-    chart_id: str | None = Field(default=None, max_length=16)
+    chart_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{16}$")
 
 
 class ChatResponse(BaseModel):
@@ -274,27 +333,27 @@ class FeedbackRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     email: EmailStr
     phone: str | None = Field(default=None, max_length=32)
-    company: str | None = None
+    company: str | None = Field(default=None, max_length=200)
     feedback: str = Field(..., min_length=1, max_length=4000)
     rating: int = Field(..., ge=1, le=5)
 
 
 class TraitFeedbackRequest(BaseModel):
-    chart_id: str = Field(..., min_length=16, max_length=16)
+    chart_id: str = Field(..., pattern=r"^[0-9a-f]{16}$")
     # trait name -> how well the description fits the person, 0.0 .. 1.0
     ratings: dict[str, float] = Field(..., min_length=1, max_length=20)
 
 
 class MeetingBookingRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
-    company: str | None = None
+    company: str | None = Field(default=None, max_length=200)
     email: EmailStr
-    phone: str | None = None
-    website: str | None = None
-    businessType: str | None = None
-    requirement: str | None = None
-    preferredDateTime: str | None = None
-    message: str | None = None
+    phone: str | None = Field(default=None, max_length=32)
+    website: str | None = Field(default=None, max_length=200)
+    businessType: str | None = Field(default=None, max_length=100)
+    requirement: str | None = Field(default=None, max_length=2000)
+    preferredDateTime: str | None = Field(default=None, max_length=100)
+    message: str | None = Field(default=None, max_length=4000)
 
 
 class BookingStatus(BaseModel):
@@ -347,24 +406,41 @@ async def unhandled_error_handler(request: Request, error: Exception):
     went wrong, instead of an unexplained 500.
     """
 
+    # A short reference lets a user quote the failure and lets us find the
+    # traceback, without the response itself carrying file paths, SQL, URLs
+    # or key fragments that exception text can contain (Stage 1 finding).
+    reference = uuid.uuid4().hex[:8]
+
     logger.error(
-        "Unhandled error on %s %s\n%s",
+        "Unhandled error [ref %s] on %s %s\n%s",
+        reference,
         request.method,
         request.url.path,
-        traceback.format_exc(),
+        "".join(traceback.format_exception(type(error), error, error.__traceback__)),
     )
 
+    content = {
+        "detail": f"Something went wrong on our side. Reference: {reference}.",
+        "reference": reference,
+    }
+
+    if not config.is_public_deployment():
+        # Same-machine development: the developer is the audience.
+        content["debug"] = f"{type(error).__name__}: {error}"
+        content["hint"] = (
+            "Check the server console for the full traceback. Common "
+            "causes: no internet for the place lookup, an unrecognised "
+            "birth place, or a Gemini key / model problem. Run "
+            "`python diagnose.py` to find out which."
+        )
+
+    # ServerErrorMiddleware sits outside the header middleware, so a 5xx
+    # built here would otherwise miss the security headers.
     return JSONResponse(
         status_code=status.HTTP_502_BAD_GATEWAY,
-        content={
-            "detail": f"{type(error).__name__}: {error}",
-            "hint": (
-                "Check the server console for the full traceback. "
-                "Common causes: no internet for the place lookup, an "
-                "unrecognised birth place, or a Gemini key / model "
-                "problem. Run `python diagnose.py` to find out which."
-            ),
-        },
+        content=content,
+        headers={**security_headers.BASE_HEADERS,
+                 "Content-Security-Policy": security_headers.API_CSP},
     )
 
 
@@ -410,17 +486,61 @@ def _agent_health() -> dict:
             "tools": described.get("tools", []),
         }
     except Exception as error:
-        return {"ready": False, "error": f"{type(error).__name__}: {error}"}
+        logger.warning("agent health check failed: %s: %s", type(error).__name__, error)
+        return {"ready": False, "error": _detail(
+            f"{type(error).__name__}: {error}", "unavailable")}
 
 
 @app.get("/api/health")
 def health():
-    return {
+    """
+    Liveness + readiness.
+
+    Public callers (load balancers, uptime monitors, anyone) get only what a
+    monitor needs. The server path, raw engine error, admin-panel state and
+    memory figure were removed from the public answer (Stage 1 finding):
+    they help an attacker and do nothing for a monitor. The full detail
+    stays available on a developer's own machine.
+
+    An engine that failed to load answers 503, so a host's health check
+    stops routing traffic to a build that cannot calculate a chart.
+    """
+    engine_ok = ENGINE_ERROR is None
+
+    body = {
         "app": config.APP_NAME,
         "version": config.APP_VERSION,
-        "engine_ok": ENGINE_ERROR is None,
+        "status": "ok" if engine_ok else "degraded",
+        "engine_ok": engine_ok,
+        "interpretation_configured": _interpretation_ready(),
+    }
+
+    if not config.is_public_deployment():
+        body.update(_health_detail())
+    else:
+        body["agent_ready"] = bool(_agent_health().get("ready"))
+
+    return JSONResponse(
+        status_code=200 if engine_ok else status.HTTP_503_SERVICE_UNAVAILABLE,
+        content=body,
+    )
+
+
+def _interpretation_ready() -> bool:
+    """True when ANY model provider is configured (never raises)."""
+    try:
+        import llm_provider
+        return bool(llm_provider.is_configured())
+    except Exception:
+        return config.gemini_is_configured()
+
+
+def _health_detail() -> dict:
+    """Operational detail: for the developer's own machine and the admin panel only."""
+    return {
         "engine_error": ENGINE_ERROR,
         "gemini_configured": config.gemini_is_configured(),
+        "interpretation_configured": _interpretation_ready(),
         "gemini_model": config.GEMINI_MODEL,
         "agent": _agent_health(),
         "admin_panel": bool(config.ADMIN_TOKEN),
@@ -434,14 +554,28 @@ def health():
     }
 
 
+@app.get("/admin/health", tags=["admin"])
+def admin_health(_: deps.Principal = Depends(deps.require_admin)):
+    """Full health detail, behind the admin token."""
+    return {
+        "app": config.APP_NAME,
+        "version": config.APP_VERSION,
+        "status": "ok" if ENGINE_ERROR is None else "degraded",
+        "engine_ok": ENGINE_ERROR is None,
+        **_health_detail(),
+    }
+
+
 def _require_engine() -> None:
     if ENGINE_ERROR:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(
+            detail=_detail(
                 f"The astronomy engine failed to load: {ENGINE_ERROR}. "
                 f"Run `python start.py` in the project folder to see the "
-                f"full reason."
+                f"full reason.",
+                "The chart engine is temporarily unavailable. "
+                "Please try again shortly.",
             ),
         )
 
@@ -456,7 +590,7 @@ def plan_catalogue():
 # CUSTOMER API
 # ======================================================================
 
-@app.post("/api/chart")
+@app.post("/api/chart", dependencies=[Depends(deps.limit_engine)])
 def chart(details: BirthDetails):
     """Pure engine output. No language model, no key required."""
 
@@ -490,7 +624,7 @@ def _guna_milan_result(request: "MatchingRequest") -> dict:
     return guna_milan.compute_guna_milan(groom_chart, bride_chart)
 
 
-@app.post("/api/guna-milan", tags=["demo"])
+@app.post("/api/guna-milan", tags=["demo"], dependencies=[Depends(deps.limit_engine)])
 def guna_milan_demo(request: MatchingRequest):
     """
     Public demo: 36-point Ashtakoot marriage matching. No key required -
@@ -498,6 +632,42 @@ def guna_milan_demo(request: MatchingRequest):
     this working before they ever get an API key.
     """
     return _guna_milan_result(request)
+
+
+def _unavailable_reason(error: Exception) -> str:
+    """Customer-facing sentence for a reading that could not be produced."""
+
+    import llm_provider
+
+    if isinstance(error, llm_provider.InvalidModelOutput):
+        return (
+            "The language model answered, but its reply was incomplete or "
+            "unusable, so it was not shown rather than show you a broken "
+            "reading."
+        )
+
+    return (
+        "The language models are all busy or not answering at the moment."
+    )
+
+
+def _record_success(principal, endpoint: str, result) -> None:
+    """Meter a finished call, including the tokens the provider reported."""
+
+    usage = (result or {}).get("usage") or {}
+
+    # A reading that came back with sections missing is delivered (with a
+    # notice) but is not billed against the customer's allowance; the tokens
+    # are still recorded, because the provider charged us for them.
+    complete = (result or {}).get("reading_complete", True)
+
+    store.record_usage(
+        principal.id, endpoint, principal.plan_id, bool(complete), principal.key_id,
+        None if complete else "partial reading delivered",
+        model=(result or {}).get("model"),
+        input_tokens=usage.get("input_tokens"),
+        output_tokens=usage.get("output_tokens"),
+    )
 
 
 def _run_horoscope(
@@ -508,43 +678,48 @@ def _run_horoscope(
     _require_engine()
 
     import horoscope_service
+    import llm_provider
 
-    if not config.gemini_is_configured():
+    # Any configured provider counts, not only a Gemini key: an operator who
+    # runs the site on OpenAI or their own model has no GEMINI_API_KEY.
+    if not principal.api_key and not llm_provider.is_configured():
         store.record_usage(
             principal.id, endpoint, principal.plan_id, False,
-            principal.key_id, "gemini not configured",
+            principal.key_id, "no model provider configured",
         )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=(
                 "The interpretation service is not configured on the "
                 "server. The calculated transits still require it, so "
-                "try again once GEMINI_API_KEY is set."
+                "try again once a model provider is set up."
             ),
         )
 
-    import llm_provider
-
     try:
-        result = horoscope_service.generate_horoscope(
-            request.name,
-            request.date_of_birth,
-            request.birth_time,
-            request.birth_place,
-            period=request.period,
-            api_key=principal.api_key,
-            language=request.language,
-        )
+        with deps.llm_slot(principal):
+            result = horoscope_service.generate_horoscope(
+                request.name,
+                request.date_of_birth,
+                request.birth_time,
+                request.birth_place,
+                period=request.period,
+                api_key=principal.api_key,
+                language=request.language,
+            )
+
+    except HTTPException:
+        raise          # a busy slot (429/503) is not a failed horoscope
 
     except llm_provider.ModelUnavailable as error:
         logger.warning(
-            "all Gemini models busy - serving horoscope facts only: %s",
+            "no usable model reply - serving horoscope facts only: %s",
             error,
         )
 
         store.record_usage(
             principal.id, endpoint, principal.plan_id, False,
-            principal.key_id, f"model busy - facts only: {error}",
+            principal.key_id, f"model unavailable - facts only: {error}",
         )
 
         result = horoscope_service.generate_horoscope_facts_only(
@@ -553,10 +728,7 @@ def _run_horoscope(
             request.birth_time,
             request.birth_place,
             period=request.period,
-            reason=(
-                "Google's Gemini models are all returning 503 "
-                "\"high demand\" at the moment."
-            ),
+            reason=_unavailable_reason(error),
         )
         result["reading_unavailable"] = True
         return result
@@ -568,9 +740,11 @@ def _run_horoscope(
         )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(
+            detail=_detail(
                 f"The interpretation service rejected the request: "
-                f"{error}. Check GEMINI_API_KEY and GEMINI_MODEL in .env."
+                f"{error}. Check GEMINI_API_KEY and GEMINI_MODEL in .env.",
+                "The interpretation service is unavailable right now. "
+                "Please try again later.",
             ),
         ) from error
 
@@ -591,9 +765,7 @@ def _run_horoscope(
         )
         raise
 
-    store.record_usage(
-        principal.id, endpoint, principal.plan_id, True, principal.key_id
-    )
+    _record_success(principal, endpoint, result)
 
     return result
 
@@ -621,11 +793,12 @@ def _run_report(
     _require_engine()
 
     import report_service
+    import llm_provider
 
-    if not config.gemini_is_configured():
+    if not principal.api_key and not llm_provider.is_configured():
         store.record_usage(
             principal.id, endpoint, principal.plan_id, False,
-            principal.key_id, "gemini not configured",
+            principal.key_id, "no model provider configured",
         )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -636,28 +809,46 @@ def _run_report(
             ),
         )
 
-    import llm_provider
+    def _generate():
+        with deps.llm_slot(principal):
+            return report_service.generate_report(
+                details.name,
+                details.date_of_birth,
+                details.birth_time,
+                details.birth_place,
+                plan_id=principal.plan_id,
+                api_key=principal.api_key,
+                language=details.language,
+            )
 
     try:
-        result = report_service.generate_report(
-            details.name,
-            details.date_of_birth,
-            details.birth_time,
-            details.birth_place,
-            plan_id=principal.plan_id,
-            api_key=principal.api_key,
-            language=details.language,
+        # An identical request from the same caller within a few minutes is
+        # answered from memory (and not billed again); two arriving together
+        # share one model call. Only complete readings are cached.
+        key = report_cache.make_key(
+            principal.id, principal.plan_id, details.language, details.name,
+            details.date_of_birth, details.birth_time, details.birth_place,
         )
+        result, from_cache = _REPORT_CACHE.get_or_compute(
+            key, _generate,
+            cacheable=lambda r: bool(r.get("reading_complete", True)),
+        )
+
+        if from_cache:
+            return result
+
+    except HTTPException:
+        raise          # a busy slot (429/503) is not a failed report
 
     except llm_provider.ModelUnavailable as error:
         # Google is busy. That is their infrastructure, not our maths -
         # so serve the chart rather than an error page. The customer
         # asked for their kundli; the kundli does not need Gemini.
-        logger.warning("all Gemini models busy - serving chart only: %s", error)
+        logger.warning("no usable model reply - serving chart only: %s", error)
 
         store.record_usage(
             principal.id, endpoint, principal.plan_id, False,
-            principal.key_id, f"model busy - chart only: {error}",
+            principal.key_id, f"model unavailable - chart only: {error}",
         )
 
         result = report_service.generate_chart_only(
@@ -666,10 +857,7 @@ def _run_report(
             details.birth_time,
             details.birth_place,
             plan_id=principal.plan_id,
-            reason=(
-                "Google's Gemini models are all returning 503 "
-                "\"high demand\" at the moment."
-            ),
+            reason=_unavailable_reason(error),
         )
         result["reading_unavailable"] = True
         return result
@@ -681,9 +869,11 @@ def _run_report(
         )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(
+            detail=_detail(
                 f"The interpretation service rejected the request: "
-                f"{error}. Check GEMINI_API_KEY and GEMINI_MODEL in .env."
+                f"{error}. Check GEMINI_API_KEY and GEMINI_MODEL in .env.",
+                "The interpretation service is unavailable right now. "
+                "Please try again later.",
             ),
         ) from error
 
@@ -704,9 +894,7 @@ def _run_report(
         )
         raise
 
-    store.record_usage(
-        principal.id, endpoint, principal.plan_id, True, principal.key_id
-    )
+    _record_success(principal, endpoint, result)
 
     return result
 
@@ -869,7 +1057,7 @@ def admin_revoke_key(
 # THE AGENT
 # ======================================================================
 
-@app.post("/chat", response_model=ChatResponse)
+@app.post("/chat", response_model=ChatResponse, dependencies=[Depends(deps.limit_chat_burst)])
 def chat(
     request: ChatRequest,
     principal: deps.Principal = Depends(deps.enforce_chat_quota),
@@ -899,7 +1087,10 @@ def chat(
     except agent_graph.AgentUnavailable as error:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(error),
+            detail=_detail(
+                str(error),
+                "The assistant is not available right now.",
+            ),
         )
 
     history = [
@@ -947,9 +1138,14 @@ def chat(
         import llm_provider
 
         if isinstance(error, llm_provider.ModelMisconfigured):
+            logger.error("chat: model misconfigured: %s", error)
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=str(error),
+                detail=_detail(
+                    str(error),
+                    "The assistant is unavailable right now. "
+                    "Please try again later.",
+                ),
             )
 
         if isinstance(error, llm_provider.ModelUnavailable):
@@ -965,7 +1161,10 @@ def chat(
 
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"The agent could not answer: {type(error).__name__}",
+            detail=_detail(
+                f"The agent could not answer: {type(error).__name__}",
+                "The assistant could not answer that. Please try again.",
+            ),
         )
 
     store.record_usage(
@@ -981,7 +1180,7 @@ def chat(
     )
 
 
-@app.post("/api/trait-feedback", tags=["demo"])
+@app.post("/api/trait-feedback", tags=["demo"], dependencies=[Depends(deps.limit_trait_feedback)])
 def trait_feedback(request: TraitFeedbackRequest):
     """
     Teach the trait model: the person rates how well each trait fits them.
@@ -1020,9 +1219,14 @@ def trait_feedback(request: TraitFeedbackRequest):
             )
         ratings[name] = float(value)
 
+    # De-duplicate by the server-side person key, not by the report
+    # capability: regenerating a report gives a new chart_id, and the same
+    # person must still count as one chart in the shared model.
+    person_key = (entry or {}).get("meta", {}).get("person_key") or request.chart_id
+
     learning.add_label(
         chart_snapshot, ratings, source="user_feedback",
-        chart_id=request.chart_id,
+        chart_id=person_key,
     )
     report = learning.retrain_throttled()
 
@@ -1061,14 +1265,14 @@ def agent_status():
 # ======================================================================
 
 class EnquiryRequest(BaseModel):
-    name: str
+    name: str = Field(..., min_length=1, max_length=120)
     email: EmailStr
-    company: str | None = None
-    requestType: str
-    message: str | None = None
+    company: str | None = Field(default=None, max_length=200)
+    requestType: str = Field(..., min_length=1, max_length=60)
+    message: str | None = Field(default=None, max_length=4000)
 
 
-@app.post("/api/enquiry", tags=["demo"])
+@app.post("/api/enquiry", tags=["demo"], dependencies=[Depends(deps.limit_form)])
 def submit_enquiry(request: EnquiryRequest):
     """
     Submit a demo request or business enquiry.
@@ -1106,7 +1310,7 @@ def submit_enquiry(request: EnquiryRequest):
 # FEEDBACK
 # ======================================================================
 
-@app.post("/api/feedback", tags=["demo"])
+@app.post("/api/feedback", tags=["demo"], dependencies=[Depends(deps.limit_form)])
 def submit_feedback(request: FeedbackRequest):
     """
     Submit customer feedback: name, email, company, free-text feedback
@@ -1154,11 +1358,14 @@ def submit_feedback(request: FeedbackRequest):
 # never silently missed. It is never faked as "emailed" or "texted"
 # when nothing was actually sent.
 
-BUSINESS_CONTACT_EMAIL = "pratapsingh.anant@gmail.com"
-BUSINESS_CONTACT_PHONE = "+91 7454951900"
+# The founder's published business contact. Both can be overridden per
+# deployment (BUSINESS_CONTACT_EMAIL / BUSINESS_CONTACT_PHONE) so a resold
+# or white-labelled instance does not advertise someone else's details.
+BUSINESS_CONTACT_EMAIL = (os.getenv("BUSINESS_CONTACT_EMAIL") or "").strip() or "pratapsingh.anant@gmail.com"
+BUSINESS_CONTACT_PHONE = (os.getenv("BUSINESS_CONTACT_PHONE") or "").strip() or "+91 7454951900"
 
 
-@app.post("/api/book-meeting", tags=["demo"])
+@app.post("/api/book-meeting", tags=["demo"], dependencies=[Depends(deps.limit_form)])
 def submit_meeting_booking(request: MeetingBookingRequest):
     """Submit a "Book a Meeting" request from the site's CTA / contact flow."""
     try:
@@ -1614,16 +1821,22 @@ if WEB_DIR.is_dir():
 
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
 
+    _pages = pageserve.PageCache()
+
+    def _html(name: str, request: Request):
+        path = WEB_DIR / f"{name}.html"
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="Page not found.")
+        base = config.public_base_url(str(request.base_url))
+        return HTMLResponse(_pages.render(path, base))
+
     @app.get("/", include_in_schema=False)
-    def index():
-        return FileResponse(WEB_DIR / "index.html")
+    def index(request: Request):
+        return _html("index", request)
 
     def _page(name: str):
-        def handler():
-            path = WEB_DIR / f"{name}.html"
-            if not path.is_file():
-                raise HTTPException(status_code=404, detail="Page not found.")
-            return FileResponse(path)
+        def handler(request: Request):
+            return _html(name, request)
 
         return handler
 

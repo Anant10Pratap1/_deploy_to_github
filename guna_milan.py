@@ -5,13 +5,23 @@ Classical 8-koota (Ashtakoot) compatibility system, 36 points total, used
 to compare a groom's and bride's charts for marriage matching. Every
 koota below is computed from values astro_service.compute_chart() has
 already produced (Moon sign, Moon degree-in-sign, Moon nakshatra, and the
-sign lords in astro.SIGN_LORDS) - nothing here recomputes astronomy, it
+sign lords in SIGN_LORDS below) - nothing here recomputes astronomy, it
 only applies traditional Ashtakoot rules to numbers the engine calculated.
 
 Sourcing note: the eight tables below (Varna, Vashya, Tara formula, Yoni,
 Graha Maitri, Gana, Bhakoot, Nadi) were cross-checked against multiple
-published Ashtakoot references while building this. Two simplifications
-are flagged where they occur:
+published Ashtakoot references while building this. Simplifications and
+school-to-school variants are flagged where they occur:
+
+  - Vashya koota: the five-group assignment (including the half-sign
+    split of Sagittarius and Capricorn) is standard, but the scoring here
+    is two-level (same group 2, otherwise 1). Published 5x5 matrices grade
+    the pairs from 0 to 2 in half-point steps, and sources differ on some
+    cells; this implementation does not pick one. Treat Vashya as +/-1.
+
+  - Gana koota: sources differ on the Deva/Rakshasa and Manushya/Rakshasa
+    cells (and some make it depend on which partner is which). This follows
+    one common table, symmetric in the two partners.
 
   - Yoni koota: the 14-animal enmity list (7 pairs) is the standard
     classical table. Beyond "same animal" (4) and "enemy pair" (0),
@@ -36,7 +46,16 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-import astro
+# Pure tables only (no astropy / geocoder import): the zodiac, the nakshatra
+# list and the sign lords are the same ones astro.py uses - a test
+# (tests/test_guna_milan.py) parses astro.py and fails if they ever diverge -
+# so matching can be unit-tested and used without the heavy engine stack.
+from jyotish import core as _core
+from jyotish import precision as _P
+
+SIGNS = list(_P.SIGNS)
+NAKSHATRAS = list(_P.NAKSHATRAS)
+SIGN_LORDS = {sign: _core.SIGN_LORD[i] for i, sign in enumerate(SIGNS)}
 
 
 # ======================================================================
@@ -176,12 +195,19 @@ def _yoni_koota(groom_nakshatra: str, bride_nakshatra: str):
 # 5. GRAHA MAITRI (5 points) - friendship of the Moon-sign lords
 # ======================================================================
 
-# Naisargika (natural) friendship table.
+# Naisargika (natural) friendship table, Parashari.
+#
+# Stage 2 correction: Mercury's friends were {Sun, Venus, Saturn}. In the
+# Parashari table Mercury regards Saturn as NEUTRAL (Saturn regards Mercury
+# as a friend - the relation is not mutual). That error scored Gemini/Virgo
+# against Capricorn/Aquarius one point too high on Graha Maitri and
+# wrongly "cancelled" some Bhakoot doshas. Anything not listed as a friend
+# or an enemy is neutral.
 PLANET_FRIENDS = {
     "Sun": {"Moon", "Mars", "Jupiter"},
     "Moon": {"Sun", "Mercury"},
     "Mars": {"Sun", "Moon", "Jupiter"},
-    "Mercury": {"Sun", "Venus", "Saturn"},
+    "Mercury": {"Sun", "Venus"},
     "Jupiter": {"Sun", "Moon", "Mars"},
     "Venus": {"Mercury", "Saturn"},
     "Saturn": {"Mercury", "Venus"},
@@ -206,8 +232,8 @@ def _relation(a: str, b: str) -> str:
 
 
 def _graha_maitri_koota(groom_sign: str, bride_sign: str):
-    groom_lord = astro.SIGN_LORDS[groom_sign]
-    bride_lord = astro.SIGN_LORDS[bride_sign]
+    groom_lord = SIGN_LORDS[groom_sign]
+    bride_lord = SIGN_LORDS[bride_sign]
 
     if groom_lord == bride_lord:
         points = 5
@@ -216,16 +242,21 @@ def _graha_maitri_koota(groom_sign: str, bride_sign: str):
         b_to_a = _relation(bride_lord, groom_lord)
         pair = {a_to_b, b_to_a}
 
+        # Classical scale (Stage 2: neutral+enemy used to score 1, not 0.5):
+        #   friend/friend 5 | friend/neutral 4 | neutral/neutral 3
+        #   friend/enemy 1  | neutral/enemy 0.5 | enemy/enemy 0
         if pair == {"friend"}:
             points = 5
         elif pair == {"friend", "neutral"}:
             points = 4
         elif pair == {"neutral"}:
             points = 3
-        elif "enemy" in pair and "friend" not in pair and len(pair) == 1:
-            points = 0        # both enemy
-        else:
-            points = 1        # one enemy present, not both
+        elif pair == {"friend", "enemy"}:
+            points = 1
+        elif pair == {"neutral", "enemy"}:
+            points = 0.5
+        else:                 # {"enemy"}: each regards the other as an enemy
+            points = 0
 
     return {
         "name": "Graha Maitri", "max": 5, "points": points,
@@ -277,8 +308,8 @@ def _gana_koota(groom_nakshatra: str, bride_nakshatra: str):
 # ======================================================================
 
 def _bhakoot_koota(groom_sign: str, bride_sign: str):
-    groom_index = astro.SIGNS.index(groom_sign)
-    bride_index = astro.SIGNS.index(bride_sign)
+    groom_index = SIGNS.index(groom_sign)
+    bride_index = SIGNS.index(bride_sign)
 
     forward = ((bride_index - groom_index) % 12) + 1     # 1-12
     backward = ((groom_index - bride_index) % 12) + 1
@@ -288,8 +319,8 @@ def _bhakoot_koota(groom_sign: str, bride_sign: str):
 
     cancelled = False
     if has_dosha:
-        groom_lord = astro.SIGN_LORDS[groom_sign]
-        bride_lord = astro.SIGN_LORDS[bride_sign]
+        groom_lord = SIGN_LORDS[groom_sign]
+        bride_lord = SIGN_LORDS[bride_sign]
         if groom_lord == bride_lord or (
             bride_lord in PLANET_FRIENDS.get(groom_lord, set())
             and groom_lord in PLANET_FRIENDS.get(bride_lord, set())
@@ -371,8 +402,8 @@ def compute_guna_milan(
     bride_sign = bride_moon["sign"]
     groom_nakshatra = groom_moon["nakshatra"]["name"]
     bride_nakshatra = bride_moon["nakshatra"]["name"]
-    groom_nak_index = astro.NAKSHATRAS.index(groom_nakshatra)
-    bride_nak_index = astro.NAKSHATRAS.index(bride_nakshatra)
+    groom_nak_index = NAKSHATRAS.index(groom_nakshatra)
+    bride_nak_index = NAKSHATRAS.index(bride_nakshatra)
 
     kootas = [
         _varna_koota(groom_sign, bride_sign),

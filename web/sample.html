@@ -6,13 +6,13 @@
 <title>Sample Kundli &amp; Reading — A Worked Example | Sanatan Drishti</title>
 <meta name="description" content="A real calculated Vedic chart with both kundli diagrams, houses and grahas — generated live by the same engine that produces your report.">
 <meta name="robots" content="index, follow, max-image-preview:large">
-<link rel="canonical" href="https://yourdomain.com/sample">
+<link rel="canonical" href="__BASE_URL__/sample">
 
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Sanatan Drishti">
 <meta property="og:title" content="Sample Kundli &amp; Reading — A Worked Example | Sanatan Drishti">
 <meta property="og:description" content="A real calculated Vedic chart with both kundli diagrams, houses and grahas — generated live by the same engine that produces your report.">
-<meta property="og:url" content="https://yourdomain.com/sample">
+<meta property="og:url" content="__BASE_URL__/sample">
 <meta property="og:locale" content="en_IN">
 
 <meta name="twitter:card" content="summary_large_image">
@@ -22,7 +22,7 @@
 <meta name="theme-color" content="#4a0f1f">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%234a0f1f'/><text y='72' x='50' text-anchor='middle' font-size='62' fill='%23e0b350'>&#2384;</text></svg>">
 <link rel="stylesheet" href="/static/app.css">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://yourdomain.com"},{"@type":"ListItem","position":2,"name":"Sample","item":"https://yourdomain.com/sample"}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"__BASE_URL__"},{"@type":"ListItem","position":2,"name":"Sample","item":"__BASE_URL__/sample"}]}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -141,10 +141,11 @@
       status.innerHTML = "";
 
       var rows = (chart.houses || []).map(function (house) {
-        var names = (house.grahas || []).map(function (g) {
-          return typeof g === "string" ? g : (g.name || g.graha || "");
+        // /api/chart returns {house, sign, lord, occupants:[names]}
+        var names = (house.occupants || []).map(function (g) {
+          return typeof g === "string" ? g : (g.name || "");
         }).join(", ");
-        return "| " + house.house + " | " + house.rashi + " | " +
+        return "| " + house.house + " | " + house.sign + " | " +
                (names || "\u2014") + " |";
       }).join("\n");
 
@@ -156,7 +157,7 @@
         (chart.birth_profile ? chart.birth_profile.date_of_birth : "") + " \u00b7 " +
         (chart.birth_profile ? (chart.birth_profile.birth_time_12h ||
                                 chart.birth_profile.birth_time_24h) : "") + " \u00b7 " +
-        (chart.birth_profile ? chart.birth_profile.birth_place : "") + "\n\n" +
+        (chart.birth_profile ? chart.birth_profile.birth_place_entered : "") + "\n\n" +
         "## Your Kundli\n\n" +
         '<div class="kundli-pair">' +
           "<figure>" + chart.kundli.north_indian_svg +

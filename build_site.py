@@ -16,10 +16,10 @@ Run it after editing anything in PAGES:
 It writes web/*.html. Those files are what the server actually serves -
 there is no build step at runtime and no framework.
 
-The canonical URL and Open Graph tags need the real public address, so
-set PUBLIC_BASE_URL in .env (for example https://sanatandrishti.com)
-and re-run. Without it the generator falls back to a placeholder and
-says so on stdout.
+The canonical URL and Open Graph tags need the real public address. The
+generated files hold the token __BASE_URL__ and the server substitutes
+PUBLIC_BASE_URL (or the request's own host) when it serves the page, so
+no rebuild is needed when the domain changes.
 """
 
 from __future__ import annotations
@@ -35,7 +35,10 @@ import plans
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
-BASE_URL = config.PUBLIC_BASE_URL or "https://sanatandrishti.example"
+# The generated pages carry a token, not an address: the server (pageserve.py)
+# replaces it with the configured public URL (or the host the request came in
+# on) every time a page is served, so a rebuild never bakes in a stale domain.
+BASE_URL = "__BASE_URL__"
 
 SITE_NAME = "Sanatan Drishti"
 
@@ -420,12 +423,6 @@ RETIRED = {"checkout"}
 
 def build(pages: list) -> None:
     WEB_DIR.mkdir(parents=True, exist_ok=True)
-
-    if not config.PUBLIC_BASE_URL:
-        print("  ! PUBLIC_BASE_URL is not set in .env - canonical and")
-        print("    Open Graph URLs use a placeholder. Set it and re-run")
-        print("    before submitting the site to Google Search Console.")
-        print()
 
     written = 0
 

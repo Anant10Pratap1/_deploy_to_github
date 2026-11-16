@@ -680,26 +680,6 @@ REPORT_BODY = f"""
       the complete reading.</span>
       <a href="/demo">Try the live agent</a>.
     </p>
-
-    <details class="faq" style="margin-top:22px" id="token-panel">
-      <summary>Already subscribed? Enter your access token</summary>
-      <div class="answer">
-        <p>Paste the token you received after your payment was
-          confirmed. It is kept in this browser only and sent to this
-          site alone.</p>
-        <div class="field">
-          <label for="token">Access token</label>
-          <input id="token" placeholder="sd_sub_..." autocomplete="off">
-        </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <button class="btn btn-primary btn-sm" type="button" id="save-token">
-            Unlock my full reports</button>
-          <button class="btn btn-ghost btn-sm" type="button" id="clear-token">
-            Forget it</button>
-        </div>
-        <div id="token-status" class="status"></div>
-      </div>
-    </details>
   </div>
 </section>
 
@@ -712,8 +692,8 @@ REPORT_BODY = f"""
       <button class="btn btn-ghost btn-sm" type="button" id="copy">
         Copy text</button>
     </div>
+    <div id="report-notes"></div>
     <div class="card doc" id="doc"></div>
-    <div id="upsell"></div>
   </div>
 </section>
 """
@@ -728,8 +708,7 @@ REPORT_SCRIPTS = """
   var status  = document.getElementById("status");
   var section = document.getElementById("report-section");
   var doc     = document.getElementById("doc");
-  var upsell  = document.getElementById("upsell");
-  var planNote = document.getElementById("plan-note");
+  var notes   = document.getElementById("report-notes");
   var raw = "";
 
   SD.fillTimeSelects(
@@ -741,54 +720,19 @@ REPORT_SCRIPTS = """
   document.getElementById("time-hour").value = "12";
   document.getElementById("time-minute").value = "0";
 
-  function reflectPlan() {
-    if (!SD.getToken()) return;
-    SD.get("/api/me").then(function (me) {
-      if (me.plan === "free") return;
-      planNote.innerHTML = "<strong>" + me.plan_name + " unlocked</strong> " +
-        "\\u2014 all " + me.sections + " sections and the full technical data.";
-    }).catch(function () { /* fall back to the free-plan wording */ });
-  }
-  reflectPlan();
-
-  document.getElementById("save-token").addEventListener("click", function () {
-    var value = document.getElementById("token").value.trim();
-    var box = document.getElementById("token-status");
-
-    if (!value) { SD.say(box, "err", "Paste your token first."); return; }
-
-    SD.busy(box, "Checking that token\\u2026");
-    SD.setToken(value);
-
-    // Ask the server what this token is worth. /api/me is the endpoint
-    // that actually reads it - /api/chart is public and would accept
-    // anything, including nonsense.
-    SD.get("/api/me").then(function (me) {
-      if (me.plan === "free") {
-        SD.setToken("");
-        SD.say(box, "err",
-          "That token did not unlock anything. Check you pasted all of it.");
-        return;
-      }
-      SD.say(box, "ok",
-        "<strong>" + me.plan_name + " unlocked.</strong> All " +
-        me.sections + " sections" +
-        (me.expires_at ? ", until " + me.expires_at.slice(0, 10) : "") + ".");
-      reflectPlan();
-    }).catch(function (error) {
-      SD.setToken("");
-      SD.say(box, "err", error.message);
+  // Notes the server attaches to this particular chart: how the birth time
+  // was converted to UTC (war time, pre-1955 India, daylight-saving gaps).
+  // Plain text only - never HTML.
+  function showTimeNotes(data) {
+    notes.innerHTML = "";
+    var warnings = ((data.chart || {}).birth_profile || {}).time_warnings || [];
+    warnings.forEach(function (w) {
+      var box = document.createElement("div");
+      box.className = "status " + (w.level === "info" ? "info" : "wait");
+      box.textContent = w.message;
+      notes.appendChild(box);
     });
-  });
-
-  document.getElementById("clear-token").addEventListener("click", function () {
-    SD.setToken("");
-    document.getElementById("token").value = "";
-    SD.say(document.getElementById("token-status"), "info",
-           "Token removed from this browser.");
-    planNote.textContent =
-      "Free plan \\u2014 your full kundli plus Birth Profile, Lagna and Personality.";
-  });
+  }
 
   form.addEventListener("submit", function (event) {
     event.preventDefault();
@@ -813,7 +757,7 @@ REPORT_SCRIPTS = """
     }
 
     button.disabled = true;
-    upsell.innerHTML = "";
+    notes.innerHTML = "";
     SD.busy(status, "Looking up your birth place, computing the chart, " +
                     "then writing the reading\\u2026");
     section.style.display = "none";
@@ -824,15 +768,20 @@ REPORT_SCRIPTS = """
         doc.innerHTML = SD.renderMarkdown(raw);
         section.style.display = "block";
         status.className = "status";
-        status.innerHTML = "";
+        status.textContent = "";
 
         if (data.reading_unavailable) {
           SD.say(status, "wait",
             "Your chart is complete. The written reading could not be " +
             "generated just now \\u2014 submit again in a minute for it.");
+        } else if (data.reading_complete === false) {
+          SD.say(status, "wait",
+            "Part of the written reading could not be completed " +
+            "(see the note inside the report). Your chart is complete; " +
+            "submit again for the full reading.");
         }
 
-        showUpsell(data);
+        showTimeNotes(data);
         section.scrollIntoView({ behavior: "smooth", block: "start" });
       })
       .catch(function (error) {
@@ -840,37 +789,6 @@ REPORT_SCRIPTS = """
       })
       .finally(function () { button.disabled = false; });
   });
-
-  function showUpsell(data) {
-    if (data.plan !== "free") return;
-
-    var locked = (data.chart && data.chart.locked_sections) || [];
-
-    SD.get("/api/plans").then(function (catalogue) {
-      var premium = catalogue.plans.filter(function (p) {
-        return p.id === "premium";
-      })[0];
-      if (!premium) return;
-
-      var items = premium.sections.filter(function (s) {
-        return data.sections.indexOf(s) === -1;
-      }).map(function (s) { return "<li>" + s + "</li>"; }).join("");
-
-      upsell.innerHTML =
-        '<div class="locked-panel">' +
-          "<h3>The rest of your reading</h3>" +
-          "<p>Your chart above is fully calculated \\u2014 nothing about " +
-          "it is a preview. The reading stops after " + data.sections.length +
-          " of 14 sections on the free plan.</p>" +
-          '<ul class="locked-list">' + items + "</ul>" +
-          '<a class="btn btn-primary" href="/contact">' +
-            "Talk to us about full access</a>" +
-          '<p class="tiny muted" style="margin-top:12px">about ' +
-            premium.price_usd_display + " per month \\u00b7 " +
-            "thirty days, no automatic renewal</p>" +
-        "</div>";
-    }).catch(function () { /* the report still stands on its own */ });
-  }
 
   document.getElementById("print").addEventListener("click", function () {
     window.print();
@@ -962,10 +880,11 @@ SAMPLE_SCRIPTS = """
       status.innerHTML = "";
 
       var rows = (chart.houses || []).map(function (house) {
-        var names = (house.grahas || []).map(function (g) {
-          return typeof g === "string" ? g : (g.name || g.graha || "");
+        // /api/chart returns {house, sign, lord, occupants:[names]}
+        var names = (house.occupants || []).map(function (g) {
+          return typeof g === "string" ? g : (g.name || "");
         }).join(", ");
-        return "| " + house.house + " | " + house.rashi + " | " +
+        return "| " + house.house + " | " + house.sign + " | " +
                (names || "\\u2014") + " |";
       }).join("\\n");
 
@@ -977,7 +896,7 @@ SAMPLE_SCRIPTS = """
         (chart.birth_profile ? chart.birth_profile.date_of_birth : "") + " \\u00b7 " +
         (chart.birth_profile ? (chart.birth_profile.birth_time_12h ||
                                 chart.birth_profile.birth_time_24h) : "") + " \\u00b7 " +
-        (chart.birth_profile ? chart.birth_profile.birth_place : "") + "\\n\\n" +
+        (chart.birth_profile ? chart.birth_profile.birth_place_entered : "") + "\\n\\n" +
         "## Your Kundli\\n\\n" +
         '<div class="kundli-pair">' +
           "<figure>" + chart.kundli.north_indian_svg +

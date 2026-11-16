@@ -418,7 +418,7 @@
   function loadOverview() {
     Promise.all([
       api("GET", "/admin/summary"),
-      fetch("/api/health").then(function (r) { return r.json(); })
+      api("GET", "/admin/health")      // full detail only behind the admin token
     ]).then(function (both) {
 
       var summary = both[0] || {};

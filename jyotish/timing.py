@@ -225,7 +225,34 @@ def _month_end(d: datetime) -> datetime:
     return datetime(y, m, 1) - timedelta(days=1)
 
 
+def precision_note(start: datetime, months: int, approximate: bool = True) -> Dict:
+    """
+    What a customer (and the language model) may and may not conclude from a
+    forecast. `approximate` is False only when a caller supplies its own,
+    higher-precision positions_fn.
+    """
+    end_year = start.year + (start.month - 1 + months) // 12
+    beyond = approximate and end_year > ephem_approx.VALID_YEARS[1]
+    note = {
+        "resolution": "calendar month (planet positions sampled on the 15th)",
+        "positions": ("approximate Keplerian elements, accurate to about 0.2 degrees for Jupiter/Saturn"
+                      if approximate else "caller-supplied positions"),
+        "max_error_deg": (max(ephem_approx.ACCURACY_BOUNDS_DEG[p] for p in ("Jupiter", "Saturn"))
+                          if approximate else None),
+        "valid_years": list(ephem_approx.VALID_YEARS) if approximate else None,
+        "beyond_validity": bool(beyond),
+        "statement": (
+            "Windows are month-level indications. A planet that changes sign within about two weeks of "
+            "the 15th can place a window one month early or late, so treat the edges of a window as "
+            "approximate. They are traditional timing indications, not predictions of fact."
+            + (" Part of this horizon lies beyond the 2050 limit of the position model, so later "
+               "windows are less reliable." if beyond else "")),
+    }
+    return note
+
+
 def forecast(chart: Dict, area: str, start: datetime, months: int = 120, **kw) -> Dict:
     rows = scan(chart, area, start, months, **kw)
     return {"area": area, "label": AREAS[area]["label"], "rows": rows,
-            "windows": windows(rows), "start": start, "months": months}
+            "windows": windows(rows), "start": start, "months": months,
+            "precision": precision_note(start, months, approximate="positions_fn" not in kw)}

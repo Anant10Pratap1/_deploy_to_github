@@ -17,8 +17,14 @@ Method
   (the J2000 mean ayanamsa) plus nothing else - precession cancels
   because the ayanamsa is defined by the same precession.
 
-`tests/test_ephem_approx.py` measures the actual error against the 21
-real-engine charts and asserts the bounds quoted below.
+Accuracy (measured, Stage 2): `tests/test_ephem_approx.py` compares this module
+with the real engine on the 21 golden charts (1937-2021). Largest errors seen:
+Sun 0.013, Mercury 0.017, Venus 0.015, Mars 0.015, Moon 0.061, Jupiter 0.124,
+Saturn 0.185, Rahu 0.0005 degrees (same polynomial; mean vs true ayanamsa). The test asserts the published
+bounds in ACCURACY_BOUNDS_DEG, which carry a safety margin over those maxima.
+No golden chart exists after 2021, so accuracy in the forecast years is
+extrapolated from the element set's stated 1800-2050 validity, not measured;
+VALID_YEARS records that range and forecasts reaching beyond it are flagged.
 """
 
 from __future__ import annotations
@@ -28,6 +34,16 @@ from datetime import datetime
 from typing import Dict
 
 from . import precision as P
+
+VALID_YEARS = (1800, 2050)
+
+# Upper bounds (degrees) asserted by tests/test_ephem_approx.py. Roughly 1.5-2x
+# the worst error measured against the real engine, so a regression is caught
+# without the test being brittle.
+ACCURACY_BOUNDS_DEG = {
+    "Sun": 0.03, "Mercury": 0.04, "Venus": 0.04, "Mars": 0.04,
+    "Moon": 0.15, "Jupiter": 0.20, "Saturn": 0.30, "Rahu": 0.002, "Ketu": 0.002,
+}
 
 # a, e, I, L, long.peri, long.node  + rates per Julian century (deg, AU)
 _EL = {

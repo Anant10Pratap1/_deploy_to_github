@@ -78,13 +78,13 @@ REM  3. Start the site AND the tunnel.
 REM
 REM     PUBLIC_DEPLOYMENT tells the app it is exposed, so it enforces
 REM     the rules that only matter in public.
-REM     FORWARDED_ALLOW_IPS lets it see the real visitor's address
+REM     SD_TRUSTED_PROXY_HOPS tells it one proxy (the tunnel) is in front, so the visitor's address is read safely
 REM     through the tunnel, so the free plan counts people rather
 REM     than counting the tunnel as one very busy person.
 REM ----------------------------------------------------------------
 echo [3/5] Starting the site and the tunnel...
 set PUBLIC_DEPLOYMENT=true
-set FORWARDED_ALLOW_IPS=*
+set SD_TRUSTED_PROXY_HOPS=1
 
 echo ---- COMPOSE UP (public) ---- >> "%LOG%"
 docker compose --profile public up -d --build >> "%LOG%" 2>&1

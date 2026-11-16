@@ -7,6 +7,8 @@
 <meta name="description" content="Help us improve Sanatan Drishti — tell us what worked well and what we can improve for your business.">
 <meta name="robots" content="index, follow">
 
+<link rel="canonical" href="__BASE_URL__/feedback">
+<meta property="og:url" content="__BASE_URL__/feedback">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Sanatan Drishti">
 <meta property="og:title" content="Feedback — Sanatan Drishti">
@@ -45,14 +47,14 @@
   /* Star rating: five radio inputs, visually reversed so hover/selection
      lights up the correct stars left-to-right while staying a real,
      keyboard-accessible form control (no fabricated default rating). */
-  .stars       { display:flex; flex-direction:row-reverse; justify-content:flex-end;
+  .rating-stars       { display:flex; flex-direction:row-reverse; justify-content:flex-end;
                  gap:4px; font-size:2rem; }
-  .stars input { position:absolute; opacity:0; width:1px; height:1px; }
-  .stars label { color:var(--line-strong); cursor:pointer; line-height:1;
+  .rating-stars input { position:absolute; opacity:0; width:1px; height:1px; }
+  .rating-stars label { color:var(--line-strong); cursor:pointer; line-height:1;
                  transition:color .12s ease; }
-  .stars input:checked ~ label,
-  .stars label:hover, .stars label:hover ~ label { color:var(--gold); }
-  .stars input:focus-visible + label { outline:2px solid var(--gold); outline-offset:2px; }
+  .rating-stars input:checked ~ label,
+  .rating-stars label:hover, .rating-stars label:hover ~ label { color:var(--gold); }
+  .rating-stars input:focus-visible + label { outline:2px solid var(--gold); outline-offset:2px; }
   .stars-hint  { font-size:.79rem; color:var(--ink-faint); margin-top:2px; }
 </style>
 </head>
@@ -109,7 +111,7 @@
 
           <div class="field">
             <label>Rating *</label>
-            <div class="stars" id="stars">
+            <div class="rating-stars" id="stars">
               <input type="radio" name="rating" id="star5" value="5">
               <label for="star5" title="5 stars">&#9733;</label>
               <input type="radio" name="rating" id="star4" value="4">

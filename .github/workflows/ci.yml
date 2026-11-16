@@ -1,0 +1,103 @@
+name: CI
+
+# Runs on every push and pull request. It never deploys and never calls a
+# paid model: the suite uses scripted fake models, and no API key is provided
+# to this workflow.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      # With astropy, fastapi and pyswisseph-free oracles installed, the tests
+      # that were skipped on a bare machine (HTTP-level and astropy checks) run
+      # here. Skips are printed in the summary: a skip is not a pass.
+      - name: Full test suite
+        run: python tests/run_all_tests.py
+
+      # selftest.py is the older end-to-end script (123 checks). It has never been
+      # wired into a pipeline and may need the network (geocoder); it reports,
+      # and does not fail the build, until its first green run has been seen.
+      - name: selftest.py (informational)
+        continue-on-error: true
+        run: python selftest.py
+
+      - name: Generated pages are up to date
+        run: |
+          python build_site.py
+          git diff --exit-code -- web || (echo "web/*.html is stale: run python build_site.py and commit" && exit 1)
+
+      - name: Secret scan (patterns for real keys)
+        run: |
+          if git grep -nE 'AIza[0-9A-Za-z_-]{35}|sk-[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|sd_live_[A-Za-z0-9_-]{30,}|ghp_[A-Za-z0-9]{30,}' -- . ':!tests' ':!.github'; then
+            echo "A string that looks like a real credential is committed."; exit 1
+          fi
+
+      - name: Tracked runtime state
+        run: |
+          if git ls-files | grep -E '\.(db|sqlite3?)$|^ml_data/(charts|ml)/|^\.env$'; then
+            echo "Runtime state or secrets are tracked by git."; exit 1
+          fi
+
+      # The resolved versions this build actually used. Commit the artifact as
+      # requirements.lock to pin a known-good set (see DEPLOY.md, "Pinning").
+      - name: Record resolved dependency versions
+        run: pip freeze > resolved-requirements.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: resolved-requirements
+          path: resolved-requirements.txt
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image (no push)
+        run: docker build -t sanatan-drishti:ci .
+      - name: Start it and check health
+        run: |
+          docker run -d --name sd -p 8000:8000 -e PORT=8000 sanatan-drishti:ci
+          for i in $(seq 1 40); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/health || true)
+            [ "$code" = "200" ] && break
+            sleep 3
+          done
+          echo "health: $code"
+          docker logs sd | tail -30
+          [ "$code" = "200" ]
+      # The chart needs to look the place up on the public geocoder, which can
+      # rate-limit a CI runner, so this step reports but does not fail the build.
+      - name: Page and chart smoke test
+        continue-on-error: true
+        run: |
+          curl -fsS http://127.0.0.1:8000/ | grep -q "Sanatan Drishti"
+          ! curl -fsS http://127.0.0.1:8000/ | grep -q "__BASE_URL__"
+          curl -fsS -X POST http://127.0.0.1:8000/api/chart -H 'Content-Type: application/json' \
+            -d '{"name":"Sample","date_of_birth":"14-07-1998","birth_time":"15:10","birth_place":"Lucknow, India"}' \
+            | grep -q '"ascendant"'

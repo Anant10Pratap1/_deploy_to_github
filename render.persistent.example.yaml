@@ -1,0 +1,45 @@
+# Sanatan Drishti - Render blueprint WITH a persistent disk.
+#
+# NOT USED until you decide to adopt it: copy over render.yaml (or create
+# the service from this file). A disk needs a paid instance type, so this is
+# a spending decision for you; nothing here has been applied.
+#
+# Why: on the free instance the file system is wiped on every restart and
+# deploy. That removes issued API keys, usage counts, enquiries, feedback and
+# meeting bookings. A paying customer's API key would stop working after a
+# restart. With the disk below, /data survives restarts and deploys.
+#
+# Take a backup before every change of plan or region:
+#     python store.py backup /data/backups/before-change.db
+
+services:
+  - type: web
+    name: sanatan-drishti
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter              # a paid type; the free type cannot attach a disk
+    region: singapore
+    healthCheckPath: /api/health
+
+    disk:
+      name: sd-data
+      mountPath: /data
+      sizeGB: 1
+
+    envVars:
+      - key: PUBLIC_DEPLOYMENT
+        value: "true"
+      - key: SD_TRUSTED_PROXY_HOPS
+        value: "1"
+      - key: DATABASE_PATH
+        value: /data/sanatan_drishti.db
+      - key: FREE_DAILY_REPORT_LIMIT
+        value: "3"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: ADMIN_TOKEN
+        sync: false
+      - key: SD_SECRET_KEY
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false

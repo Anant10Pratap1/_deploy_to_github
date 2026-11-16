@@ -115,20 +115,32 @@ def _house_signs(chart: Dict[str, Any]) -> Dict[int, int]:
 
 
 def _stack(items: List[str], x: float, y: float, size: float = 13.0) -> str:
-    """Centre a short vertical stack of graha labels on (x, y)."""
+    """
+    Centre a short stack of graha labels on (x, y).
+
+    Up to four labels stand in one column. Five or more (a stellium) are laid
+    out in two columns, so a house holding all nine grahas still fits inside
+    the smallest region (a 100 x 100 South Indian cell or a North Indian corner
+    triangle) instead of running out of it.
+    """
 
     if not items:
         return ""
 
     step = size + 2.0
 
-    start = y - (len(items) - 1) * step / 2.0
+    columns = 1 if len(items) <= 4 else 2
+    rows = -(-len(items) // columns)          # ceiling division
+
+    start = y - (rows - 1) * step / 2.0
+    offsets = (0.0,) if columns == 1 else (-17.0, 17.0)
 
     parts = []
 
     for index, item in enumerate(items):
+        row, col = divmod(index, columns)
         parts.append(
-            f'<text x="{x:.1f}" y="{start + index * step:.1f}" '
+            f'<text x="{x + offsets[col]:.1f}" y="{start + row * step:.1f}" '
             f'font-size="{size}" text-anchor="middle" '
             f'dominant-baseline="middle" fill="currentColor" '
             f'font-family="ui-sans-serif, system-ui, sans-serif">'

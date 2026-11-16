@@ -62,9 +62,27 @@ except Exception:                                    # pragma: no cover
 
 logger = logging.getLogger("sanatan_drishti.llm")
 
+# Indirection so tests can run the retry logic without really sleeping.
+_sleep = time.sleep
+_clock = time.monotonic
+
 
 class ModelUnavailable(RuntimeError):
     """Every model in the chain was busy or failed transiently."""
+
+
+class InvalidModelOutput(ModelUnavailable):
+    """
+    Models answered, but no answer passed the caller's validator (cut off by
+    the token limit, empty, blocked, sections missing...). `best` is the least
+    bad reply as (response, model_name, check) so the caller may still use a
+    clean partial; None if nothing usable came back.
+    """
+
+    def __init__(self, message: str, best=None, problems=None):
+        super().__init__(message)
+        self.best = best
+        self.problems = list(problems or [])
 
 
 class ModelMisconfigured(RuntimeError):
@@ -136,6 +154,7 @@ def get_llm(
     model: str | None = None,
     temperature: float | None = None,
     api_key: str | None = None,
+    max_output_tokens: int | None = None,
 ) -> ChatGoogleGenerativeAI:
     """
     Build (and cache) a Gemini chat client for ONE model.
@@ -160,6 +179,7 @@ def get_llm(
         # next one.
         max_retries=1,
         timeout=config.GEMINI_TIMEOUT_SECONDS,
+        max_output_tokens=max_output_tokens or config.LLM_MAX_OUTPUT_TOKENS,
         google_api_key=api_key or config.require_gemini_key(),
     )
 
@@ -243,7 +263,7 @@ def invoke(
             # A 503 spike is usually seconds long. One short wait is
             # worth it; more than that and the customer is better served
             # by the calculated chart while they retry.
-            time.sleep(2.0)
+            _sleep(2.0)
             logger.warning("whole chain busy - second pass")
 
         result = _one_pass(chain, messages, api_key, problems, dead)
@@ -292,6 +312,8 @@ def build_chat_model(
     resolved,
     model_name: str | None = None,
     api_key: str | None = None,
+    max_output_tokens: int | None = None,
+    timeout: float | None = None,
 ):
     """
     Turn one resolved integration into a LangChain chat model.
@@ -307,6 +329,11 @@ def build_chat_model(
     kind = resolved.type
 
     temperature = _float(resolved.get("temperature", "0.4"), 0.4)
+
+    # Always set an explicit output ceiling and a timeout: never rely on a
+    # provider's own default (see config.LLM_MAX_OUTPUT_TOKENS).
+    max_tokens = int(max_output_tokens or config.LLM_MAX_OUTPUT_TOKENS)
+    seconds = float(timeout or config.GEMINI_TIMEOUT_SECONDS)
 
     if kind == "google_gemini":
 
@@ -325,7 +352,8 @@ def build_chat_model(
             model=model_name or resolved.get("model", config.GEMINI_MODEL),
             temperature=temperature,
             max_retries=1,
-            timeout=config.GEMINI_TIMEOUT_SECONDS,
+            timeout=seconds,
+            max_output_tokens=max_tokens,
             google_api_key=resolved_key,
         )
 
@@ -343,12 +371,15 @@ def build_chat_model(
             "model": model_name or resolved.get("model"),
             "temperature": temperature,
             "max_retries": 1,
-            "timeout": config.GEMINI_TIMEOUT_SECONDS,
+            "timeout": seconds,
+            "max_tokens": max_tokens,
         }
 
         base_url = resolved.get("base_url")
 
         if base_url:
+            import netguard
+            netguard.check_url(base_url, resolve=True)    # raises UnsafeURL (a ValueError)
             kwargs["base_url"] = base_url.rstrip("/")
 
         # A local server (Ollama, vLLM) usually wants no key at all, but
@@ -375,8 +406,9 @@ def build_chat_model(
         return ChatAnthropic(
             model=model_name or resolved.get("model"),
             temperature=temperature,
-            timeout=config.GEMINI_TIMEOUT_SECONDS,
+            timeout=seconds,
             max_retries=1,
+            max_tokens=max_tokens,
             api_key=resolved_key,
         )
 
@@ -421,10 +453,23 @@ def active_chain(resolved) -> List[str]:
     return chain
 
 
+def is_configured() -> bool:
+    """True when some model provider can answer (any provider, not only Gemini)."""
+
+    try:
+        import integrations
+        return integrations.active_llm() is not None
+    except Exception:
+        return config.gemini_is_configured()
+
+
 def invoke_active(
     messages: Sequence[Any],
     tools: Sequence[Any] | None = None,
     api_key: str | None = None,
+    validator=None,
+    max_output_tokens: int | None = None,
+    deadline_seconds: float | None = None,
 ) -> tuple[Any, str]:
     """
     Send `messages` to whichever provider is active, walking that
@@ -442,9 +487,20 @@ def invoke_active(
     own key (report_service.generate_report's `api_key` argument) gets
     used instead of the server's.
 
-    Returns (response, model_name). Raises ModelMisconfigured or
-    ModelUnavailable, exactly as invoke() does, so report_service needs
-    no new error handling.
+    `validator(response)` (Stage 2) judges a reply that arrived. It returns an
+    object with `.ok`, `.problems`, `.usable_partial` (see llm_guard.Check).
+    A reply that is not ok is treated like a failed attempt: the next model is
+    tried. If none passes, InvalidModelOutput is raised carrying the best
+    reply so the caller can still show a clean partial.
+
+    `max_output_tokens` is the output ceiling (default config.LLM_MAX_OUTPUT_TOKENS).
+    `deadline_seconds` is the wall-clock budget for the whole call across all
+    models and passes (default config.LLM_TOTAL_DEADLINE_SECONDS); each attempt
+    also gets no more than the time left, so one request can never hold a
+    worker for models x passes x timeout.
+
+    Returns (response, model_name). Raises ModelMisconfigured, ModelUnavailable
+    or InvalidModelOutput.
     """
 
     import integrations
@@ -457,24 +513,41 @@ def invoke_active(
             "panel under Integrations, or set GEMINI_API_KEY."
         )
 
+    budget = float(deadline_seconds or config.LLM_TOTAL_DEADLINE_SECONDS)
+    started = _clock()
+
+    def remaining() -> float:
+        return budget - (_clock() - started)
+
     chain = active_chain(chosen)
     problems: List[str] = []
     dead: set = set()
+    best = None            # (rank, response, model, check)
+    out_of_time = False
 
     for attempt in range(2):
 
         if attempt:
-            time.sleep(2.0)
-            logger.warning("whole chain busy - second pass")
+            if remaining() <= 2.5:
+                out_of_time = True
+                break
+            _sleep(2.0)
+            logger.warning("whole chain busy or unusable - second pass")
 
         for name in chain:
 
             if name in dead:
                 continue
 
+            if remaining() <= 1.0:
+                out_of_time = True
+                break
+
             try:
                 model = build_chat_model(
-                    chosen, model_name=name, api_key=api_key
+                    chosen, model_name=name, api_key=api_key,
+                    max_output_tokens=max_output_tokens,
+                    timeout=min(config.GEMINI_TIMEOUT_SECONDS, max(1.0, remaining())),
                 )
 
                 if tools:
@@ -487,7 +560,25 @@ def invoke_active(
                             name, bind_error,
                         )
 
-                return model.invoke(messages), name
+                response = model.invoke(messages)
+
+                if validator is None:
+                    return response, name
+
+                check = validator(response)
+
+                if check.ok:
+                    return response, name
+
+                codes = ",".join(check.problems)
+                logger.warning("model %s returned an unusable reply (%s)", name, codes)
+                problems.append(f"{name}: unusable reply ({codes})")
+
+                # keep the least bad reply: a clean partial beats anything else
+                rank = (2 if getattr(check, "usable_partial", False) else 0) + (
+                    1 if "empty" not in check.problems and "blocked" not in check.problems else 0)
+                if best is None or rank > best[0]:
+                    best = (rank, response, name, check)
 
             except ModelMisconfigured:
                 raise
@@ -507,11 +598,25 @@ def invoke_active(
 
                 problems.append(summary)
 
+        if out_of_time:
+            break
+
         if len(dead) == len(chain):
             raise ModelMisconfigured(
                 f"No model name configured for '{chosen.label}' exists. "
                 + " | ".join(problems)
             )
+
+    if out_of_time:
+        problems.append(f"time budget of {budget:.0f}s used up")
+
+    if best is not None:
+        raise InvalidModelOutput(
+            f"No model produced a usable reply for '{chosen.label}'. "
+            + " | ".join(problems),
+            best=(best[1], best[2], best[3]),
+            problems=problems,
+        )
 
     raise ModelUnavailable(
         f"Every model configured for '{chosen.label}' is busy right now. "

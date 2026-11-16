@@ -12,6 +12,16 @@ They are used two ways:
     and the birth coordinates, and tests/test_golden.py asserts it
     agrees with the engine to a stated tolerance.
 
+PROVENANCE NOTE (Stage 2): the Ascendant, Midheaven, sidereal time (`gst`,
+`lst`) and obliquity (`eps`) fields were captured from an engine version that
+used MEAN sidereal time and MEAN obliquity. The engine now uses apparent
+sidereal time and true obliquity (nutation applied), so a fresh capture would
+move the Ascendant by up to ~25 arcsec. Tests therefore compare these fields
+with a nutation-sized tolerance and check the current engine against the
+independent `jyotish.precision` module to 1e-6 degrees instead. The planetary
+longitudes were not affected. Recapture the whole file the next time the real
+engine (astropy) is available - see tests/test_astro_pure.py.
+
 Each planet entry is (tropical_longitude, sidereal_longitude,
 daily_motion) in degrees.  Rahu is the mean node.
 """

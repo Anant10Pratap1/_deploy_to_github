@@ -47,3 +47,16 @@ ml_data/*.local.json
 ml_data/labels.jsonl
 ml_data/trait_model.json
 ml_data/reliability.json
+
+# Runtime state that must never be committed (Stage 2 / Batch E).
+# The chart index holds customers' report text for chat; databases hold
+# keys, enquiries and bookings; -wal/-shm are SQLite's write-ahead files.
+ml_data/charts/
+ml_data/ml/
+*.db-wal
+*.db-shm
+*.db-journal
+backups/
+_public_log.txt
+_to_delete/
+_sd_snapshot*

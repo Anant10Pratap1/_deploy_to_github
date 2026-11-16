@@ -11,3 +11,15 @@ venv/
 # scratch/backup folders: never part of the image
 _to_delete/
 _backup_*/
+
+# Stage 2 / Batch E: keep secrets, runtime state and host-only helpers out of the image.
+.env.*
+*.db-wal
+*.db-shm
+ml_data/charts/
+ml_data/ml/
+backups/
+_public_log.txt
+_sd_snapshot*
+.github/
+*.bat

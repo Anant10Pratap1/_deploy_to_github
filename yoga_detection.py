@@ -34,8 +34,10 @@ references while building this.
     dignity requirement is on Jupiter only, per the classical source -
     not imposed on Venus/Mercury, which some modern calculators add.
 
-  - Kemadruma Yoga: no planet (other than the Sun) in the 2nd or 12th
-    house from the Moon. Implemented with the single most commonly
+  - Kemadruma Yoga: no planet (other than the Sun and the nodes) in the 2nd
+    or 12th house from the Moon, and none sharing the Moon's house. (Stage 2
+    fix: a planet conjunct the Moon used to be ignored, so the yoga was
+    reported for a Moon that was not isolated.) Implemented with the single most commonly
     cited cancellation (Moon itself in a kendra from Lagna); other
     cancellation rules exist across texts and are not all applied
     here.
@@ -218,7 +220,9 @@ def _kemadruma_yoga(chart: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             continue
         if planet["name"] == "Sun":
             continue
-        if planet["house"] in (second_from_moon, twelfth_from_moon):
+        # A planet in the 2nd or 12th from the Moon, or sharing the Moon's
+        # house, breaks the Moon's isolation (Sun and the nodes do not count).
+        if planet["house"] in (second_from_moon, twelfth_from_moon, moon_house):
             occupied = True
             break
 

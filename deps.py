@@ -18,13 +18,17 @@ attached to the key.
 from __future__ import annotations
 
 import hmac
+import os
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Dict, Optional
 
 from fastapi import Depends, Header, HTTPException, Request, status
 
+import clientip
 import config
 import plans
+import ratelimit
 import store
 
 
@@ -53,9 +57,13 @@ class Principal:
         return plans.get(self.plan_id)
 
 
+def client_ip(request: Request) -> str:
+    """The visitor's address; see clientip.client_ip (forgery-resistant)."""
+    return clientip.client_ip(request)
+
+
 def _client_id(request: Request) -> str:
-    host = request.client.host if request.client else "unknown"
-    return f"anon:{host}"
+    return clientip.client_id(request)
 
 
 _LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
@@ -63,21 +71,10 @@ _LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
 
 def _is_local_dev_request(request: Request) -> bool:
     """
-    True only for a request that both (a) originates from this same
-    machine and (b) is not a public deployment.
-
-    On Render, PUBLIC_BASE_URL/PUBLIC_DEPLOYMENT is set, so this is
-    False there regardless of the client address. Locally, neither is
-    set, and a request from anywhere but this machine still fails the
-    host check. So this can never quietly widen who gets an unlimited
-    plan on a real deployment.
+    True only for same-machine development on a non-public deployment,
+    with no forwarding headers. See clientip.is_local_dev_request.
     """
-
-    if config.is_public_deployment():
-        return False
-
-    host = request.client.host if request.client else ""
-    return host in _LOCAL_HOSTS
+    return clientip.is_local_dev_request(request)
 
 
 async def get_principal(
@@ -147,6 +144,87 @@ async def get_principal(
 
 
 # ======================================================================
+# RATE AND CONCURRENCY LIMITS  (Stage 2, Batch A)
+# ======================================================================
+
+_WINDOWS = ratelimit.SlidingWindow()
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return max(1, int(os.getenv(name, "").strip() or default))
+    except ValueError:
+        return default
+
+
+# Simultaneous model calls: per caller, and for the whole process. This is
+# what closes the check-then-record race in the monthly quota (N parallel
+# requests all see "2 used of 3" before any of them records its use).
+_LLM_GATE = ratelimit.ConcurrencyGate(
+    per_key=_env_int("SD_LLM_PER_CALLER", 2),
+    overall=_env_int("SD_LLM_MAX_CONCURRENT", 8),
+)
+
+
+def rate_limit(bucket: str, limit: int, window_seconds: float):
+    """
+    A dependency allowing `limit` calls per `window_seconds` per visitor in
+    one named bucket. Same-machine development is not limited.
+    """
+
+    async def dependency(request: Request) -> None:
+        if _is_local_dev_request(request):
+            return
+
+        allowed, retry = _WINDOWS.hit(
+            f"{bucket}:{_client_id(request)}", limit, window_seconds
+        )
+
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=(
+                    "Too many requests from this connection. "
+                    "Please wait a moment and try again."
+                ),
+                headers={"Retry-After": str(int(retry) + 1)},
+            )
+
+    return dependency
+
+
+# Named limits, one per kind of endpoint.
+limit_engine = rate_limit("engine", 20, 60)        # /api/chart, /api/guna-milan
+limit_form = rate_limit("form", 5, 600)            # enquiry, meeting, feedback
+limit_trait_feedback = rate_limit("trait", 10, 600)
+limit_chat_burst = rate_limit("chat", 15, 60)      # on top of the daily quota
+
+
+@contextmanager
+def llm_slot(principal: "Principal"):
+    """Hold one in-flight model-call slot, or answer 429/503 immediately."""
+
+    try:
+        with _LLM_GATE.slot(principal.id):
+            yield
+    except ratelimit.Busy as busy:
+        if busy.scope == "caller":
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=(
+                    "A request from this connection is already being "
+                    "written. Please wait for it to finish."
+                ),
+                headers={"Retry-After": "10"},
+            )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The server is busy writing other readings. Try again in a minute.",
+            headers={"Retry-After": "30"},
+        )
+
+
+# ======================================================================
 # QUOTA
 # ======================================================================
 
@@ -173,7 +251,15 @@ async def enforce_quota(
         if record_limit:
             limit = record_limit
 
-    if limit and store.usage_this_month(principal.id) >= limit:
+    # Chat messages are metered by enforce_chat_quota. Counting them here
+    # too let three chat turns exhaust a demo visitor's three monthly
+    # reports (Stage 1 finding). API keys keep a combined count, since
+    # their admin-set monthly_limit is a limit on all calls.
+    chat_free = principal.kind != "api_key"
+
+    if limit and store.usage_this_month(
+        principal.id, exclude_chat=chat_free
+    ) >= limit:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=(
@@ -192,7 +278,7 @@ async def enforce_quota(
     if (
         daily
         and principal.kind == "anonymous"
-        and store.usage_today(principal.id) >= daily
+        and store.usage_today(principal.id, exclude_chat=True) >= daily
     ):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -290,7 +376,13 @@ async def enforce_api_quota(
 # ADMIN
 # ======================================================================
 
+ADMIN_FAIL_LIMIT = 10          # wrong tokens ...
+ADMIN_FAIL_WINDOW = 900.0      # ... per 15 minutes per connection
+_ADMIN_FAILS = ratelimit.SlidingWindow()
+
+
 async def require_admin(
+    request: Request,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
 ) -> Principal:
 
@@ -318,14 +410,28 @@ async def require_admin(
             ),
         )
 
+    fail_key = f"admin:{_client_id(request)}"
+
+    if _ADMIN_FAILS.count(fail_key, ADMIN_FAIL_WINDOW) >= ADMIN_FAIL_LIMIT:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many wrong admin tokens from this connection. Try again later.",
+            headers={"Retry-After": str(int(ADMIN_FAIL_WINDOW))},
+        )
+
+    # Compare as bytes: compare_digest raises TypeError on non-ASCII str,
+    # which used to surface as a 500 instead of a clean 401.
     if not x_admin_token or not hmac.compare_digest(
-        x_admin_token, config.ADMIN_TOKEN
+        x_admin_token.encode("utf-8"), config.ADMIN_TOKEN.encode("utf-8")
     ):
+        if x_admin_token:                 # a wrong guess, not just "no token yet"
+            _ADMIN_FAILS.record(fail_key)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Admin token missing or incorrect.",
         )
 
+    _ADMIN_FAILS.reset(fail_key)
     return Principal(id="admin", kind="admin", plan_id="business")
 
 

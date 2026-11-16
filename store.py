@@ -21,7 +21,7 @@ import secrets
 import sqlite3
 import threading
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -32,6 +32,9 @@ _lock = threading.Lock()
 
 _DB_PATH = Path(config.DATABASE_PATH).expanduser()
 
+
+# 1 = original tables, 2 = Stage 2: token columns on usage + composite usage index.
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS api_keys (
@@ -59,6 +62,8 @@ CREATE TABLE IF NOT EXISTS usage (
 
 CREATE INDEX IF NOT EXISTS usage_created_idx ON usage(created_at);
 CREATE INDEX IF NOT EXISTS usage_identity_idx ON usage(identity);
+-- Quota checks filter on identity and a created_at range (see _prefix_range).
+CREATE INDEX IF NOT EXISTS usage_identity_created_idx ON usage(identity, created_at);
 
 -- A customer's claim that they have paid. Creating a row here grants
 -- NOTHING. Status goes created -> submitted -> verified, and only the
@@ -202,6 +207,10 @@ def _connect():
         connection = sqlite3.connect(_DB_PATH, timeout=10)
         connection.row_factory = sqlite3.Row
         try:
+            # Per-connection settings. (journal_mode=WAL is persistent and is
+            # set once in init().)
+            connection.execute("PRAGMA busy_timeout = 10000")
+            connection.execute("PRAGMA foreign_keys = ON")
             yield connection
             connection.commit()
         finally:
@@ -271,6 +280,15 @@ def init() -> None:
     parent.mkdir(parents=True, exist_ok=True)
 
     with _connect() as connection:
+        # WAL: readers no longer block the writer and a crash cannot leave a
+        # half-written page. It needs a local disk (Render's persistent disk
+        # is one); if the filesystem refuses, sqlite keeps its default mode.
+        try:
+            connection.execute("PRAGMA journal_mode = WAL")
+            connection.execute("PRAGMA synchronous = NORMAL")
+        except sqlite3.DatabaseError:
+            pass
+
         connection.executescript(SCHEMA)
 
         # feedback.phone was added after the first deployments -
@@ -283,6 +301,26 @@ def init() -> None:
         }
         if "phone" not in existing:
             connection.execute("ALTER TABLE feedback ADD COLUMN phone TEXT")
+
+        # Stage 2: token metering. Additive and nullable, so an existing
+        # database keeps every row it has and old rows simply show no tokens.
+        usage_columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(usage)")
+        }
+        for column, kind in (("model", "TEXT"), ("input_tokens", "INTEGER"),
+                             ("output_tokens", "INTEGER")):
+            if column not in usage_columns:
+                connection.execute(f"ALTER TABLE usage ADD COLUMN {column} {kind}")
+
+        # Record which schema this file is at. Migrations above are additive
+        # and idempotent; the number lets a future migration (and an operator
+        # reading `store.py check`) know where a database came from.
+        # Never lowered: an older build opening a newer file must not
+        # pretend the file is older than it is.
+        current = connection.execute("PRAGMA user_version").fetchone()[0]
+        if current < SCHEMA_VERSION:
+            connection.execute(f"PRAGMA user_version = {int(SCHEMA_VERSION)}")
 
     _initialised = True
 
@@ -390,31 +428,54 @@ def record_usage(
     ok: bool,
     key_id: Optional[int] = None,
     error: Optional[str] = None,
+    model: Optional[str] = None,
+    input_tokens: Optional[int] = None,
+    output_tokens: Optional[int] = None,
 ) -> None:
+    def _count(value):
+        return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 else None
+
     with _connect() as connection:
         connection.execute(
             "INSERT INTO usage "
-            "(key_id, identity, endpoint, plan, ok, error, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "(key_id, identity, endpoint, plan, ok, error, created_at, "
+            "model, input_tokens, output_tokens) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (key_id, identity, endpoint, plan, 1 if ok else 0,
-             (error or "")[:500] or None, _now()),
+             (error or "")[:500] or None, _now(),
+             (model or "")[:120] or None, _count(input_tokens), _count(output_tokens)),
         )
 
 
-def usage_this_month(identity: str) -> int:
+def _prefix_range(prefix: str):
+    """
+    Bounds for "created_at starts with <prefix>" that an index can use.
+
+    The old queries used `created_at LIKE '2026-11%'`. In SQLite a LIKE on a
+    column with the default (binary) collation cannot use an index, so every
+    quota check scanned the identity's whole history. ISO timestamps contain
+    only digits and - T : + characters, all of which sort below '~', so the
+    half-open range [prefix, prefix~) selects exactly the same rows.
+    """
+    return prefix, prefix + "~"
+
+
+def usage_this_month(identity: str, exclude_chat: bool = False) -> int:
     month = datetime.now(timezone.utc).strftime("%Y-%m")
+    chat_clause = " AND endpoint != '/chat'" if exclude_chat else ""
 
     with _connect() as connection:
         row = connection.execute(
             "SELECT COUNT(*) AS n FROM usage "
-            "WHERE identity = ? AND ok = 1 AND created_at LIKE ?",
-            (identity, f"{month}%"),
+            "WHERE identity = ? AND ok = 1 AND created_at >= ? AND created_at < ?"
+            + chat_clause,
+            (identity, *_prefix_range(month)),
         ).fetchone()
 
     return int(row["n"])
 
 
-def usage_today(identity: str) -> int:
+def usage_today(identity: str, exclude_chat: bool = False) -> int:
     """
     Successful calls by this identity since midnight UTC.
 
@@ -426,12 +487,14 @@ def usage_today(identity: str) -> int:
     """
 
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    chat_clause = " AND endpoint != '/chat'" if exclude_chat else ""
 
     with _connect() as connection:
         row = connection.execute(
             "SELECT COUNT(*) AS n FROM usage "
-            "WHERE identity = ? AND ok = 1 AND created_at LIKE ?",
-            (identity, f"{day}%"),
+            "WHERE identity = ? AND ok = 1 AND created_at >= ? AND created_at < ?"
+            + chat_clause,
+            (identity, *_prefix_range(day)),
         ).fetchone()
 
     return int(row["n"])
@@ -453,8 +516,8 @@ def chat_usage_today(identity: str) -> int:
         row = connection.execute(
             "SELECT COUNT(*) AS n FROM usage "
             "WHERE identity = ? AND ok = 1 AND endpoint = '/chat' "
-            "AND created_at LIKE ?",
-            (identity, f"{day}%"),
+            "AND created_at >= ? AND created_at < ?",
+            (identity, *_prefix_range(day)),
         ).fetchone()
 
     return int(row["n"])
@@ -485,6 +548,14 @@ def summary() -> Dict[str, Any]:
         )
         active_keys = scalar(
             "SELECT COUNT(*) FROM api_keys WHERE active = 1"
+        )
+        tokens_in = scalar(
+            "SELECT COALESCE(SUM(input_tokens), 0) FROM usage "
+            "WHERE created_at LIKE ?", (f"{month}%",),
+        )
+        tokens_out = scalar(
+            "SELECT COALESCE(SUM(output_tokens), 0) FROM usage "
+            "WHERE created_at LIKE ?", (f"{month}%",),
         )
 
         by_plan = [
@@ -519,6 +590,8 @@ def summary() -> Dict[str, Any]:
         "today": today_count,
         "this_month": month_count,
         "active_api_keys": active_keys,
+        "input_tokens_this_month": tokens_in,
+        "output_tokens_this_month": tokens_out,
         "by_plan": by_plan,
         "daily": list(reversed(daily)),
         "recent": recent,
@@ -1149,3 +1222,107 @@ def record_integration_test(
             """,
             (_now(), 1 if ok else 0, message[:500], provider_key),
         )
+
+
+# ======================================================================
+# OPERATIONS: backup, integrity check, optional pruning
+# ======================================================================
+#
+#   python store.py check                      integrity + schema version
+#   python store.py backup  <file>             consistent copy, safe while running
+#   python store.py prune   <days>             DRY RUN: counts usage rows older than <days>
+#   python store.py prune   <days> --yes       deletes them (usage rows only)
+#
+# Nothing here runs automatically. Deleting rows is a decision for the
+# operator (billing disputes need history), so pruning is opt-in and only
+# touches the `usage` table.
+
+def integrity_check() -> Dict[str, Any]:
+    with _connect() as connection:
+        result = connection.execute("PRAGMA integrity_check").fetchall()
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        mode = connection.execute("PRAGMA journal_mode").fetchone()[0]
+        counts = {
+            table: connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in ("api_keys", "usage", "enquiries", "feedback", "meeting_bookings")
+        }
+    messages = [row[0] for row in result]
+    return {"ok": messages == ["ok"], "messages": messages,
+            "schema_version": version, "journal_mode": mode, "rows": counts}
+
+
+def backup_to(destination) -> Dict[str, Any]:
+    """
+    Write a consistent copy of the database to `destination` using SQLite's
+    online backup API (safe while the server is writing). Refuses to
+    overwrite an existing file and to write onto the live database.
+    """
+    dest = Path(destination).expanduser().resolve()
+    if dest == Path(_DB_PATH).expanduser().resolve():
+        raise ValueError("The backup destination is the live database.")
+    if dest.exists():
+        raise FileExistsError(f"{dest} already exists; choose a new name.")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+
+    with _lock:
+        source = sqlite3.connect(_DB_PATH, timeout=10)
+        try:
+            target = sqlite3.connect(dest)
+            try:
+                source.backup(target)
+            finally:
+                target.close()
+        finally:
+            source.close()
+
+    check = sqlite3.connect(dest)
+    try:
+        ok = check.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    finally:
+        check.close()
+    if not ok:
+        raise RuntimeError("The backup was written but failed its integrity check.")
+    return {"path": str(dest), "bytes": dest.stat().st_size}
+
+
+def prune_usage(older_than_days: int, dry_run: bool = True) -> Dict[str, Any]:
+    """
+    Delete (or, by default, only count) `usage` rows older than N days.
+    Never touches keys, enquiries, feedback or bookings. Needs N >= 35 so the
+    current and previous month, which quotas and invoices read, always stay.
+    """
+    days = int(older_than_days)
+    if days < 35:
+        raise ValueError("Refusing to prune usage newer than 35 days.")
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+
+    with _connect() as connection:
+        n = connection.execute(
+            "SELECT COUNT(*) FROM usage WHERE created_at < ?", (cutoff,)).fetchone()[0]
+        if not dry_run and n:
+            connection.execute("DELETE FROM usage WHERE created_at < ?", (cutoff,))
+    return {"cutoff": cutoff, "rows": int(n), "deleted": 0 if dry_run else int(n),
+            "dry_run": dry_run}
+
+
+def _main(argv) -> int:                                    # pragma: no cover - thin CLI
+    import json
+    usage = __doc__ and "usage: python store.py check | backup <file> | prune <days> [--yes]"
+    if len(argv) < 2:
+        print(usage); return 2
+    init()
+    cmd = argv[1]
+    if cmd == "check":
+        report = integrity_check(); print(json.dumps(report, indent=2))
+        return 0 if report["ok"] else 1
+    if cmd == "backup" and len(argv) == 3:
+        print(json.dumps(backup_to(argv[2]), indent=2)); return 0
+    if cmd == "prune" and len(argv) in (3, 4):
+        print(json.dumps(prune_usage(int(argv[2]), dry_run="--yes" not in argv), indent=2))
+        return 0
+    print(usage); return 2
+
+
+if __name__ == "__main__":                                 # pragma: no cover
+    import sys
+    sys.exit(_main(sys.argv))

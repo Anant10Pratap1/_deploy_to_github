@@ -38,10 +38,11 @@ services:
       # panel then refuses a short ADMIN_TOKEN instead of trusting one.
       PUBLIC_DEPLOYMENT: "${PUBLIC_DEPLOYMENT:-}"
 
-      # Behind the tunnel, every request arrives from the tunnel
-      # container. Without this the free-plan quota would count every
-      # visitor in the world as the same person.
-      FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-127.0.0.1}"
+      # How many reverse proxies sit in front (the Cloudflare tunnel is
+      # one). The app takes the visitor's address from that many entries
+      # from the RIGHT of X-Forwarded-For, so a forged header cannot
+      # change identity. Empty = 1 when public, 0 on a laptop.
+      SD_TRUSTED_PROXY_HOPS: "${SD_TRUSTED_PROXY_HOPS:-}"
 
     volumes:
       # API keys and usage survive rebuilds.
