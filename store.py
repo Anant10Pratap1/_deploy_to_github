@@ -21,6 +21,7 @@ import logging
 import secrets
 import sqlite3
 import threading
+import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -41,6 +42,15 @@ def _durable_failed(action: str, error: Exception) -> None:
         "this record is NOT safe across a restart",
         action, error,
     )
+
+
+class DurableUnavailable(RuntimeError):
+    """
+    Permanent storage is configured but did not answer, and this operation must
+    not silently fall back to the local file: a business API key created or
+    revoked only in a file that a free host wipes on restart would be wrong in
+    the worst direction. api.py turns this into a 503 "try again" for the caller.
+    """
 
 
 _lock = threading.Lock()
@@ -365,6 +375,28 @@ def create_api_key(
 
     prefix = plaintext[: len(KEY_PREFIX) + 6]
 
+    if durable.configured():
+        try:
+            saved = durable.insert("api_keys", {
+                "key_hash": hash_key(plaintext), "prefix": prefix, "label": label,
+                "plan": plan, "monthly_limit": monthly_limit, "active": 1, "created_at": _now(),
+            })
+        except durable.DurableError as error:
+            logger.error("could not save a new API key to permanent storage (%s); key NOT created", error)
+            raise DurableUnavailable("permanent key storage did not answer") from error
+
+        _drop_key_caches()
+
+        return {
+            "id": saved["id"],
+            "api_key": plaintext,
+            "prefix": prefix,
+            "label": label,
+            "plan": plan,
+            "monthly_limit": monthly_limit,
+            "warning": "Copy this key now. It cannot be shown again.",
+        }
+
     with _connect() as connection:
         cursor = connection.execute(
             "INSERT INTO api_keys "
@@ -385,9 +417,84 @@ def create_api_key(
     }
 
 
+_KEY_FRESH_SECONDS = 20.0          # a looked-up key is trusted this long without asking again
+_KEY_STALE_SECONDS = 600.0         # ...and this long if permanent storage is down
+_KEY_CACHE_MAX = 2000
+_USED_TOUCH_SECONDS = 300.0        # last_used_at is refreshed at most this often
+
+_cache_lock = threading.Lock()
+_key_cache: Dict[str, tuple] = {}              # key hash -> (fetched at, row or None)
+_keys_cache: tuple = (0.0, None)               # (fetched at, admin list)
+
+
+def _drop_key_caches() -> None:
+    global _keys_cache
+    with _cache_lock:
+        _key_cache.clear()
+        _keys_cache = (0.0, None)
+
+
+def _older_than(timestamp: Optional[str], seconds: float) -> bool:
+    if not timestamp:
+        return True
+    try:
+        then = datetime.fromisoformat(timestamp)
+        if then.tzinfo is None:
+            then = then.replace(tzinfo=timezone.utc)
+        return (datetime.now(timezone.utc) - then).total_seconds() > seconds
+    except ValueError:
+        return True
+
+
+def _lookup_durable(plaintext: str) -> Optional[Dict[str, Any]]:
+    """The key's record from permanent storage, or None. Every request carrying a
+    key comes through here, so answers are cached for a few seconds; if the store
+    is down the last known answer is used for a while (a key revoked in that window
+    keeps working until the store is back or the window ends), and with no answer
+    at all the request is refused with DurableUnavailable rather than guessed at."""
+
+    digest = hash_key(plaintext)
+    now = time.monotonic()
+
+    with _cache_lock:
+        hit = _key_cache.get(digest)
+
+    if hit and now - hit[0] < _KEY_FRESH_SECONDS:
+        return dict(hit[1]) if hit[1] else None
+
+    try:
+        rows = durable.find("api_keys", [("key_hash", "eq", digest), ("active", "eq", 1)], limit=1)
+    except durable.DurableError as error:
+        if hit and now - hit[0] < _KEY_STALE_SECONDS:
+            logger.error("permanent key storage unavailable (%s); using the last known answer", error)
+            return dict(hit[1]) if hit[1] else None
+        logger.error("permanent key storage unavailable (%s); refusing the request", error)
+        raise DurableUnavailable("permanent key storage did not answer") from error
+
+    row = rows[0] if rows else None
+
+    if row is not None and _older_than(row.get("last_used_at"), _USED_TOUCH_SECONDS):
+        stamp = _now()
+        try:
+            durable.update_where("api_keys", [("id", "eq", row["id"])], {"last_used_at": stamp})
+            row["last_used_at"] = stamp
+        except durable.DurableError:
+            pass                                   # a missed timestamp must never fail a customer's call
+
+    with _cache_lock:
+        if len(_key_cache) >= _KEY_CACHE_MAX:
+            _key_cache.clear()
+        _key_cache[digest] = (now, row)
+
+    return dict(row) if row else None
+
+
 def lookup_api_key(plaintext: str) -> Optional[Dict[str, Any]]:
     if not plaintext:
         return None
+
+    if durable.configured():
+        return _lookup_durable(plaintext)
 
     with _connect() as connection:
         row = connection.execute(
@@ -407,6 +514,36 @@ def lookup_api_key(plaintext: str) -> Optional[Dict[str, Any]]:
 
 
 def list_api_keys() -> List[Dict[str, Any]]:
+    global _keys_cache
+
+    if durable.configured():
+        now = time.monotonic()
+
+        with _cache_lock:
+            fetched, cached = _keys_cache
+
+        if cached is not None and now - fetched < _KEY_FRESH_SECONDS:
+            return [dict(row) for row in cached]
+
+        try:
+            rows = durable.find("api_keys", [], limit=1000)
+        except durable.DurableError as error:
+            if cached is not None and now - fetched < _KEY_STALE_SECONDS:
+                logger.error("permanent key storage unavailable (%s); showing the last known list", error)
+                return [dict(row) for row in cached]
+            raise DurableUnavailable("permanent key storage did not answer") from error
+
+        listed = [
+            {k: row.get(k) for k in
+             ("id", "prefix", "label", "plan", "monthly_limit", "active", "created_at", "last_used_at")}
+            for row in rows
+        ]
+
+        with _cache_lock:
+            _keys_cache = (now, listed)
+
+        return [dict(row) for row in listed]
+
     with _connect() as connection:
         rows = connection.execute(
             "SELECT id, prefix, label, plan, monthly_limit, active, "
@@ -424,6 +561,18 @@ def revoke_api_key(key_id: int) -> bool:
     dead either way), but a caller checking the return value can't
     tell 'just revoked' from 'was already revoked'.
     """
+    if durable.configured():
+        try:
+            changed = durable.update_where(
+                "api_keys", [("id", "eq", key_id), ("active", "eq", 1)], {"active": 0},
+            )
+        except durable.DurableError as error:
+            logger.error("could not revoke an API key in permanent storage (%s)", error)
+            raise DurableUnavailable("permanent key storage did not answer") from error
+
+        _drop_key_caches()
+        return changed > 0
+
     with _connect() as connection:
         cursor = connection.execute(
             "UPDATE api_keys SET active = 0 WHERE id = ? AND active = 1",
@@ -450,6 +599,21 @@ def record_usage(
     def _count(value):
         return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 else None
 
+    # Calls made with a business key are what a customer's monthly limit is
+    # measured against, so they go to permanent storage when it is configured.
+    # (Anonymous visitors' usage stays in the local file.)
+    if durable.configured() and key_id is not None:
+        try:
+            durable.insert("usage", {
+                "key_id": key_id, "identity": identity, "endpoint": endpoint, "plan": plan,
+                "ok": 1 if ok else 0, "error": (error or "")[:500] or None, "created_at": _now(),
+                "model": (model or "")[:120] or None,
+                "input_tokens": _count(input_tokens), "output_tokens": _count(output_tokens),
+            })
+            return
+        except durable.DurableError as failure:
+            _durable_failed("record API key usage", failure)
+
     with _connect() as connection:
         connection.execute(
             "INSERT INTO usage "
@@ -475,6 +639,42 @@ def _prefix_range(prefix: str):
     return prefix, prefix + "~"
 
 
+def _period_bounds(period: str):
+    """('2026-11' or '2026-11-16') -> ISO start (inclusive) and end (exclusive), UTC."""
+    if len(period) == 7:
+        year, month = int(period[:4]), int(period[5:7])
+        start = datetime(year, month, 1, tzinfo=timezone.utc)
+        end = datetime(year + (month == 12), (month % 12) + 1, 1, tzinfo=timezone.utc)
+    else:
+        start = datetime.fromisoformat(period).replace(tzinfo=timezone.utc)
+        end = start + timedelta(days=1)
+    return start.isoformat(), end.isoformat()
+
+
+def _durable_usage(identity: str, period: str, chat: Optional[bool]) -> int:
+    """Successful calls by a business key in permanent storage; 0 for any other
+    identity or when it is not configured or not answering (quota checks then use the
+    local count alone: a missing count must not lock a paying customer out)."""
+
+    if not (durable.configured() and identity.startswith("key:")):
+        return 0
+
+    start, end = _period_bounds(period)
+    filters = [("identity", "eq", identity), ("ok", "eq", 1),
+               ("created_at", "gte", start), ("created_at", "lt", end)]
+
+    if chat is True:
+        filters.append(("endpoint", "eq", "/chat"))
+    elif chat is False:
+        filters.append(("endpoint", "neq", "/chat"))
+
+    try:
+        return durable.count("usage", filters)
+    except durable.DurableError as error:
+        _durable_failed("count API key usage", error)
+        return 0
+
+
 def usage_this_month(identity: str, exclude_chat: bool = False) -> int:
     month = datetime.now(timezone.utc).strftime("%Y-%m")
     chat_clause = " AND endpoint != '/chat'" if exclude_chat else ""
@@ -487,7 +687,7 @@ def usage_this_month(identity: str, exclude_chat: bool = False) -> int:
             (identity, *_prefix_range(month)),
         ).fetchone()
 
-    return int(row["n"])
+    return int(row["n"]) + _durable_usage(identity, month, False if exclude_chat else None)
 
 
 def usage_today(identity: str, exclude_chat: bool = False) -> int:
@@ -512,7 +712,7 @@ def usage_today(identity: str, exclude_chat: bool = False) -> int:
             (identity, *_prefix_range(day)),
         ).fetchone()
 
-    return int(row["n"])
+    return int(row["n"]) + _durable_usage(identity, day, False if exclude_chat else None)
 
 
 def chat_usage_today(identity: str) -> int:
@@ -535,7 +735,7 @@ def chat_usage_today(identity: str) -> int:
             (identity, *_prefix_range(day)),
         ).fetchone()
 
-    return int(row["n"])
+    return int(row["n"]) + _durable_usage(identity, day, True)
 
 
 def summary() -> Dict[str, Any]:
@@ -598,7 +798,28 @@ def summary() -> Dict[str, Any]:
             ).fetchall()
         ]
 
+    # Business-key calls and the keys themselves live in permanent storage when it
+    # is configured; add them to the local (visitor) figures. The breakdowns below
+    # (by plan, daily, recent, tokens) are still local only.
+    key_usage_in = "local file"
+
+    if durable.configured():
+        try:
+            day_start, day_end = _period_bounds(today)
+            month_start, month_end = _period_bounds(month)
+            active_keys += durable.count("api_keys", [("active", "eq", 1)])
+            total += durable.count("usage", [])
+            ok += durable.count("usage", [("ok", "eq", 1)])
+            failed += durable.count("usage", [("ok", "eq", 0)])
+            today_count += durable.count("usage", [("created_at", "gte", day_start), ("created_at", "lt", day_end)])
+            month_count += durable.count("usage", [("created_at", "gte", month_start), ("created_at", "lt", month_end)])
+            key_usage_in = "permanent storage"
+        except durable.DurableError as error:
+            _durable_failed("count business-key usage for the dashboard", error)
+            key_usage_in = "local file (permanent storage not answering)"
+
     return {
+        "business_key_storage": key_usage_in,
         "total_calls": total,
         "successful": ok,
         "failed": failed,

@@ -81,7 +81,8 @@ def build_csp(script_hashes: Iterable[str] = ()) -> str:
         "connect-src 'self'",
         "object-src 'none'",
         "base-uri 'none'",
-        "form-action 'self'",
+        # The "Pay" button posts to Razorpay's hosted checkout (see passes.py).
+        "form-action 'self' https://api.razorpay.com",
         "frame-ancestors 'none'",
     ]
     return "; ".join(directives)

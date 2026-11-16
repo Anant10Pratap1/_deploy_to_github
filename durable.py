@@ -1,5 +1,5 @@
 """
-Sanatan Drishti - durable storage for customer leads (optional).
+Sanatan Drishti - durable storage for customer leads and business API keys (optional).
 
 Why this exists. The application keeps its data in a SQLite file. On a free
 Render instance that file lives on storage which is empty again after every
@@ -9,8 +9,9 @@ visit in 30 days of logs was served by a different instance.)
 
 What it does. Bookings, enquiries and feedback are written to, and read from, a
 free Supabase project over plain HTTPS (PostgREST), when SUPABASE_URL and
-SUPABASE_SERVICE_KEY are set. Nothing else moves: API keys, usage counts and
-settings stay in SQLite for now.
+SUPABASE_SERVICE_KEY are set. So are the business API keys (only their hashes)
+and the calls made with them, which is what a monthly limit counts. Anonymous
+visitors' usage, admin settings and saved model-provider keys stay in SQLite.
 
 Design rules:
 
@@ -60,6 +61,16 @@ COLUMNS: Dict[str, List[str]] = {
     "feedback": [
         "name", "email", "phone", "company", "feedback", "rating", "created_at",
     ],
+    # Business API keys: only the SHA-256 hash of a key is ever stored, never the key.
+    "api_keys": [
+        "key_hash", "prefix", "label", "plan", "monthly_limit", "active",
+        "created_at", "last_used_at",
+    ],
+    # Metered calls made with a business key (anonymous visitors' usage stays local).
+    "usage": [
+        "key_id", "identity", "endpoint", "plan", "ok", "error", "created_at",
+        "model", "input_tokens", "output_tokens",
+    ],
 }
 
 
@@ -94,6 +105,11 @@ def _headers(extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
 
 def _call(method: str, table: str, query: str = "", body: Any = None, prefer: str = "") -> Any:
     """One request. Returns the decoded JSON, or None for an empty body."""
+    return _request(method, table, query, body, prefer)[0]
+
+
+def _request(method: str, table: str, query: str = "", body: Any = None, prefer: str = ""):
+    """One request. Returns (decoded JSON or None, response headers)."""
 
     if table not in COLUMNS:
         raise DurableError("unknown table")
@@ -115,7 +131,7 @@ def _call(method: str, table: str, query: str = "", body: Any = None, prefer: st
         try:
             with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
                 raw = response.read()
-                return json.loads(raw.decode("utf-8")) if raw else None
+                return (json.loads(raw.decode("utf-8")) if raw else None), response.headers
 
         except urllib.error.HTTPError as error:
             # 4xx means our request is wrong or the key is refused: retrying will not help.
@@ -191,6 +207,74 @@ def set_status(table: str, row_id: int, status: str) -> bool:
     )
 
     return bool(isinstance(reply, list) and reply)
+
+
+_OPERATORS = {"eq", "neq", "gt", "gte", "lt", "lte"}
+
+
+def _filter_query(table: str, filters) -> List[tuple]:
+    """[(column, operator, value), ...] -> PostgREST query pairs. Columns and
+    operators come from fixed lists; the value is URL-encoded by the caller."""
+
+    pairs: List[tuple] = []
+
+    for column, operator, value in filters:
+        if column != "id" and column not in COLUMNS[table]:
+            raise DurableError("unknown column")
+        if operator not in _OPERATORS:
+            raise DurableError("unknown operator")
+        pairs.append((column, f"{operator}.{value}"))
+
+    return pairs
+
+
+def find(table: str, filters, limit: int = 100, newest_first: bool = True) -> List[Dict[str, Any]]:
+    """Rows matching every filter. Never includes columns outside COLUMNS."""
+
+    limit = max(1, min(int(limit), 1000))
+    pairs = [("select", "*"), ("order", "id.desc" if newest_first else "id.asc"), ("limit", str(limit))]
+    pairs += _filter_query(table, filters)
+
+    reply = _call("GET", table, query=urllib.parse.urlencode(pairs))
+
+    if not isinstance(reply, list):
+        raise DurableError(f"GET {PREFIX}{table}: unexpected reply")
+
+    return [_clean_row(table, row) for row in reply if isinstance(row, dict)]
+
+
+def count(table: str, filters) -> int:
+    """How many rows match, counted by the database (not by downloading them)."""
+
+    pairs = [("select", "id"), ("limit", "1")] + _filter_query(table, filters)
+    _, headers = _request("GET", table, query=urllib.parse.urlencode(pairs), prefer="count=exact")
+
+    total = (headers.get("Content-Range") or "").rpartition("/")[2]
+
+    if not total.isdigit():
+        raise DurableError(f"GET {PREFIX}{table}: no row count came back")
+
+    return int(total)
+
+
+def update_where(table: str, filters, fields: Dict[str, Any]) -> int:
+    """Set `fields` on every row matching the filters; returns how many changed.
+    Refuses an update with no filter."""
+
+    if not filters:
+        raise DurableError("refusing an update without a filter")
+
+    body = {column: value for column, value in fields.items() if column in COLUMNS[table]}
+
+    if not body:
+        raise DurableError("nothing to update")
+
+    reply = _call(
+        "PATCH", table, query=urllib.parse.urlencode(_filter_query(table, filters)),
+        body=body, prefer="return=representation",
+    )
+
+    return len(reply) if isinstance(reply, list) else 0
 
 
 def feedback_average() -> Optional[float]:

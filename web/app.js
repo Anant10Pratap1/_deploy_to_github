@@ -123,9 +123,34 @@
     }
   };
 
+  /* A paid report pass (see /pay). Kept in this browser only and sent as a
+     header to this site's own API; never in a URL. It holds no name, e-mail or
+     phone number - only an order number, signed by the server. An expired pass
+     is dropped here, so it can never get in the way. */
+  var PASS_KEY = "sd_report_pass";
+
+  SD.getPass = function () {
+    try {
+      var saved = JSON.parse(global.localStorage.getItem(PASS_KEY) || "null");
+      if (saved && saved.pass && Date.parse(saved.expires) > Date.now()) return saved;
+      global.localStorage.removeItem(PASS_KEY);
+    } catch (e) { /* storage disabled or unreadable: no pass */ }
+    return null;
+  };
+
+  SD.setPass = function (pass, expires) {
+    try {
+      if (pass) global.localStorage.setItem(PASS_KEY, JSON.stringify({ pass: pass, expires: expires }));
+      else global.localStorage.removeItem(PASS_KEY);
+    } catch (e) { /* private window: the pass is simply not remembered */ }
+  };
+
   SD.authHeaders = function () {
     var token = SD.getToken();
-    return token ? { "X-Subscription-Token": token } : {};
+    var headers = token ? { "X-Subscription-Token": token } : {};
+    var pass = SD.getPass();
+    if (pass) headers["X-Report-Pass"] = pass.pass;
+    return headers;
   };
 
   /* ==================================================================

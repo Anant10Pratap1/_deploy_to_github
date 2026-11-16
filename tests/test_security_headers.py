@@ -60,7 +60,8 @@ class CspPolicy(unittest.TestCase):
         self.assertEqual(self.d["base-uri"], ["'none'"])
         self.assertEqual(self.d["frame-ancestors"], ["'none'"])
         self.assertEqual(self.d["connect-src"], ["'self'"])
-        self.assertEqual(self.d["form-action"], ["'self'"])
+        # Only this site, plus Razorpay's hosted checkout for the "Pay" button.
+        self.assertEqual(self.d["form-action"], ["'self'", "https://api.razorpay.com"])
         self.assertEqual(self.d["default-src"], ["'self'"])
 
     def test_every_shipped_inline_script_is_allowed(self):

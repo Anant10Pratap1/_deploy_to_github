@@ -39,7 +39,8 @@ class FakeSupabase:
     """An in-memory PostgREST look-alike on 127.0.0.1."""
 
     def __init__(self):
-        self.tables = {"sd_meeting_bookings": [], "sd_enquiries": [], "sd_feedback": []}
+        self.tables = {"sd_meeting_bookings": [], "sd_enquiries": [], "sd_feedback": [],
+                       "sd_api_keys": [], "sd_usage": []}
         self.next_id = 1
         self.mode = "ok"                    # ok | down (500) | refuse (401) | slow-then-ok
         self.requests = []                  # (method, path, query, headers, body)
@@ -50,10 +51,12 @@ class FakeSupabase:
             def log_message(self, *a):
                 pass
 
-            def _reply(self, code, payload=None):
+            def _reply(self, code, payload=None, extra=None):
                 raw = json.dumps(payload).encode() if payload is not None else b""
                 self.send_response(code)
                 self.send_header("Content-Type", "application/json")
+                for k, v in (extra or {}).items():
+                    self.send_header(k, v)
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()
                 self.wfile.write(raw)
@@ -76,12 +79,38 @@ class FakeSupabase:
                     return self._reply(404, {"message": "relation does not exist"})
                 rows = outer.tables[m.group(1)]
 
+                def as_time(text):
+                    try:
+                        return datetime.fromisoformat(str(text))
+                    except ValueError:
+                        return None
+
+                def compare(have, op, want):
+                    if op in ("eq", "neq"):
+                        same = str(have) == want
+                        return same if op == "eq" else not same
+                    a, b = as_time(have), as_time(want)
+                    if a is None or b is None:                       # not timestamps: compare as numbers or text
+                        try:
+                            a, b = float(have), float(want)
+                        except (TypeError, ValueError):
+                            a, b = str(have), want
+                    return {"gt": a > b, "gte": a >= b, "lt": a < b, "lte": a <= b}[op]
+
                 def matching():
-                    flt = query.get("id", [""])[0]
-                    return [r for r in rows if not flt or str(r["id"]) == flt.removeprefix("eq.")]
+                    found = list(rows)
+                    for column, values in query.items():
+                        if column in ("select", "order", "limit"):
+                            continue
+                        for value in values:
+                            op, _, want = value.partition(".")
+                            found = [r for r in found if r.get(column) is not None and compare(r[column], op, want)]
+                    return found
 
                 if method == "POST":
                     row = dict(body)
+                    if m.group(1) == "sd_api_keys" and any(r["key_hash"] == row.get("key_hash") for r in rows):
+                        return self._reply(409, {"message": "duplicate key value"})
                     row["id"] = outer.next_id
                     outer.next_id += 1
                     rows.append(row)
@@ -89,9 +118,16 @@ class FakeSupabase:
 
                 if method == "GET":
                     found = matching()
-                    found = sorted(found, key=lambda r: (r.get("created_at") or "", r["id"]), reverse=True)
+                    order = query.get("order", ["id.desc"])[0]
+                    if order.startswith("created_at"):
+                        found = sorted(found, key=lambda r: (r.get("created_at") or "", r["id"]), reverse=True)
+                    else:
+                        found = sorted(found, key=lambda r: r["id"], reverse=order.endswith("desc"))
                     limit = int(query.get("limit", ["1000"])[0])
-                    return self._reply(200, found[:limit])
+                    extra = {}
+                    if "count=exact" in (self.headers.get("Prefer") or ""):
+                        extra["Content-Range"] = (f"0-{max(len(found[:limit]) - 1, 0)}/{len(found)}" if found else "*/0")
+                    return self._reply(200, found[:limit], extra)
 
                 if method == "PATCH":
                     found = matching()
@@ -179,7 +215,7 @@ class Client(Base):
         self.assertNotIn("is_admin", body)
         self.assertNotIn("id", body)
         with self.assertRaises(durable.DurableError):
-            durable.select("api_keys")
+            durable.select("not_a_table")
         with self.assertRaises(durable.DurableError):
             durable.set_status("feedback", 1, "x")             # no status column
 
@@ -339,6 +375,233 @@ class WithStore(Base):
         self.assertEqual([r["name"] for r in store.list_meeting_bookings()], ["Local Lena"])
         self.use_local_db("two.db")
         self.assertEqual(store.list_meeting_bookings(), [])           # wiped, as on a free host
+
+
+class KeysAndUsage(WithStore):
+    """Business API keys and what they have used: kept in the external store, so a
+    key handed to a customer still works after the app's own file is thrown away."""
+
+    def setUp(self):
+        super().setUp()
+        store._drop_key_caches()
+
+    def tearDown(self):
+        store._drop_key_caches()
+        super().tearDown()
+
+    def test_a_key_survives_the_local_database_being_wiped(self):
+        made = store.create_api_key("Acme Ltd", "business", 500)
+        self.use_local_db("two.db")                                  # the restart
+        store._drop_key_caches()                                     # and a cold cache
+        found = store.lookup_api_key(made["api_key"])
+        self.assertIsNotNone(found)
+        self.assertEqual(found["label"], "Acme Ltd")
+        self.assertEqual(found["monthly_limit"], 500)
+        self.assertEqual([k["label"] for k in store.list_api_keys()], ["Acme Ltd"])
+
+    def test_only_the_hash_is_stored_never_the_key(self):
+        made = store.create_api_key("Acme Ltd")
+        stored = json.dumps(self.fake.tables["sd_api_keys"])
+        self.assertNotIn(made["api_key"], stored)
+        self.assertIn(store.hash_key(made["api_key"]), stored)
+        listed = json.dumps(store.list_api_keys())
+        self.assertNotIn("key_hash", listed)
+        self.assertNotIn(made["api_key"], listed)
+
+    def test_wrong_and_empty_keys_are_not_found(self):
+        store.create_api_key("Acme Ltd")
+        self.assertIsNone(store.lookup_api_key("sd_live_not-a-real-key"))
+        self.assertIsNone(store.lookup_api_key(""))
+
+    def test_a_revoked_key_stops_working_and_the_revocation_survives(self):
+        made = store.create_api_key("Acme Ltd")
+        self.assertIsNotNone(store.lookup_api_key(made["api_key"]))
+        self.assertTrue(store.revoke_api_key(made["id"]))
+        self.assertIsNone(store.lookup_api_key(made["api_key"]))     # at once, not after the cache expires
+        self.assertFalse(store.revoke_api_key(made["id"]))           # already revoked
+        self.use_local_db("two.db")
+        store._drop_key_caches()
+        self.assertIsNone(store.lookup_api_key(made["api_key"]))
+        self.assertEqual(store.list_api_keys()[0]["active"], 0)
+
+    def test_a_new_key_is_usable_at_once_even_after_a_miss_was_cached(self):
+        self.assertIsNone(store.lookup_api_key("sd_live_future-key"))
+        made = store.create_api_key("Acme Ltd")
+        self.assertIsNotNone(store.lookup_api_key(made["api_key"]))
+
+    def test_lookups_are_cached_for_a_few_seconds(self):
+        made = store.create_api_key("Acme Ltd")
+        store.lookup_api_key(made["api_key"])
+        before = len(self.fake.requests)
+        for _ in range(5):
+            self.assertIsNotNone(store.lookup_api_key(made["api_key"]))
+        self.assertEqual(len(self.fake.requests), before)
+
+    def test_last_used_is_stamped_but_not_on_every_request(self):
+        made = store.create_api_key("Acme Ltd")
+        store.lookup_api_key(made["api_key"])
+        self.assertIsNotNone(self.fake.tables["sd_api_keys"][0]["last_used_at"])
+        patches = [r for r in self.fake.requests if r[0] == "PATCH"]
+        store._drop_key_caches()
+        store.lookup_api_key(made["api_key"])                        # fresh stamp: no second PATCH
+        self.assertEqual([r for r in self.fake.requests if r[0] == "PATCH"], patches)
+
+    def test_when_the_store_is_down_a_known_key_keeps_working_for_a_while(self):
+        made = store.create_api_key("Acme Ltd")
+        store.lookup_api_key(made["api_key"])
+        self.fake.mode = "down"
+        digest = store.hash_key(made["api_key"])
+        fetched, row = store._key_cache[digest]
+        store._key_cache[digest] = (fetched - 60, row)               # past "fresh", inside "stale"
+        with self.assertLogs("sanatan_drishti.store", level="ERROR"):
+            found = store.lookup_api_key(made["api_key"])
+        self.assertEqual(found["label"], "Acme Ltd")
+
+    def test_when_the_store_is_down_an_unknown_key_is_refused_not_guessed(self):
+        self.fake.mode = "down"
+        with self.assertLogs("sanatan_drishti.store", level="ERROR"):
+            with self.assertRaises(store.DurableUnavailable):
+                store.lookup_api_key("sd_live_never-seen")
+
+    def test_a_stale_answer_is_not_used_forever(self):
+        made = store.create_api_key("Acme Ltd")
+        store.lookup_api_key(made["api_key"])
+        self.fake.mode = "down"
+        digest = store.hash_key(made["api_key"])
+        fetched, row = store._key_cache[digest]
+        store._key_cache[digest] = (fetched - 3600, row)
+        with self.assertLogs("sanatan_drishti.store", level="ERROR"):
+            with self.assertRaises(store.DurableUnavailable):
+                store.lookup_api_key(made["api_key"])
+
+    def test_creating_or_revoking_while_the_store_is_down_fails_loudly_and_creates_nothing_local(self):
+        self.fake.mode = "down"
+        with self.assertLogs("sanatan_drishti.store", level="ERROR"):
+            with self.assertRaises(store.DurableUnavailable):
+                store.create_api_key("Acme Ltd")
+            with self.assertRaises(store.DurableUnavailable):
+                store.revoke_api_key(1)
+        config.DURABLE_URL, config.DURABLE_KEY = "", None
+        self.assertEqual(store.list_api_keys(), [])                  # no silent local copy that would vanish
+
+    def test_the_key_list_is_cached_and_cleared_by_changes(self):
+        first = store.create_api_key("One")
+        self.assertEqual(len(store.list_api_keys()), 1)
+        before = len(self.fake.requests)
+        store.list_api_keys()
+        self.assertEqual(len(self.fake.requests), before)
+        store.create_api_key("Two")
+        self.assertEqual({k["label"] for k in store.list_api_keys()}, {"One", "Two"})
+        store.revoke_api_key(first["id"])
+        self.assertEqual(sorted(k["active"] for k in store.list_api_keys()), [0, 1])
+
+    def test_the_key_list_survives_a_short_outage_but_a_cold_start_refuses(self):
+        store.create_api_key("One")
+        store.list_api_keys()
+        self.fake.mode = "down"
+        store._keys_cache = (store._keys_cache[0] - 60, store._keys_cache[1])
+        with self.assertLogs("sanatan_drishti.store", level="ERROR"):
+            self.assertEqual(len(store.list_api_keys()), 1)
+        store._drop_key_caches()
+        with self.assertRaises(store.DurableUnavailable):
+            store.list_api_keys()
+
+    def test_not_configured_keeps_the_old_local_behaviour(self):
+        config.DURABLE_URL, config.DURABLE_KEY = "", None
+        made = store.create_api_key("Local Co")
+        self.assertEqual(self.fake.requests, [])
+        self.assertEqual(store.lookup_api_key(made["api_key"])["label"], "Local Co")
+        self.assertTrue(store.revoke_api_key(made["id"]))
+        self.use_local_db("two.db")
+        self.assertEqual(store.list_api_keys(), [])                  # wiped, as on a free host
+
+    # ---- usage -------------------------------------------------------------
+
+    def use(self, key_id, endpoint="/report", ok=True, identity=None):
+        store.record_usage(identity or f"key:{key_id}", endpoint, "business", ok, key_id=key_id,
+                           model="m", input_tokens=10, output_tokens=20)
+
+    def test_key_usage_counts_survive_the_local_database_being_wiped(self):
+        for _ in range(3):
+            self.use(7)
+        self.use(7, ok=False)
+        self.use(7, endpoint="/chat")
+        self.use(8)
+        self.use_local_db("two.db")
+        self.assertEqual(store.usage_this_month("key:7"), 4)                       # 3 reports + 1 chat, failure not counted
+        self.assertEqual(store.usage_this_month("key:7", exclude_chat=True), 3)
+        self.assertEqual(store.usage_today("key:7"), 4)
+        self.assertEqual(store.usage_today("key:7", exclude_chat=True), 3)
+        self.assertEqual(store.chat_usage_today("key:7"), 1)
+        self.assertEqual(store.usage_this_month("key:8"), 1)
+        self.assertEqual(store.usage_this_month("key:9"), 0)
+
+    def test_old_usage_is_not_counted_in_this_month(self):
+        self.use(7)
+        self.fake.tables["sd_usage"][0]["created_at"] = "2020-01-05T10:00:00+00:00"
+        self.assertEqual(store.usage_this_month("key:7"), 0)
+        self.assertEqual(store.usage_today("key:7"), 0)
+
+    def test_anonymous_visitor_usage_stays_local(self):
+        store.record_usage("ip:1.2.3.4", "/report", "free", True)
+        self.assertEqual(self.fake.tables["sd_usage"], [])
+        self.assertEqual(store.usage_this_month("ip:1.2.3.4"), 1)
+        self.assertEqual([r for r in self.fake.requests if "sd_usage" in r[1]], [])
+
+    def test_usage_rows_carry_tokens_and_trim_long_text(self):
+        store.record_usage("key:7", "/report", "business", False, key_id=7, error="x" * 900, model="m" * 300,
+                           input_tokens=5, output_tokens=-1)
+        row = self.fake.tables["sd_usage"][0]
+        self.assertEqual((len(row["error"]), len(row["model"])), (500, 120))
+        self.assertEqual((row["input_tokens"], row["output_tokens"], row["ok"]), (5, None, 0))
+
+    def test_when_the_store_is_down_usage_is_recorded_locally_and_counted_with_the_remote_rows(self):
+        self.use(7)                                                  # remote
+        self.fake.mode = "down"
+        with self.assertLogs("sanatan_drishti.store", level="ERROR"):
+            self.use(7)                                              # falls back to the local file
+        self.fake.mode = "ok"
+        self.assertEqual(store.usage_this_month("key:7"), 2)         # local + remote
+
+    def test_a_count_failure_never_locks_a_customer_out(self):
+        self.use(7)
+        self.fake.mode = "down"
+        with self.assertLogs("sanatan_drishti.store", level="ERROR"):
+            self.assertEqual(store.usage_this_month("key:7"), 0)     # local part only; no exception
+
+    def test_dashboard_summary_includes_key_usage_and_keys(self):
+        made = store.create_api_key("Acme Ltd")
+        self.use(made["id"])
+        self.use(made["id"], ok=False)
+        out = store.summary()
+        self.assertEqual(out["active_api_keys"], 1)
+        self.assertEqual((out["total_calls"], out["successful"], out["failed"]), (2, 1, 1))
+        self.assertEqual((out["today"], out["this_month"]), (2, 2))
+        self.assertEqual(out["business_key_storage"], "permanent storage")
+        self.fake.mode = "down"
+        with self.assertLogs("sanatan_drishti.store", level="ERROR"):
+            out = store.summary()
+        self.assertIn("not answering", out["business_key_storage"])
+        config.DURABLE_URL, config.DURABLE_KEY = "", None
+        self.assertEqual(store.summary()["business_key_storage"], "local file")
+
+    def test_month_bounds_handle_december_and_leap_days(self):
+        self.assertEqual(store._period_bounds("2026-12")[1][:10], "2027-01-01")
+        self.assertEqual(store._period_bounds("2028-02-29")[1][:10], "2028-03-01")
+
+
+class UnavailableHandler(unittest.TestCase):
+    """FastAPI is not installed in every environment, so this checks the wiring in the
+    source; the HTTP behaviour itself is exercised where FastAPI is present."""
+
+    def test_the_app_turns_it_into_a_503_with_retry_after_and_no_internals(self):
+        source = Path(ROOT, "api.py").read_text(encoding="utf-8")
+        start = source.index("@app.exception_handler(store.DurableUnavailable)")
+        end = source.index("@app.exception_handler(Exception)")
+        block = source[start:end]
+        self.assertIn("HTTP_503_SERVICE_UNAVAILABLE", block)
+        self.assertIn('"Retry-After"', block)
+        self.assertNotIn("str(error)", block)                    # the cause (and anything in it) is not echoed
 
 
 class Keepalive(Base):

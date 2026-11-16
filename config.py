@@ -344,6 +344,50 @@ def durable_is_configured() -> bool:
 
 
 # ----------------------------------------------------------------------
+# Pay first, then get the report (Razorpay; no database)
+# ----------------------------------------------------------------------
+#
+# A customer pays for one report on Razorpay. The server checks the payment
+# with Razorpay and hands the browser a signed "pass" for that one order. We
+# store no customer e-mail or phone number: Razorpay already holds them, and
+# the "used" / "removed" marks for each order are written onto the Razorpay
+# order itself. See passes.py and docs/PAY_FIRST.md.
+#
+#   RAZORPAY_KEY_ID       rzp_test_... while testing, rzp_live_... when selling
+#   RAZORPAY_KEY_SECRET   the matching secret (server-side only)
+#   SD_PASS_SECRET        32+ random characters; signs the passes
+#   SD_REPORT_PRICE_INR   price of one report in whole rupees (no default on
+#                         purpose: the price is your decision)
+#   SD_PASS_HOURS         how long a pass stays valid (default 24)
+#   SD_REQUIRE_PAYMENT    1 = /api/report needs a pass (default: off)
+RAZORPAY_KEY_ID = _clean_secret(os.getenv("RAZORPAY_KEY_ID"))
+RAZORPAY_KEY_SECRET = _clean_secret(os.getenv("RAZORPAY_KEY_SECRET"))
+PASS_SECRET_MIN_LENGTH = 32
+PASS_SECRET = _clean_secret(os.getenv("SD_PASS_SECRET"))
+if PASS_SECRET and len(PASS_SECRET) < PASS_SECRET_MIN_LENGTH:
+    PASS_SECRET = None                     # too short to sign anything: treated as unset
+REPORT_PRICE_INR = _env_number("SD_REPORT_PRICE_INR", 0, int, 0, 100000)
+PASS_VALID_HOURS = _env_number("SD_PASS_HOURS", 24, int, 1, 168)
+REQUIRE_PAYMENT_FOR_REPORT = os.getenv("SD_REQUIRE_PAYMENT", "").strip().lower() in (
+    "1", "true", "yes", "on"
+)
+
+
+def payments_are_configured() -> bool:
+    """True when a customer can be charged and a pass can be signed."""
+    return bool(
+        RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET and PASS_SECRET and REPORT_PRICE_INR > 0
+    )
+
+
+def payment_mode() -> str:
+    """'test', 'live' or 'off' - taken from the key id's prefix. Never returns a key."""
+    if not payments_are_configured():
+        return "off"
+    return "live" if (RAZORPAY_KEY_ID or "").startswith("rzp_live_") else "test"
+
+
+# ----------------------------------------------------------------------
 # Future SaaS seams (deliberately NOT implemented yet)
 # ----------------------------------------------------------------------
 

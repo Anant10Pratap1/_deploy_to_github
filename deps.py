@@ -24,9 +24,11 @@ from dataclasses import dataclass, field
 from typing import Dict, Optional
 
 from fastapi import Depends, Header, HTTPException, Request, status
+from starlette.concurrency import run_in_threadpool
 
 import clientip
 import config
+import passes
 import plans
 import ratelimit
 import store
@@ -84,6 +86,7 @@ async def get_principal(
         default=None, alias="X-Subscription-Token"
     ),
     authorization: str | None = Header(default=None),
+    x_report_pass: str | None = Header(default=None, alias="X-Report-Pass"),
 ) -> Principal:
     """
     Resolve who is calling, and therefore what they are entitled to.
@@ -123,6 +126,26 @@ async def get_principal(
             key_id=record["id"],
             label=record["label"],
         )
+
+    # A pass bought with a Razorpay payment (see passes.py). Only its
+    # signature and expiry are checked here, with no lookup; whether the
+    # order was removed or already used is checked where it matters.
+    # A bad or expired pass is treated as no pass at all (the caller is then an
+    # ordinary visitor), so a stale pass left in a browser can never break the
+    # rest of the site; the report endpoint then asks for payment.
+    if x_report_pass:
+        try:
+            claims = passes.read_pass(x_report_pass)
+        except passes.PassInvalid:
+            claims = None
+
+        if claims:
+            return Principal(
+                id=f"pass:{claims['order']}",
+                kind="pass",
+                plan_id="single_report",
+                claims={"order": claims["order"]},
+            )
 
     # Subscription tokens belonged to the payment flow, which this
     # product no longer has. The header is still accepted and ignored so
@@ -198,6 +221,7 @@ limit_engine = rate_limit("engine", 20, 60)        # /api/chart, /api/guna-milan
 limit_form = rate_limit("form", 5, 600)            # enquiry, meeting, feedback
 limit_trait_feedback = rate_limit("trait", 10, 600)
 limit_chat_burst = rate_limit("chat", 15, 60)      # on top of the daily quota
+limit_pay = rate_limit("pay", 10, 600)             # starting a checkout / claiming a pass
 
 
 @contextmanager
@@ -225,6 +249,56 @@ def llm_slot(principal: "Principal"):
 
 
 # ======================================================================
+# PASSES (pay first)
+# ======================================================================
+
+async def check_pass(principal: Principal, *, for_report: bool) -> None:
+    """Ask Razorpay (cached for a few seconds) whether this pass's order may still be
+    used: not removed by the admin and, for a report, not already delivered."""
+
+    try:
+        await run_in_threadpool(
+            passes.check_entitlement, principal.claims["order"], for_report=for_report
+        )
+    except passes.PassRevoked as error:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=error.public)
+    except passes.PaymentUnavailable:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=("We could not confirm your payment with Razorpay just now. "
+                    "Nothing was used. Please try again in a minute."),
+            headers={"Retry-After": "15"},
+        )
+
+
+async def enforce_report_access(
+    principal: Principal = Depends(get_principal),
+) -> Principal:
+    """
+    The public report endpoint.
+
+    With SD_REQUIRE_PAYMENT on, an anonymous visitor must pay first: they get
+    HTTP 402, and the page offers Razorpay. A paid pass is good for exactly one
+    complete report. A business key and same-machine development are unaffected.
+    """
+
+    if (
+        config.REQUIRE_PAYMENT_FOR_REPORT
+        and principal.kind == "anonymous"
+        and not principal.id.startswith("local-dev:")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail="Please pay for your report first. It takes a minute, and your report is shown right after.",
+        )
+
+    if principal.kind == "pass":
+        await check_pass(principal, for_report=True)
+
+    return await enforce_quota(principal)
+
+
+# ======================================================================
 # QUOTA
 # ======================================================================
 
@@ -236,6 +310,9 @@ async def enforce_quota(
     0 means unlimited.
 
     """
+
+    if principal.kind == "pass":
+        await check_pass(principal, for_report=False)
 
     plan = principal.plan
 
@@ -306,6 +383,9 @@ async def enforce_chat_quota(
     an api_key's admin-set monthly_limit override still applies on top
     of it, same as enforce_quota.
     """
+
+    if principal.kind == "pass":
+        await check_pass(principal, for_report=False)    # chat is fine after the report was used
 
     plan = principal.plan
 

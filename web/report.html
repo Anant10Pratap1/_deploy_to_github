@@ -153,6 +153,7 @@
 </footer>
 <script src="/static/app.js"></script>
 
+<script src="/static/pay.js"></script>
 <script>
 (function () {
   "use strict";
@@ -210,6 +211,36 @@
       return;
     }
 
+    // Pay first, when the site is set up that way: the price and Razorpay
+    // button replace the report until a payment has been made.
+    SDPay.ready.then(function () {
+      if (SDPay.mustPay()) { SDPay.offer(status, formValues()); return; }
+      run(payload);
+    });
+  });
+
+  // What is typed in the boxes, so it can be put back after paying.
+  function formValues() {
+    return {
+      name: document.getElementById("name").value,
+      dob: document.getElementById("dob").value,
+      pob: document.getElementById("pob").value,
+      hour: document.getElementById("time-hour").value,
+      minute: document.getElementById("time-minute").value,
+      pm: document.getElementById("pm").checked
+    };
+  }
+
+  function putBack(values) {
+    document.getElementById("name").value = values.name || "";
+    document.getElementById("dob").value = values.dob || "";
+    document.getElementById("pob").value = values.pob || "";
+    document.getElementById("time-hour").value = values.hour;
+    document.getElementById("time-minute").value = values.minute;
+    document.getElementById(values.pm ? "pm" : "am").checked = true;
+  }
+
+  function run(payload) {
     button.disabled = true;
     notes.innerHTML = "";
     SD.busy(status, "Looking up your birth place, computing the chart, " +
@@ -239,9 +270,24 @@
         section.scrollIntoView({ behavior: "smooth", block: "start" });
       })
       .catch(function (error) {
-        SD.say(status, "err", error.message);
+        // The server wants a payment (or this one was already used): offer to pay.
+        if (error.status === 402 || error.status === 403) {
+          SDPay.ready.then(function () {
+            if (SD.getPass() && error.status === 403) { SD.setPass(null); }
+            SDPay.offer(status, formValues(), error.status === 403 ? error.message : "");
+          });
+        } else {
+          SD.say(status, "err", error.message);
+        }
       })
       .finally(function () { button.disabled = false; });
+  }
+
+  // Back from Razorpay with a payment: put the details back and start the report.
+  SDPay.ready.then(function () { return SDPay.handleReturn(status); }).then(function (result) {
+    if (!result.paid || !result.values) { return; }
+    putBack(result.values);
+    form.requestSubmit();
   });
 
   document.getElementById("print").addEventListener("click", function () {

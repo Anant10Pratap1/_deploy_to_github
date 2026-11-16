@@ -321,8 +321,34 @@ DEMO = Plan(
 )
 
 
+# What one paid report buys (see passes.py). The price is not here: it comes
+# from SD_REPORT_PRICE_INR. The pass is valid for a day; within it the customer
+# gets one complete report (enforced by passes.py, not by a count in a
+# database) and can ask the agent questions about it.
+SINGLE = Plan(
+    id="single_report",
+    name="Single report",
+    tagline="One complete reading, paid for once.",
+    price_inr_month=0,
+    reports_per_month=5,            # horoscopes etc. on the same pass; the report itself is one per payment
+    chat_messages_per_day=30,
+    sections=ALL_SECTIONS,
+    kundli=True,
+    technical_chart=True,
+    api_access=False,
+    audience="b2c",
+    features=[
+        "Every interpretation section",
+        "North and South Indian kundli",
+        "Full technical chart data and dasha timeline",
+        "30 chatbot questions per day while the pass is valid",
+    ],
+)
+
+
 PLANS: Dict[str, Plan] = {
     DEMO.id: DEMO,
+    SINGLE.id: SINGLE,
     FREE.id: FREE,
     PREMIUM.id: PREMIUM,
     BUSINESS.id: BUSINESS,

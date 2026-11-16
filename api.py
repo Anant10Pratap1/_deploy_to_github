@@ -19,6 +19,12 @@ Customer API (used by the website)
     POST /api/guna-milan        36-point Ashtakoot marriage matching (demo)
     POST /api/horoscope         daily / monthly / yearly horoscope (demo)
 
+Pay first (Razorpay, no database; see docs/PAY_FIRST.md)
+    GET  /api/pay/config        is paying on, and the price
+    POST /api/pay/order         start a payment for one report
+    POST /pay/callback          Razorpay sends the customer back here
+    POST /api/pay/claim         retry turning a settled payment into a pass
+
 Business API (what you sell)
     POST /v1/report             full report               - X-API-Key
     POST /v1/chart              chart JSON                - X-API-Key
@@ -36,6 +42,9 @@ Admin API (X-Admin-Token)
     GET    /admin/feedback
     GET    /admin/meeting-bookings
     PATCH  /admin/meeting-bookings/{id}
+    GET    /admin/passes                who paid / who is here now
+    POST   /admin/passes/block          remove an order
+    POST   /admin/passes/unblock
 
 The Gemini key is read in config.py, used in llm_provider.py, and is
 never returned by any endpoint or written into a page.
@@ -61,6 +70,8 @@ from pydantic import BaseModel, EmailStr, Field
 import config
 import deps
 import durable
+import pay_routes
+import passes
 import report_cache
 import pageserve
 import security_headers
@@ -400,6 +411,19 @@ async def chart_error_handler(request: Request, error: ChartError):
     )
 
 
+@app.exception_handler(store.DurableUnavailable)
+async def durable_unavailable_handler(request: Request, error: store.DurableUnavailable):
+    """Permanent storage did not answer and the operation (an API key lookup, creation
+    or revocation) cannot safely fall back to the local file. Ask the caller to retry."""
+
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"detail": "The key database is temporarily unavailable, so this request was "
+                           "not completed. Nothing was changed. Please try again in a minute."},
+        headers={"Retry-After": "30"},
+    )
+
+
 @app.exception_handler(Exception)
 async def unhandled_error_handler(request: Request, error: Exception):
     """
@@ -556,6 +580,8 @@ def _health_detail() -> dict:
             durable.probe() if config.durable_is_configured()
             else {"configured": False, "reachable": False, "kind": "local file (lost on restart on a free host)"}
         ),
+        # Pay-first: whether Razorpay is switched on, test or live, never any key.
+        "payments": passes.health(),
         "memory_mb": _memory_mb(),
         "web_dir": str(WEB_DIR),
         "pages_present": sorted(
@@ -913,9 +939,43 @@ def _run_report(
 @app.post("/api/report", response_model=ReportResponse)
 def report(
     details: BirthDetails,
-    principal: deps.Principal = Depends(deps.enforce_quota),
+    principal: deps.Principal = Depends(deps.enforce_report_access),
 ):
-    return ReportResponse(**_run_report(details, principal, "/api/report"))
+    if principal.kind != "pass":
+        return ReportResponse(**_run_report(details, principal, "/api/report"))
+
+    # A paid pass is good for ONE complete report. One report at a time per
+    # order (two tabs cannot both spend one payment); the entitlement is
+    # looked at again inside the slot in case another request just finished;
+    # and the payment is marked used only when a complete reading was
+    # delivered, so a chart-only fallback or a model failure costs the
+    # customer nothing.
+    order = principal.claims["order"]
+
+    try:
+        with passes.report_slot(order):
+            passes.check_entitlement(order, for_report=True)
+            result = _run_report(details, principal, "/api/report")
+
+            if result.get("reading_complete", True) and not result.get("reading_unavailable"):
+                passes.consume(order)
+
+            return ReportResponse(**result)
+
+    except passes.PassBusy:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Your report is already being written. Please wait for it to finish.",
+            headers={"Retry-After": "10"},
+        )
+    except passes.PassRevoked as error:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=error.public)
+    except passes.PaymentUnavailable:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="We could not confirm your payment just now. Nothing was used. Please try again in a minute.",
+            headers={"Retry-After": "15"},
+        )
 
 
 # ======================================================================
@@ -1062,6 +1122,14 @@ def admin_revoke_key(
         )
 
     return {"revoked": key_id}
+
+
+# ======================================================================
+# PAY FIRST (Razorpay, no database) - the endpoints live in pay_routes.py;
+# the logic in passes.py; the explanation in docs/PAY_FIRST.md.
+# ======================================================================
+
+app.include_router(pay_routes.router)
 
 
 # ======================================================================

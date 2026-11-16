@@ -142,6 +142,7 @@
       <button class="adm-tab" role="tab" data-tab="enquiries"    aria-selected="false">Enquiries</button>
       <button class="adm-tab" role="tab" data-tab="meetings"     aria-selected="false">Meetings</button>
       <button class="adm-tab" role="tab" data-tab="feedback"     aria-selected="false">Feedback</button>
+      <button class="adm-tab" role="tab" data-tab="customers"    aria-selected="false">Paid customers</button>
       <button class="adm-tab" role="tab" data-tab="keys"         aria-selected="false">API keys</button>
     </div>
 
@@ -268,9 +269,27 @@
     </section>
 
     <!-- ----------------------- API KEYS ---------------------- -->
+    <!-- ----------------------- PAID CUSTOMERS ----------------------- -->
+    <section class="adm-panel" data-panel="customers">
+      <div id="customer-note" class="note note-info" style="display:none"></div>
+      <div id="customer-summary"></div>
+      <h2 style="font-size:1.1rem">Signed in now</h2>
+      <p class="small muted" style="margin-top:0">Customers whose pass was
+        used since the server last started. This list is server memory, so it
+        is empty after a restart; the payments below are not.</p>
+      <div id="customer-active"></div>
+      <h2 style="font-size:1.1rem;margin-top:24px">Recent payments</h2>
+      <p class="small muted" style="margin-top:0">Read live from Razorpay.
+        Nothing about customers is stored by this site. <em>Remove</em> stops
+        that customer's pass within seconds (and it stays removed after a
+        restart); refund the money in the Razorpay dashboard if it is due.</p>
+      <div id="customer-list"></div>
+    </section>
+
     <section class="adm-panel" data-panel="keys">
       <div class="card" style="margin-bottom:18px">
         <h2 style="font-size:1.1rem;margin-top:0">Issue a business key</h2>
+        <p id="key-storage-note" class="small muted" style="margin-top:0"></p>
         <form id="key-form" novalidate>
           <div class="row-2">
             <div class="field">
@@ -409,6 +428,7 @@
     loadEnquiries();
     loadMeetings();
     loadFeedback();
+    loadCustomers();
     loadKeys();
   }
 
@@ -469,14 +489,22 @@
           'are stored in a local file.</strong> On a free host that file is ' +
           'erased on every restart, so new requests can disappear before you ' +
           'see them. Connect permanent storage (SUPABASE_URL and ' +
-          'SUPABASE_SERVICE_KEY, see docs/supabase_setup.sql).</div>';
+          'SUPABASE_SERVICE_KEY, see docs/supabase_setup.sql). <strong>Business ' +
+          'API keys you issue are in that file too, so do not give a key to a ' +
+          'customer until this is connected.</strong></div>';
+        say("key-storage-note", "Not connected to permanent storage: keys issued now are lost when the server restarts.", "bad");
       } else if (!storage.reachable) {
         notes.innerHTML +=
           '<div class="note note-bad"><strong>Permanent storage is configured ' +
           'but not answering.</strong> ' + esc(storage.problem || "") +
           ' New requests are being kept in the local file only, and will be ' +
           'lost on restart. Check the Supabase project (free projects pause ' +
-          'after a week without use) and that the tables exist.</div>';
+          'after a week without use) and that the tables exist. Issuing, ' +
+          'revoking and checking business keys will answer "try again" ' +
+          'until it is back.</div>';
+        say("key-storage-note", "Permanent storage is not answering: keys cannot be issued or revoked right now.", "bad");
+      } else {
+        say("key-storage-note", "Business keys are kept in permanent storage (only a hash of each key), so they survive restarts.", "ok");
       }
     }).catch(function (error) {
       say("health-notes", error.message, "bad");
@@ -1004,6 +1032,89 @@
 
     }).catch(function (error) {
       say("feedback-list", error.message, "bad");
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // PAID CUSTOMERS (pay-first; the record is Razorpay, not a database)
+  // ------------------------------------------------------------------
+
+  function customerTable(rows, withActions) {
+    if (!rows.length) { return '<p class="muted-empty">None.</p>'; }
+
+    return '<table class="adm-table"><thead><tr><th>' +
+      (withActions ? "Paid" : "Last seen") + "</th><th>Customer</th><th>Order</th><th>Report</th><th></th>" +
+      "</tr></thead><tbody>" +
+      rows.map(function (r) {
+        var when = withActions ? r.paid_at : r.last_seen;
+        var state = r.removed ? '<span class="pill pill-bad">removed</span>'
+          : (withActions
+              ? (r.report_delivered ? '<span class="pill pill-ok">delivered</span>'
+                                    : '<span class="pill pill-mute">not yet</span>')
+              : esc(r.reports) + " this session");
+        return "<tr><td>" + esc((when || "").slice(0, 16).replace("T", " ")) +
+          "</td><td>" + (r.email ? '<a href="mailto:' + esc(r.email) + '">' + esc(r.email) + "</a>"
+                                 : "<em>not looked up</em>") +
+          (r.phone ? "<br><span class='int-meta'>" + esc(r.phone) + "</span>" : "") +
+          "</td><td><code>" + esc(r.order_id) + "</code></td><td>" + state + "</td><td>" +
+          (r.removed
+            ? '<button class="btn btn-ghost btn-sm" data-restore="' + esc(r.order_id) + '">Restore</button>'
+            : '<button class="btn btn-ghost btn-sm" data-remove="' + esc(r.order_id) +
+              '" style="color:var(--danger)">Remove</button>') +
+          "</td></tr>";
+      }).join("") + "</tbody></table>";
+  }
+
+  function wireCustomerButtons(root) {
+    root.querySelectorAll("[data-remove]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        if (!confirm("Remove this customer? Their pass stops working within seconds. " +
+                     "Refunds are done in Razorpay.")) { return; }
+        api("POST", "/admin/passes/block", { order_id: button.dataset.remove })
+          .then(loadCustomers).catch(function (error) { alert(error.message); });
+      });
+    });
+    root.querySelectorAll("[data-restore]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        api("POST", "/admin/passes/unblock", { order_id: button.dataset.restore })
+          .then(loadCustomers).catch(function (error) { alert(error.message); });
+      });
+    });
+  }
+
+  function loadCustomers() {
+    api("GET", "/admin/passes").then(function (data) {
+      var note = document.getElementById("customer-note");
+
+      if (!data.configured) {
+        say(note, "Paid reports are not switched on. Set RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, " +
+            "SD_PASS_SECRET and SD_REPORT_PRICE_INR on the server (see docs/PAY_FIRST.md).", "warn");
+      } else if (data.mode === "test") {
+        say(note, "Razorpay is in TEST mode: no real money moves.", "info");
+      } else if (data.recent_error) {
+        say(note, data.recent_error, "bad");
+      } else if (data.used_marks_pending) {
+        say(note, data.used_marks_pending + " delivered report(s) could not be marked as used at Razorpay. " +
+            "They are blocked on this server until it restarts.", "warn");
+      } else {
+        clear(note);
+      }
+
+      document.getElementById("customer-summary").innerHTML =
+        '<div class="adm-grid">' +
+        stat("Signed in now", data.active_passes, "distinct e-mails: " + data.active_emails) +
+        stat("Payments listed", (data.recent_payments || []).length, "latest from Razorpay") +
+        stat("Payment required", data.require_payment ? "yes" : "no", "mode: " + data.mode) +
+        "</div>";
+
+      var active = document.getElementById("customer-active");
+      var list = document.getElementById("customer-list");
+      active.innerHTML = customerTable(data.active || [], false);
+      list.innerHTML = customerTable(data.recent_payments || [], true);
+      wireCustomerButtons(active);
+      wireCustomerButtons(list);
+    }).catch(function (error) {
+      say("customer-note", error.message, "bad");
     });
   }
 

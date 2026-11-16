@@ -13,11 +13,11 @@ packages installed, PyPI not reachable, no live model access.
 
 | Measure | Stage 1 baseline | Now |
 |---|---|---|
-| Test methods | 157 | **585** |
+| Test methods | 157 | **686** |
 | Individually checked inputs | 235,257 | **408,387** |
 | Failures / errors | 0 / 0 | **0 / 0** |
 | Skipped | 4 | 7 |
-| Wall time | 4.5 s | 8.2 s |
+| Wall time | 4.5 s | 12.1 s |
 
 The suite was run after every batch; each batch was committed only with a green run.
 
