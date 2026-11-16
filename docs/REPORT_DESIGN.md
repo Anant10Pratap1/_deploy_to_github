@@ -31,9 +31,10 @@ copy: which claim you want to make is your decision. Options, cheapest first:
 
 ## Recommendation
 
-Keep the single call for now, because the truncation and partial-failure risks that motivated
+Stage 2 kept the single call, because the truncation and partial-failure risks that motivated
 splitting are handled (Batch C: validation, partial-prefix fallback, fallback chain, deadline,
-cache). Revisit **only if real-provider testing (not yet done, needs your approval) shows**:
+cache). **Update after the live test (next section): the one real report was slow and partial, so
+moving to grouped calls is the recommended first item of Stage 3.** The original criteria for moving were:
 
 * the 14 sections do not fit `LLM_MAX_OUTPUT_TOKENS` in the languages you sell, or
 * partial readings occur on more than a few percent of requests.
@@ -42,6 +43,25 @@ If so, the move is *grouped* calls (Birth Profile + Lagna + Personality as the f
 remaining sections in two or three groups), reusing the existing validator per group. It is a
 contained change to `report_service.generate_report`: `llm_guard.check_reading` already takes the
 expected sections as a parameter.
+
+## Evidence from the one live test (Stage 2)
+
+One real English report on the deployed site (single 14-section call, 11,097 input tokens):
+
+| Attempt | Model | Result |
+|---|---|---|
+| 1 | `gemini-3.6-flash` (primary) | timed out at 45 s (504) |
+| 2 | `gemini-3.5-flash` | timed out at 45 s (504) |
+| 3, 4 | `gemini-2.0-flash`, `gemini-2.0-flash-lite` | 404, model not available |
+| later | remaining budget of 6 s and 5 s | rejected by Google, 400 (deadline under 10 s) |
+| final | `gemini-3.5-flash-lite` | answered after 175 s in total: 11 of 14 sections, 1,703 output tokens; served as a partial reading with a notice |
+
+What this shows: the partial-reading fallback worked as designed (the customer got a clean prefix of
+sections plus a notice, not an error), but a one-call report is **slow** (well over 45 s) on the
+better models. That is the evidence the criterion above asked for, so grouped parallel calls are now
+recommended for Stage 3. Stage 2's code fix only widens the time allowance for reports (100 s per attempt,
+220 s total), drops the dead models from the default chain and refuses attempts that cannot succeed.
+It does not make a report faster. This is one sample, not a rate.
 
 ## What was tested (and what was not)
 

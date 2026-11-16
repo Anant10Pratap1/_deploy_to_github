@@ -463,6 +463,10 @@ def is_configured() -> bool:
         return config.gemini_is_configured()
 
 
+# Google rejects a request deadline shorter than this (HTTP 400 INVALID_ARGUMENT).
+MIN_ATTEMPT_SECONDS = 10.0
+
+
 def invoke_active(
     messages: Sequence[Any],
     tools: Sequence[Any] | None = None,
@@ -470,6 +474,7 @@ def invoke_active(
     validator=None,
     max_output_tokens: int | None = None,
     deadline_seconds: float | None = None,
+    attempt_timeout: float | None = None,
 ) -> tuple[Any, str]:
     """
     Send `messages` to whichever provider is active, walking that
@@ -497,7 +502,13 @@ def invoke_active(
     `deadline_seconds` is the wall-clock budget for the whole call across all
     models and passes (default config.LLM_TOTAL_DEADLINE_SECONDS); each attempt
     also gets no more than the time left, so one request can never hold a
-    worker for models x passes x timeout.
+    worker for models x passes x timeout. `attempt_timeout` is the ceiling for
+    ONE attempt (default config.GEMINI_TIMEOUT_SECONDS); long generations such as
+    a full report pass a larger one.
+
+    An attempt is only started if at least MIN_ATTEMPT_SECONDS of budget remain:
+    Google rejects a request whose deadline is under 10 s (HTTP 400), so a call
+    with 5 s left could only fail (seen in the Stage 2 live test).
 
     Returns (response, model_name). Raises ModelMisconfigured, ModelUnavailable
     or InvalidModelOutput.
@@ -514,6 +525,7 @@ def invoke_active(
         )
 
     budget = float(deadline_seconds or config.LLM_TOTAL_DEADLINE_SECONDS)
+    per_attempt = float(attempt_timeout or config.GEMINI_TIMEOUT_SECONDS)
     started = _clock()
 
     def remaining() -> float:
@@ -528,7 +540,7 @@ def invoke_active(
     for attempt in range(2):
 
         if attempt:
-            if remaining() <= 2.5:
+            if remaining() < MIN_ATTEMPT_SECONDS + 2.0:
                 out_of_time = True
                 break
             _sleep(2.0)
@@ -539,7 +551,7 @@ def invoke_active(
             if name in dead:
                 continue
 
-            if remaining() <= 1.0:
+            if remaining() < MIN_ATTEMPT_SECONDS:
                 out_of_time = True
                 break
 
@@ -547,7 +559,7 @@ def invoke_active(
                 model = build_chat_model(
                     chosen, model_name=name, api_key=api_key,
                     max_output_tokens=max_output_tokens,
-                    timeout=min(config.GEMINI_TIMEOUT_SECONDS, max(1.0, remaining())),
+                    timeout=min(per_attempt, remaining()),
                 )
 
                 if tools:

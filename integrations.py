@@ -141,8 +141,7 @@ PROVIDER_TYPES: Dict[str, ProviderType] = {
             FieldSpec(
                 "fallback_models", "Fallback models",
                 default=(
-                    "gemini-3.5-flash,gemini-3.5-flash-lite,"
-                    "gemini-2.0-flash,gemini-2.0-flash-lite"
+                    "gemini-3.5-flash,gemini-3.5-flash-lite"
                 ),
                 help=(
                     "Comma separated. Tried in order when a model is busy "

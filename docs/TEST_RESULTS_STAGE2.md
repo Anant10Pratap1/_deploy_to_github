@@ -13,7 +13,7 @@ packages installed, PyPI not reachable, no live model access.
 
 | Measure | Stage 1 baseline | Now |
 |---|---|---|
-| Test methods | 157 | **529** |
+| Test methods | 157 | **538** |
 | Individually checked inputs | 235,257 | **408,387** |
 | Failures / errors | 0 / 0 | **0 / 0** |
 | Skipped | 4 | 7 |
@@ -58,7 +58,8 @@ sanitizing, the old-vs-new quota-query results.
 | Every served page exists, has one `<h1>`, valid local links, canonical token, no dead endpoint | **PASS** |
 | FastAPI app start-up, every endpoint via HTTP, schema match between frontend payloads and request models | **BLOCKED** (fastapi) — runs in CI |
 | Docker build + container health + sample chart | **NOT RUN** this stage (Docker exists only on your Windows host; CI job `docker` is the first automated run) |
-| Real Gemini / OpenAI / Anthropic calls | **NOT RUN** — needs your approval and a spend cap |
+| Real Gemini report on the deployed site (English, 1 call) | **PARTIAL / FAIL on timing** — 11 of 14 sections after 175 s via `gemini-3.5-flash-lite`; primary and second model timed out at 45 s; `gemini-2.0-*` 404. Fixed in code (bug register L8), **fix not yet re-tested live** |
+| Real Hindi report, chat, horoscope; OpenAI / Anthropic providers | **NOT RUN** — needs your approval and a spend cap |
 | Rendered-browser checks (mobile menu on a phone, feedback stars, kundli on small screens) | **NOT RUN** |
 | `selftest.py` (123 checks) | **BLOCKED** (needs astropy); added to CI as informational |
 
@@ -93,7 +94,7 @@ sanitizing, the old-vs-new quota-query results.
 
 1. The strongest precision claims (positions to arcseconds) rest on internal consistency and textbook
    checks; the external oracle tests have never been executed anywhere.
-2. Every model-facing test uses scripted replies. How real models behave (reply length, headings,
-   Indic output) is unmeasured.
+2. Every model-facing automated test uses scripted replies. Real-model behaviour was observed once
+   (one English report, see section 3); Indic output, chat and horoscopes are unmeasured.
 3. A green suite here says the pure logic is right and the wiring was read; it does not say the web
    application starts. CI will say that for the first time.

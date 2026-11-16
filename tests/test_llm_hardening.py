@@ -338,6 +338,68 @@ class Deadline(ChainHarness):
             P.invoke_active(["x"])
         self.assertEqual(len(self.calls), 1)
 
+    # --- Stage 2 live-test fixes -------------------------------------
+
+    def test_attempt_timeout_raises_the_per_attempt_ceiling(self):
+        self.cost_per_call = 1.0
+        self.script = {"m1": [Reply(reading())]}
+        P.invoke_active(["x"], validator=self.validator, deadline_seconds=220.0, attempt_timeout=100.0)
+        self.assertEqual(self.calls[0][1]["timeout"], 100.0)
+
+    def test_attempt_timeout_is_still_capped_by_time_left(self):
+        self.cost_per_call = 50.0
+        self.script = {n: [RuntimeError("503")] for n in ("m1", "m2", "m3")}
+        with self.assertRaises(P.ModelUnavailable):
+            P.invoke_active(["x"], deadline_seconds=120.0, attempt_timeout=100.0)
+        timeouts = [kw["timeout"] for _, kw in self.calls]
+        self.assertEqual(timeouts[0], 100.0)
+        self.assertEqual(timeouts[1], 70.0)                         # 120 s budget - 50 s spent
+
+    def test_default_ceiling_is_unchanged_without_attempt_timeout(self):
+        self.script = {"m1": [Reply(reading())]}
+        P.invoke_active(["x"], validator=self.validator)
+        self.assertEqual(self.calls[0][1]["timeout"], min(config.GEMINI_TIMEOUT_SECONDS, config.LLM_TOTAL_DEADLINE_SECONDS))
+
+    def test_no_attempt_starts_with_under_ten_seconds_left(self):
+        # Google answers 400 to a deadline below 10 s; the live test saw it at 6 s and 5 s.
+        self.cost_per_call = 45.0
+        self.script = {n: [RuntimeError("503")] for n in ("m1", "m2", "m3")}
+        with self.assertRaises(P.ModelUnavailable) as cm:
+            P.invoke_active(["x"], deadline_seconds=100.0, attempt_timeout=45.0)
+        # call 1 at t=0 (100 left), call 2 at t=45 (55 left), call 3 would start at t=90 with 10 s left
+        for _, kw in self.calls:
+            self.assertGreaterEqual(kw["timeout"], P.MIN_ATTEMPT_SECONDS)
+        self.assertIn("time budget", str(cm.exception))
+
+    def test_attempt_with_exactly_nine_seconds_left_is_not_made(self):
+        self.cost_per_call = 91.0
+        self.script = {n: [RuntimeError("503")] for n in ("m1", "m2", "m3")}
+        with self.assertRaises(P.ModelUnavailable):
+            P.invoke_active(["x"], deadline_seconds=100.0)
+        self.assertEqual(len(self.calls), 1)                        # 9 s left after the first: stop
+
+    def test_second_pass_needs_room_for_the_pause_and_one_attempt(self):
+        self.cost_per_call = 1.0
+        self.script = {n: [RuntimeError("503")] for n in ("m1", "m2", "m3")}
+        with self.assertRaises(P.ModelUnavailable):
+            P.invoke_active(["x"], deadline_seconds=3 + P.MIN_ATTEMPT_SECONDS + 1.0)
+        self.assertEqual(len(self.calls), 3)                        # first pass only
+        self.assertEqual(self.sleeps, [])
+
+    def test_report_budget_defaults_allow_a_long_generation(self):
+        self.assertGreater(config.LLM_REPORT_ATTEMPT_SECONDS, config.GEMINI_TIMEOUT_SECONDS)
+        self.assertGreater(config.LLM_REPORT_DEADLINE_SECONDS, config.LLM_REPORT_ATTEMPT_SECONDS)
+        self.assertGreaterEqual(config.LLM_REPORT_ATTEMPT_SECONDS, P.MIN_ATTEMPT_SECONDS)
+
+    def test_default_fallback_chain_has_no_retired_models(self):
+        # gemini-2.0-* answered 404 in the live test and only wasted round trips.
+        if os.getenv("GEMINI_FALLBACK_MODELS"):
+            self.skipTest("fallback chain overridden by the environment")
+        for name in config.GEMINI_FALLBACK_MODELS:
+            self.assertNotIn("2.0", name)
+            self.assertNotIn("2.5", name)
+        self.assertTrue(config.GEMINI_FALLBACK_MODELS)
+
 
 class ProviderKwargs(unittest.TestCase):
     """build_chat_model must always set an explicit output limit and timeout."""

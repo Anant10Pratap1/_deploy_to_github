@@ -303,6 +303,8 @@ def generate_report(
             api_key=api_key,
             validator=validator,
             max_output_tokens=config.LLM_MAX_OUTPUT_TOKENS,
+            deadline_seconds=config.LLM_REPORT_DEADLINE_SECONDS,
+            attempt_timeout=config.LLM_REPORT_ATTEMPT_SECONDS,
         )
         check = validator(response)
 

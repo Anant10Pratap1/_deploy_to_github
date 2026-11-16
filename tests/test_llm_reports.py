@@ -181,6 +181,11 @@ class SourceWiring(unittest.TestCase):
                        "deadline_seconds=min(config.LLM_TOTAL_DEADLINE_SECONDS, 60.0)"):
             self.assertIn(needle, s)
 
+    def test_report_uses_the_long_report_time_budget(self):
+        s = self.read("report_service.py")
+        self.assertIn("deadline_seconds=config.LLM_REPORT_DEADLINE_SECONDS", s)
+        self.assertIn("attempt_timeout=config.LLM_REPORT_ATTEMPT_SECONDS", s)
+
     def test_api_no_longer_requires_a_gemini_key_for_other_providers(self):
         a = self.read("api.py")
         self.assertIn("llm_provider.is_configured()", a)

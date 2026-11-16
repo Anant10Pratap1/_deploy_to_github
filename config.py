@@ -96,12 +96,15 @@ GEMINI_TEMPERATURE = _env_number("GEMINI_TEMPERATURE", 0.4, float, 0.0, 2.0)
 # "is no longer available to new users" (HTTP 404), so they were pure
 # dead weight - every request wasted a full round trip finding that out
 # before ever reaching a model that could actually answer.
+#
+# gemini-2.0-flash and gemini-2.0-flash-lite are gone too: the live API answered
+# "no longer available" (HTTP 404) for both on 16 Nov 2026 (Stage 2 live test),
+# so they are removed from the default chain for the same reason.
 GEMINI_FALLBACK_MODELS = [
     name.strip()
     for name in os.getenv(
         "GEMINI_FALLBACK_MODELS",
-        "gemini-3.5-flash,gemini-3.5-flash-lite,gemini-2.0-flash,"
-        "gemini-2.0-flash-lite",
+        "gemini-3.5-flash,gemini-3.5-flash-lite",
     ).split(",")
     if name.strip()
 ]
@@ -109,6 +112,14 @@ GEMINI_FALLBACK_MODELS = [
 # Per-attempt ceiling, seconds. Keeps one busy model from holding a
 # customer's request open indefinitely.
 GEMINI_TIMEOUT_SECONDS = _env_number("GEMINI_TIMEOUT_SECONDS", 45.0, float, 1.0, 600.0)
+
+# A full multi-section report is a much longer generation than a chat answer.
+# The Stage 2 live test (16 Nov 2026) showed the primary model hitting the 45 s
+# per-attempt ceiling above (HTTP 504 DEADLINE_EXCEEDED) on a 14-section
+# reading, so reports get their own, longer per-attempt and total budgets.
+# Chat and horoscopes keep the short ones.
+LLM_REPORT_ATTEMPT_SECONDS = _env_number("LLM_REPORT_ATTEMPT_SECONDS", 100.0, float, 10.0, 600.0)
+LLM_REPORT_DEADLINE_SECONDS = _env_number("LLM_REPORT_DEADLINE_SECONDS", 220.0, float, 10.0, 900.0)
 
 # Output-token ceilings (Stage 2). Without an explicit limit each provider
 # applies its own default - Anthropic's adapter silently uses a small one - and
