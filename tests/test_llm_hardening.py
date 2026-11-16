@@ -193,6 +193,7 @@ class ChainHarness(unittest.TestCase):
         self.calls = []                 # (model name, kwargs)
         self.script = {}                # model name -> list of outcomes (Reply or Exception)
         self.now = 0.0
+        self.seen = []
         self.sleeps = []
         self.cost_per_call = 1.0
         resolved = FakeResolved()
@@ -208,8 +209,11 @@ class ChainHarness(unittest.TestCase):
 
             def invoke(self, messages):
                 harness.now += harness.cost_per_call
+                harness.seen.append(messages)
                 outcomes = harness.script[self.name]
                 outcome = outcomes.pop(0) if len(outcomes) > 1 else outcomes[0]
+                if callable(outcome):               # may look at the prompt, like a real model
+                    outcome = outcome(messages)
                 if isinstance(outcome, Exception):
                     raise outcome
                 return outcome

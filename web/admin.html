@@ -255,7 +255,9 @@
       <p class="small muted" style="margin-top:0">Requests from the
         Book a Meeting page. There is no automated email or SMS yet, so
         this list — plus the server log — is how new requests are seen.
-        Review them and reach out using the phone or email shown.</p>
+        Review them and reach out using the phone or email shown. If the
+        Overview tab warns that storage is a local file, requests are lost
+        when the server restarts.</p>
       <div id="meeting-list"></div>
     </section>
 
@@ -458,6 +460,23 @@
         notes.innerHTML +=
           '<div class="note note-bad"><strong>The astronomy engine did not ' +
           'load.</strong> ' + esc(health.engine_error || "") + "</div>";
+      }
+
+      var storage = health.lead_storage || {};
+      if (!storage.configured) {
+        notes.innerHTML +=
+          '<div class="note note-warn"><strong>Bookings, enquiries and feedback ' +
+          'are stored in a local file.</strong> On a free host that file is ' +
+          'erased on every restart, so new requests can disappear before you ' +
+          'see them. Connect permanent storage (SUPABASE_URL and ' +
+          'SUPABASE_SERVICE_KEY, see docs/supabase_setup.sql).</div>';
+      } else if (!storage.reachable) {
+        notes.innerHTML +=
+          '<div class="note note-bad"><strong>Permanent storage is configured ' +
+          'but not answering.</strong> ' + esc(storage.problem || "") +
+          ' New requests are being kept in the local file only, and will be ' +
+          'lost on restart. Check the Supabase project (free projects pause ' +
+          'after a week without use) and that the tables exist.</div>';
       }
     }).catch(function (error) {
       say("health-notes", error.message, "bad");

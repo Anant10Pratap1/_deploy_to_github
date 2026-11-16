@@ -163,6 +163,60 @@ class FeedbackPage(unittest.TestCase):
                 self.assertIn(f'for="star{i}"', text)
 
 
+class BookingPage(unittest.TestCase):
+    """The Book a Meeting form: what it sends must be what POST /api/book-meeting accepts,
+    and when the server refuses, the customer must be told why."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.html = (WEB / "book-meeting.html").read_text(encoding="utf-8")
+        api = (Path(ROOT) / "api.py").read_text(encoding="utf-8")
+        model = re.search(r"class MeetingBookingRequest\(BaseModel\):(.*?)\n\n\n", api, re.S).group(1)
+        cls.fields = {}
+        for name, rest in re.findall(r"^    (\w+): ([^\n]+)$", model, re.M):
+            limit = re.search(r"max_length=(\d+)", rest)
+            cls.fields[name] = int(limit.group(1)) if limit else None
+
+    def test_payload_keys_are_exactly_the_request_model_fields(self):
+        payload = re.search(r"var payload = \{(.*?)\};", self.html, re.S).group(1)
+        sent = set(re.findall(r"^\s*(\w+):", payload, re.M))
+        self.assertEqual(sent, set(self.fields))
+
+    def test_every_text_box_cannot_exceed_what_the_server_accepts(self):
+        for name, limit in self.fields.items():
+            if limit is None or name in ("email", "businessType", "preferredDateTime"):
+                continue
+            with self.subTest(field=name):
+                tag = re.search(rf'<(?:input|textarea) id="{name}"[^>]*>', self.html)
+                self.assertIsNotNone(tag, name)
+                self.assertRegex(tag.group(0), rf'maxlength="{limit}"')
+
+    def test_refusals_are_shown_with_the_reason(self):
+        self.assertIn("SD.formatDetail", self.html)
+        self.assertNotIn("Please check the form fields.", self.html)
+        self.assertIn("429", self.html)
+        self.assertIn("AbortError", self.html)
+
+    def test_inline_script_is_valid_javascript(self):
+        if not NODE:
+            self.skipTest("node not installed")
+        script = re.findall(r"<script>(.*?)</script>", self.html, re.S)[-1]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "page.js")
+            Path(path).write_text(script, encoding="utf-8")
+            done = subprocess.run([NODE, "--check", path], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_a_real_validation_reply_names_the_field(self):
+        if not NODE:
+            self.skipTest("node not installed")
+        reply = [{"type": "string_too_long", "loc": ["body", "requirement"],
+                  "msg": "String should have at most 2000 characters"}]
+        self.assertEqual(_js("formatDetail", reply), "Requirement: String should have at most 2000 characters")
+        reply = [{"type": "value_error", "loc": ["body", "email"], "msg": "value is not a valid email address"}]
+        self.assertEqual(_js("formatDetail", reply), "Email: value is not a valid email address")
+
+
 class PageServing(unittest.TestCase):
 
     def test_substitution(self):

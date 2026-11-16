@@ -97,22 +97,22 @@
             <div class="row-2">
               <div class="field">
                 <label for="name">Your name *</label>
-                <input id="name" required autocomplete="name">
+                <input id="name" required autocomplete="name" maxlength="120">
               </div>
               <div class="field">
                 <label for="email">Business email *</label>
-                <input id="email" type="email" required autocomplete="email">
+                <input id="email" type="email" required autocomplete="email" maxlength="254">
               </div>
             </div>
 
             <div class="row-2">
               <div class="field">
                 <label for="company">Company</label>
-                <input id="company" autocomplete="organization">
+                <input id="company" autocomplete="organization" maxlength="200">
               </div>
               <div class="field">
                 <label for="phone">Phone number</label>
-                <input id="phone" type="tel" autocomplete="tel"
+                <input id="phone" type="tel" autocomplete="tel" maxlength="32"
                        placeholder="+91 …">
               </div>
             </div>
@@ -120,7 +120,7 @@
             <div class="row-2">
               <div class="field">
                 <label for="website">Company / website</label>
-                <input id="website" autocomplete="url"
+                <input id="website" autocomplete="url" maxlength="200"
                        placeholder="https://…">
               </div>
               <div class="field">
@@ -145,12 +145,12 @@
 
             <div class="field">
               <label for="requirement">Requirement</label>
-              <textarea id="requirement" placeholder="What are you looking to build — chatbot, reports, API integration, white-label, something else?"></textarea>
+              <textarea id="requirement" maxlength="2000" placeholder="What are you looking to build — chatbot, reports, API integration, white-label, something else?"></textarea>
             </div>
 
             <div class="field">
               <label for="message">Anything else</label>
-              <textarea id="message" placeholder="Volumes, timelines, languages, or anything you'd like us to know beforehand."></textarea>
+              <textarea id="message" maxlength="4000" placeholder="Volumes, timelines, languages, or anything you'd like us to know beforehand."></textarea>
             </div>
 
             <button class="btn btn-primary btn-block" type="submit" id="submit">
@@ -242,22 +242,39 @@
     button.disabled = true;
     say("Sending…", "ok");
 
+    // A sleeping server can take about a minute to wake: say so instead of
+    // leaving the customer looking at "Sending…" and giving up.
+    var slowNotice = setTimeout(function () {
+      say("Still sending — the server is waking up, this can take up to a minute. Please keep this page open.", "ok");
+    }, 8000);
+
+    var controller = window.AbortController ? new AbortController() : null;
+    var giveUp = setTimeout(function () { if (controller) { controller.abort(); } }, 90000);
+
     fetch("/api/book-meeting", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
+      signal: controller ? controller.signal : undefined
     }).then(function (response) {
       return response.text().then(function (text) {
         var data = {};
         try { data = text ? JSON.parse(text) : {}; } catch (err) { data = {}; }
         if (!response.ok) {
           var detail = data.detail;
-          if (Array.isArray(detail)) { detail = "Please check the form fields."; }
-          throw new Error(detail || ("HTTP " + response.status));
+          if (response.status === 429) {
+            detail = "Too many requests from this connection. Please wait a few minutes and try again, or message us on WhatsApp.";
+          } else if (detail && window.SD && SD.formatDetail) {
+            detail = SD.formatDetail(detail);
+          } else if (!detail) {
+            detail = "The server could not save your request (error " + response.status + "). Please try again, or call +91 7454951900.";
+          }
+          throw new Error(detail);
         }
         return data;
       });
     }).then(function () {
+      clearTimeout(slowNotice); clearTimeout(giveUp);
       document.getElementById("form-wrap").innerHTML =
         '<div class="done"><div class="tick">&#10003;</div>' +
         '<h2 style="margin:0 0 8px">Thank you, ' + esc(payload.name.split(" ")[0]) + '.</h2>' +
@@ -266,7 +283,13 @@
         esc(payload.email) + " shortly. If it's urgent, call +91 7454951900.</p>" +
         '<a class="btn btn-gold btn-sm" href="/demo">Try the live demo meanwhile</a></div>';
     }).catch(function (error) {
-      say(error.message, "bad");
+      clearTimeout(slowNotice); clearTimeout(giveUp);
+      var text = error && error.name === "AbortError"
+        ? "The server did not answer in time. Your request may not have been saved — please try again, or call +91 7454951900."
+        : (error && error.message === "Failed to fetch"
+            ? "Could not reach the server. Check your connection and try again."
+            : (error && error.message) || "Something went wrong. Please try again.");
+      say(text, "bad");
       button.disabled = false;
     });
   });

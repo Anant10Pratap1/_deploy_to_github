@@ -182,7 +182,10 @@
   var FIELD_LABELS = {
     name: "Name", date_of_birth: "Date of birth", birth_time: "Birth time",
     birth_place: "Place of birth", email: "Email", language: "Language",
-    message: "Message", question: "Question"
+    message: "Message", question: "Question",
+    company: "Company", phone: "Phone number", website: "Website",
+    businessType: "Business type", requirement: "Requirement",
+    preferredDateTime: "Preferred meeting time"
   };
 
   SD.formatDetail = function (detail) {

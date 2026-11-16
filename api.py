@@ -60,6 +60,7 @@ from pydantic import BaseModel, EmailStr, Field
 
 import config
 import deps
+import durable
 import report_cache
 import pageserve
 import security_headers
@@ -507,6 +508,10 @@ def health():
     """
     engine_ok = ENGINE_ERROR is None
 
+    # Keeps a free external database from being paused for inactivity. Cheap:
+    # a clock check unless hours have passed, and the work runs in a background thread.
+    durable.keepalive()
+
     body = {
         "app": config.APP_NAME,
         "version": config.APP_VERSION,
@@ -545,6 +550,12 @@ def _health_detail() -> dict:
         "agent": _agent_health(),
         "admin_panel": bool(config.ADMIN_TOKEN),
         "public_base_url": config.PUBLIC_BASE_URL,
+        # Where bookings/enquiries/feedback are kept. "local file" on a free host
+        # means they are lost on restart (see durable.py); never shows the key or URL.
+        "lead_storage": (
+            durable.probe() if config.durable_is_configured()
+            else {"configured": False, "reachable": False, "kind": "local file (lost on restart on a free host)"}
+        ),
         "memory_mb": _memory_mb(),
         "web_dir": str(WEB_DIR),
         "pages_present": sorted(

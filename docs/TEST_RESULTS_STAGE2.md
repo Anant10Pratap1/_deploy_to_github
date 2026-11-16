@@ -13,7 +13,7 @@ packages installed, PyPI not reachable, no live model access.
 
 | Measure | Stage 1 baseline | Now |
 |---|---|---|
-| Test methods | 157 | **538** |
+| Test methods | 157 | **585** |
 | Individually checked inputs | 235,257 | **408,387** |
 | Failures / errors | 0 / 0 | **0 / 0** |
 | Skipped | 4 | 7 |

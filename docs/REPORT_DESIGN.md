@@ -63,6 +63,15 @@ recommended for Stage 3. Stage 2's code fix only widens the time allowance for r
 220 s total), drops the dead models from the default chain and refuses attempts that cannot succeed.
 It does not make a report faster. This is one sample, not a rate.
 
+## Implemented after that evidence
+
+The report is now written as **three parallel calls** (sections 1–5, 6–10, 11–14; see `report_service.split_groups`).
+Each call gets the same chart facts, writes only its slice, and is judged on its own by `llm_guard.check_reading`.
+The slices are joined and renumbered 1–14. A slice no model can finish leaves a named gap and the rest is still
+served with the notice; if every slice fails, the chart-only fallback is used as before. The free plan (3 sections)
+is never split. `REPORT_PARALLEL_GROUPS=1` returns to one call. Cost: about three times the input tokens and three
+simultaneous Gemini requests per report. **Measured speed-up: NOT YET MEASURED** (tests use scripted models).
+
 ## What was tested (and what was not)
 
 * Section matching, ordering, empty-section and partial-prefix logic, for every provider finish reason,

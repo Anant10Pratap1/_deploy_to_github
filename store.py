@@ -17,6 +17,7 @@ here are the seam to swap in Postgres.
 from __future__ import annotations
 
 import hashlib
+import logging
 import secrets
 import sqlite3
 import threading
@@ -26,6 +27,20 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import config
+import durable
+
+logger = logging.getLogger("sanatan_drishti.store")
+
+
+def _durable_failed(action: str, error: Exception) -> None:
+    """The external store was configured but did not answer. Say so loudly (the
+    data is then only in the local file, which a free host wipes on restart),
+    and let the caller fall back so the visitor never sees an error."""
+    logger.error(
+        "DURABLE STORE UNAVAILABLE while trying to %s (%s) - using the local database; "
+        "this record is NOT safe across a restart",
+        action, error,
+    )
 
 
 _lock = threading.Lock()
@@ -877,6 +892,16 @@ def create_enquiry(
     created_at: datetime,
 ) -> Dict[str, Any]:
     """Create a new demo/business enquiry."""
+    if durable.configured():
+        try:
+            return durable.insert("enquiries", {
+                "name": name, "email": email, "company": company,
+                "request_type": request_type, "message": message,
+                "status": "new", "created_at": created_at.isoformat(),
+            })
+        except durable.DurableError as error:
+            _durable_failed("save an enquiry", error)
+
     with _connect() as connection:
         cursor = connection.execute(
             """INSERT INTO enquiries
@@ -900,6 +925,12 @@ def create_enquiry(
 
 def list_enquiries(limit: int = 100) -> List[Dict[str, Any]]:
     """List all enquiries, newest first."""
+    if durable.configured():
+        try:
+            return durable.select("enquiries", limit)
+        except durable.DurableError as error:
+            _durable_failed("list enquiries", error)
+
     with _connect() as connection:
         rows = connection.execute(
             "SELECT * FROM enquiries ORDER BY created_at DESC LIMIT ?",
@@ -911,6 +942,14 @@ def list_enquiries(limit: int = 100) -> List[Dict[str, Any]]:
 
 def get_enquiry(enquiry_id: int) -> Optional[Dict[str, Any]]:
     """Get a specific enquiry."""
+    if durable.configured():
+        try:
+            found = durable.get("enquiries", enquiry_id)
+            if found:
+                return found
+        except durable.DurableError as error:
+            _durable_failed("read an enquiry", error)
+
     with _connect() as connection:
         row = connection.execute(
             "SELECT * FROM enquiries WHERE id = ?",
@@ -922,6 +961,13 @@ def get_enquiry(enquiry_id: int) -> Optional[Dict[str, Any]]:
 
 def update_enquiry_status(enquiry_id: int, status: str) -> bool:
     """Update enquiry status (e.g., 'new' -> 'contacted' -> 'resolved')."""
+    if durable.configured():
+        try:
+            if durable.set_status("enquiries", enquiry_id, status):
+                return True
+        except durable.DurableError as error:
+            _durable_failed("update an enquiry", error)
+
     with _connect() as connection:
         cursor = connection.execute(
             "UPDATE enquiries SET status = ? WHERE id = ?",
@@ -947,6 +993,15 @@ def create_feedback(
 
     rating = max(1, min(5, int(rating)))
 
+    if durable.configured():
+        try:
+            return durable.insert("feedback", {
+                "name": name, "email": email, "phone": phone, "company": company,
+                "feedback": feedback, "rating": rating, "created_at": created_at.isoformat(),
+            })
+        except durable.DurableError as error:
+            _durable_failed("save feedback", error)
+
     with _connect() as connection:
         cursor = connection.execute(
             """INSERT INTO feedback
@@ -970,6 +1025,12 @@ def create_feedback(
 
 def list_feedback(limit: int = 100) -> List[Dict[str, Any]]:
     """List all feedback, newest first."""
+    if durable.configured():
+        try:
+            return durable.select("feedback", limit)
+        except durable.DurableError as error:
+            _durable_failed("list feedback", error)
+
     with _connect() as connection:
         rows = connection.execute(
             "SELECT * FROM feedback ORDER BY created_at DESC LIMIT ?",
@@ -987,6 +1048,12 @@ def feedback_average_rating() -> Optional[float]:
     the public site as a testimonial or review score, per the rule that
     nothing here is ever presented as fabricated social proof.
     """
+
+    if durable.configured():
+        try:
+            return durable.feedback_average()
+        except durable.DurableError as error:
+            _durable_failed("average the feedback ratings", error)
 
     def read():
         with _connect() as connection:
@@ -1017,6 +1084,17 @@ def create_meeting_booking(
     created_at: datetime,
 ) -> Dict[str, Any]:
     """Create a new meeting booking request."""
+    if durable.configured():
+        try:
+            return durable.insert("meeting_bookings", {
+                "name": name, "company": company, "email": email, "phone": phone,
+                "website": website, "business_type": business_type,
+                "requirement": requirement, "preferred_datetime": preferred_datetime,
+                "message": message, "status": "new", "created_at": created_at.isoformat(),
+            })
+        except durable.DurableError as error:
+            _durable_failed("save a meeting booking", error)
+
     with _connect() as connection:
         cursor = connection.execute(
             """INSERT INTO meeting_bookings
@@ -1046,6 +1124,12 @@ def create_meeting_booking(
 
 def list_meeting_bookings(limit: int = 100) -> List[Dict[str, Any]]:
     """List all meeting bookings, newest first."""
+    if durable.configured():
+        try:
+            return durable.select("meeting_bookings", limit)
+        except durable.DurableError as error:
+            _durable_failed("list meeting bookings", error)
+
     with _connect() as connection:
         rows = connection.execute(
             "SELECT * FROM meeting_bookings ORDER BY created_at DESC LIMIT ?",
@@ -1057,6 +1141,14 @@ def list_meeting_bookings(limit: int = 100) -> List[Dict[str, Any]]:
 
 def get_meeting_booking(booking_id: int) -> Optional[Dict[str, Any]]:
     """Get a specific meeting booking."""
+    if durable.configured():
+        try:
+            found = durable.get("meeting_bookings", booking_id)
+            if found:
+                return found
+        except durable.DurableError as error:
+            _durable_failed("read a meeting booking", error)
+
     with _connect() as connection:
         row = connection.execute(
             "SELECT * FROM meeting_bookings WHERE id = ?",
@@ -1068,6 +1160,13 @@ def get_meeting_booking(booking_id: int) -> Optional[Dict[str, Any]]:
 
 def update_meeting_booking_status(booking_id: int, status: str) -> bool:
     """Update booking status ('new' -> 'contacted' -> 'scheduled' -> 'closed')."""
+    if durable.configured():
+        try:
+            if durable.set_status("meeting_bookings", booking_id, status):
+                return True
+        except durable.DurableError as error:
+            _durable_failed("update a meeting booking", error)
+
     with _connect() as connection:
         cursor = connection.execute(
             "UPDATE meeting_bookings SET status = ? WHERE id = ?",

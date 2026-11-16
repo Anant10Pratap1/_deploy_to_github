@@ -118,8 +118,31 @@ GEMINI_TIMEOUT_SECONDS = _env_number("GEMINI_TIMEOUT_SECONDS", 45.0, float, 1.0,
 # per-attempt ceiling above (HTTP 504 DEADLINE_EXCEEDED) on a 14-section
 # reading, so reports get their own, longer per-attempt and total budgets.
 # Chat and horoscopes keep the short ones.
-LLM_REPORT_ATTEMPT_SECONDS = _env_number("LLM_REPORT_ATTEMPT_SECONDS", 100.0, float, 10.0, 600.0)
-LLM_REPORT_DEADLINE_SECONDS = _env_number("LLM_REPORT_DEADLINE_SECONDS", 220.0, float, 10.0, 900.0)
+#
+# The report is now written as several smaller PARALLEL calls (see
+# REPORT_PARALLEL_GROUPS), each about a third of the old output, so the budgets
+# are per group. 50 s per attempt lets a healthy model finish a group while still
+# leaving room to reach the fast fallback model; 150 s is the ceiling for a group
+# across all models. If REPORT_PARALLEL_GROUPS is set to 1 (one big call) raise
+# these to 100 / 220.
+LLM_REPORT_ATTEMPT_SECONDS = _env_number("LLM_REPORT_ATTEMPT_SECONDS", 50.0, float, 10.0, 600.0)
+LLM_REPORT_DEADLINE_SECONDS = _env_number("LLM_REPORT_DEADLINE_SECONDS", 150.0, float, 10.0, 900.0)
+
+# How many parallel model calls one report is split into. Each call writes a
+# slice of the sections (e.g. 5 + 5 + 4 of 14), so the customer waits for the
+# slowest slice instead of the whole reading. 1 = the old single call. Plans with
+# only a few sections (the free tier) are never split. Costs about N times the
+# input tokens of one call, because each slice is sent the same chart facts.
+REPORT_PARALLEL_GROUPS = _env_number("REPORT_PARALLEL_GROUPS", 3, int, 1, 6)
+
+# Optional: how much "thinking" a Gemini 3.x model does before answering
+# ("minimal", "low", "medium", "high"). Thinking is the usual reason a flash
+# model takes tens of seconds; "low" or "minimal" is much faster and is plenty for
+# interpreting facts that were already calculated. Empty = the provider default.
+# Only applied to gemini-3.* models; an unsupported value is ignored, not fatal.
+GEMINI_THINKING_LEVEL = (os.getenv("GEMINI_THINKING_LEVEL") or "").strip().lower()
+if GEMINI_THINKING_LEVEL not in ("", "minimal", "low", "medium", "high"):
+    GEMINI_THINKING_LEVEL = ""
 
 # Output-token ceilings (Stage 2). Without an explicit limit each provider
 # applies its own default - Anthropic's adapter silently uses a small one - and
@@ -295,6 +318,29 @@ def public_base_url(request_base: str | None = None) -> str:
     if request_base:
         return request_base.rstrip("/")
     return "http://localhost:8000"
+
+
+# ----------------------------------------------------------------------
+# Durable storage for customer leads (optional)
+# ----------------------------------------------------------------------
+#
+# The default database is a SQLite file on the server's own disk, and a free
+# Render instance has no persistent disk: the file is empty again after every
+# restart. When these two are set, meeting bookings, enquiries and feedback are
+# kept in a free Supabase project instead (see durable.py and
+# docs/supabase_setup.sql). Left unset, nothing changes.
+#
+#   SUPABASE_URL          https://<project-ref>.supabase.co
+#   SUPABASE_SERVICE_KEY  the project's service_role / secret key (server-side only)
+DURABLE_URL = (os.getenv("SUPABASE_URL") or "").strip().rstrip("/")
+DURABLE_KEY = _clean_secret(os.getenv("SUPABASE_SERVICE_KEY"))
+if not DURABLE_URL or is_placeholder(DURABLE_URL) or not DURABLE_KEY:
+    DURABLE_URL, DURABLE_KEY = "", None
+
+
+def durable_is_configured() -> bool:
+    """True when leads go to the external store. Never returns the key."""
+    return bool(DURABLE_URL and DURABLE_KEY)
 
 
 # ----------------------------------------------------------------------

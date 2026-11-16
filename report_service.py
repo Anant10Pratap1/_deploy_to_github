@@ -24,6 +24,8 @@ What a plan unlocks is decided in plans.py, not here.
 from __future__ import annotations
 
 import logging
+import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -89,11 +91,49 @@ numbers in a separate technical section, so do not repeat tables here.
 """.strip()
 
 
-def _sections_instruction(section_names: List[str]) -> str:
+SECTION_NOTES = {
+    "Birth Profile": (
+        '- "Birth Profile": name, date, time (use the 12-hour AM/PM form given),\n'
+        "  place with coordinates and timezone, and one line saying the chart is\n"
+        "  sidereal (Lahiri) with whole-sign houses."
+    ),
+    "Present Life": '- "Present Life": anchor in the mahadasha marked RUNNING NOW.',
+    "Future / Destiny Themes": (
+        '- "Future / Destiny Themes": anchor in the upcoming mahadasha periods.\n'
+        "  Give periods, never events."
+    ),
+    "Dasha": (
+        '- "Dasha": two lines on what Vimshottari dasha is, the birth nakshatra\n'
+        "  and starting lord, the mahadasha running now with its dates, and the\n"
+        "  next two periods."
+    ),
+    "Cautions": (
+        '- "Cautions": traditional cautions, plus one short line that this\n'
+        "  report is for reflection and is not medical, legal or financial\n"
+        "  advice."
+    ),
+}
+
+
+def _sections_instruction(section_names: List[str], part_of_longer: bool = False) -> str:
+    """The OUTPUT block of the prompt. `part_of_longer` is set when this call
+    writes only a slice of the reading (the other slices are written by parallel
+    calls and joined by the system)."""
 
     numbered = "\n".join(
         f"## {index}. {name}"
         for index, name in enumerate(section_names, start=1)
+    )
+
+    notes = "\n".join(
+        SECTION_NOTES[name] for name in section_names if name in SECTION_NOTES
+    )
+
+    slice_rule = (
+        "\nThis is one part of a longer reading; the other sections are written "
+        "separately and joined by the system. Write ONLY the sections listed "
+        "above, numbered as shown. No introduction before the first heading.\n"
+        if part_of_longer else ""
     )
 
     return f"""
@@ -106,21 +146,33 @@ Markdown. Exactly these headings, in this order, nothing else:
 Stop after the last section. Do not write a technical data section, do
 not draw a chart, and do not add a closing summary - those are added by
 the system.
-
+{slice_rule}
 Section notes:
-- "Birth Profile": name, date, time (use the 12-hour AM/PM form given),
-  place with coordinates and timezone, and one line saying the chart is
-  sidereal (Lahiri) with whole-sign houses.
-- "Present Life": anchor in the mahadasha marked RUNNING NOW.
-- "Future / Destiny Themes": anchor in the upcoming mahadasha periods.
-  Give periods, never events.
-- "Dasha": two lines on what Vimshottari dasha is, the birth nakshatra
-  and starting lord, the mahadasha running now with its dates, and the
-  next two periods.
-- "Cautions": traditional cautions, plus one short line that this
-  report is for reflection and is not medical, legal or financial
-  advice.
+{notes}
 """.strip()
+
+
+def split_groups(sections: List[str], parts: int) -> List[List[str]]:
+    """Split the sections, in order, into at most `parts` balanced slices of at
+    least two. A short list (the free tier's three sections) is never split."""
+
+    sections = list(sections)
+
+    if parts <= 1 or len(sections) < 6:
+        return [sections]
+
+    parts = min(parts, len(sections) // 2)
+    size, extra = divmod(len(sections), parts)
+
+    groups: List[List[str]] = []
+    start = 0
+
+    for index in range(parts):
+        take = size + (1 if index < extra else 0)
+        groups.append(sections[start:start + take])
+        start += take
+
+    return groups
 
 
 REPORT_HEADER = """
@@ -192,6 +244,168 @@ def _upgrade_notice(plan: plans.Plan, locked: List[str]) -> str:
 
 
 # ======================================================================
+# WRITING THE READING IN PARALLEL SLICES
+# ======================================================================
+
+def _write_one(
+    group: List[str],
+    human_text: str,
+    lang: str,
+    api_key: str | None,
+    parts_total: int,
+) -> Dict[str, Any]:
+    """One model call for one slice of the sections. Never raises: the outcome
+    is returned so that one slice failing cannot discard the others."""
+
+    system_prompt = (
+        BASE_RULES
+        + "\n\n"
+        + _sections_instruction(group, part_of_longer=parts_total > 1)
+        + languages.instruction(lang)
+    )
+
+    # invoke_active, not invoke: reports run on whichever provider the
+    # admin panel has activated, exactly like the chat agent does.
+    messages = [
+        SystemMessage(content=system_prompt),
+        HumanMessage(content=human_text),
+    ]
+
+    def validator(candidate):
+        return llm_guard.check_reading(candidate, group)
+
+    try:
+        response, model = llm_provider.invoke_active(
+            messages,
+            api_key=api_key,
+            validator=validator,
+            max_output_tokens=config.LLM_MAX_OUTPUT_TOKENS,
+            deadline_seconds=config.LLM_REPORT_DEADLINE_SECONDS,
+            attempt_timeout=config.LLM_REPORT_ATTEMPT_SECONDS,
+        )
+        return {"group": group, "model": model, "check": validator(response), "error": None}
+
+    except llm_provider.InvalidModelOutput as error:
+
+        best = error.best
+
+        if best and best[2].usable_partial:
+            _, model, check = best
+            return {"group": group, "model": model, "check": check, "error": None}
+
+        return {"group": group, "model": None, "check": None, "error": error}
+
+    except Exception as error:      # unavailable, misconfigured, anything unexpected
+        return {"group": group, "model": None, "check": None, "error": error}
+
+
+def _write_groups(
+    groups: List[List[str]],
+    human_text: str,
+    lang: str,
+    api_key: str | None,
+) -> List[Dict[str, Any]]:
+    """Run every slice, concurrently when there is more than one."""
+
+    total = len(groups)
+
+    if total == 1:
+        return [_write_one(groups[0], human_text, lang, api_key, total)]
+
+    with ThreadPoolExecutor(max_workers=total, thread_name_prefix="report-part") as pool:
+        futures = [
+            pool.submit(_write_one, group, human_text, lang, api_key, total)
+            for group in groups
+        ]
+        return [future.result() for future in futures]
+
+
+def _local_index(section: Dict[str, Any], group: List[str]) -> int | None:
+    """Which section of the slice a heading is: the number wins over the title,
+    because a translated reading keeps '## 3.' but translates the title."""
+
+    number = section["number"]
+
+    if number is not None and 1 <= number <= len(group):
+        return number - 1
+
+    wanted = [llm_guard._clean(name) for name in group]
+    title = llm_guard._clean(section["title"])
+
+    return wanted.index(title) if title in wanted else None
+
+
+def _assemble(results: List[Dict[str, Any]], all_sections: List[str]):
+    """
+    Join the slices into one reading, numbered 1..N across the whole report.
+
+    Returns (reading_markdown, model_label, usage, missing_section_names).
+    Raises the underlying error when no slice produced anything usable.
+    """
+
+    # One clean, complete reply: use it exactly as the model wrote it.
+    if len(results) == 1:
+        only = results[0]
+        if only["error"] is None and only["check"].ok:
+            check = only["check"]
+            return check.text, only["model"], check.usage, []
+
+    chunks: Dict[int, str] = {}
+    models: List[str] = []
+    usage: Dict[str, int | None] = {"input_tokens": None, "output_tokens": None, "total_tokens": None}
+    errors: List[BaseException] = []
+
+    for result in results:
+
+        if result["error"] is not None:
+            errors.append(result["error"])
+            continue
+
+        group = result["group"]
+        check = result["check"]
+        offset = all_sections.index(group[0])
+        keep = set(check.sections_found)
+
+        if result["model"] and result["model"] not in models:
+            models.append(result["model"])
+
+        for key in usage:
+            value = (check.usage or {}).get(key)
+            if isinstance(value, int):
+                usage[key] = (usage[key] or 0) + value
+
+        seen: set = set()
+
+        for section in llm_guard.split_sections(check.text):
+
+            if not section["title"]:
+                continue
+
+            local = _local_index(section, group)
+
+            if local is None or local in seen or group[local] not in keep:
+                continue
+
+            seen.add(local)
+            chunks[offset + local] = (
+                f"## {offset + local + 1}. {section['title']}\n\n{section['body']}"
+            )
+
+    if not chunks:
+        for error in errors:
+            if isinstance(error, llm_provider.ModelMisconfigured):
+                raise error
+        if errors:
+            raise errors[0]
+        raise llm_provider.ModelUnavailable("The model returned no usable sections.")
+
+    missing = [name for index, name in enumerate(all_sections) if index not in chunks]
+    reading = "\n\n".join(chunks[index] for index in sorted(chunks))
+
+    return reading, " + ".join(models), usage, missing
+
+
+# ======================================================================
 # PUBLIC API
 # ======================================================================
 
@@ -238,13 +452,6 @@ def generate_report(
     # falls back to exactly the old behaviour.
     reference_block = rag_query.grounding_for_report(chart)
 
-    system_prompt = (
-        BASE_RULES
-        + "\n\n"
-        + _sections_instruction(plan.sections)
-        + languages.instruction(lang)
-    )
-
     reference_section = (
         "\n\n======================\n\n"
         "TRADITIONAL REFERENCE MATERIAL (classical Jyotish - self-authored "
@@ -255,80 +462,58 @@ def generate_report(
         f"{reference_block}"
     ) if reference_block else ""
 
-    # invoke_active, not invoke: reports run on whichever provider the
-    # admin panel has activated, exactly like the chat agent does.
-    messages = [
-        
-            SystemMessage(content=system_prompt),
-            HumanMessage(
-                content=(
-                    "CALCULATED CHART FACTS\n"
-                    "======================\n\n"
-                    f"{facts}"
-                    + (
-                        "\n\n======================\n\n"
-                        "RULE-BASED DEEP ANALYSIS (computed by Python from the "
-                        "chart: strengths, traits, natal career/relationship factors "
-                        "and dasha+transit timing windows). Use it for the Career, "
-                        "Relationships and Future parts of the reading. Quote every "
-                        "date window exactly as written; never create a date that is "
-                        "not here; present timing as traditional indications, not "
-                        "certainties.\n\n"
-                        f"{deep_facts}"
-                        if deep_facts else ""
-                    )
-                    + f"{reference_section}\n\n"
-                    "======================\n\n"
-                    f"Write the short reading for "
-                    f"{chart['birth_profile']['name']} using only these "
-                    f"facts. Keep it to about one page."
-                )
-            ),
-    ]
-
-    # Every reply is judged before it is shown (llm_guard): empty, cut off by
-    # the token limit, blocked, or with sections missing/out of order all send
-    # the call to the next model. If none is clean, a clean partial reading is
-    # kept and the missing sections are named; otherwise InvalidModelOutput
-    # propagates and the caller serves the chart without a reading.
-    def validator(candidate):
-        return llm_guard.check_reading(candidate, plan.sections)
-
-    reading_complete = True
-    missing_sections: List[str] = []
-
-    try:
-        response, model_used = llm_provider.invoke_active(
-            messages,
-            api_key=api_key,
-            validator=validator,
-            max_output_tokens=config.LLM_MAX_OUTPUT_TOKENS,
-            deadline_seconds=config.LLM_REPORT_DEADLINE_SECONDS,
-            attempt_timeout=config.LLM_REPORT_ATTEMPT_SECONDS,
+    # The same chart facts go to every part of the reading.
+    human_text = (
+        "CALCULATED CHART FACTS\n"
+        "======================\n\n"
+        f"{facts}"
+        + (
+            "\n\n======================\n\n"
+            "RULE-BASED DEEP ANALYSIS (computed by Python from the "
+            "chart: strengths, traits, natal career/relationship factors "
+            "and dasha+transit timing windows). Use it for the Career, "
+            "Relationships and Future parts of the reading. Quote every "
+            "date window exactly as written; never create a date that is "
+            "not here; present timing as traditional indications, not "
+            "certainties.\n\n"
+            f"{deep_facts}"
+            if deep_facts else ""
         )
-        check = validator(response)
+        + f"{reference_section}\n\n"
+        "======================\n\n"
+        f"Write the short reading for "
+        f"{chart['birth_profile']['name']} using only these "
+        f"facts. Keep it to about one page."
+    )
 
-    except llm_provider.InvalidModelOutput as error:
+    # The sections are written by several PARALLEL calls (a third of the reading
+    # each), so the customer waits for the slowest slice, not for the whole thing
+    # (Stage 2 live test: one 14-section call took minutes). Every reply is judged
+    # before it is shown (llm_guard): empty, cut off, blocked or with sections
+    # missing sends that slice to the next model. A slice that no model can finish
+    # leaves a named gap; if every slice fails, the error propagates and the caller
+    # serves the chart without a reading.
+    groups = split_groups(plan.sections, config.REPORT_PARALLEL_GROUPS)
 
-        best = error.best
+    started = time.monotonic()
 
-        if not best or not best[2].usable_partial:
-            raise
+    results = _write_groups(groups, human_text, lang, api_key)
 
-        response, model_used, check = best
-        reading_complete = False
-        missing_sections = [
-            name for name in plan.sections if name not in check.sections_found
-        ]
-        logger.warning(
-            "serving a partial reading (%d of %d sections) from %s",
-            len(check.sections_found), len(plan.sections), model_used,
-        )
+    reading, model_used, usage, missing_sections = _assemble(results, plan.sections)
 
-    reading = check.text
+    reading_complete = not missing_sections
+
+    logger.info(
+        "reading written in %d part(s) in %.1fs (%d of %d sections, models: %s)",
+        len(groups), time.monotonic() - started,
+        len(plan.sections) - len(missing_sections), len(plan.sections), model_used,
+    )
 
     if not reading_complete:
-        reading = _keep_complete_sections(reading, check.sections_found, plan.sections)
+        logger.warning(
+            "serving a partial reading (%d of %d sections)",
+            len(plan.sections) - len(missing_sections), len(plan.sections),
+        )
         reading += "\n\n" + llm_guard.truncation_notice(missing_sections)
 
     parts: List[str] = [REPORT_HEADER, reading]
@@ -375,7 +560,7 @@ def generate_report(
         "language": lang,
         "reading_complete": reading_complete,
         "missing_sections": missing_sections,
-        "usage": check.usage,
+        "usage": usage,
     }
 
 

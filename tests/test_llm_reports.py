@@ -4,6 +4,7 @@ Stage 2 / Batch C, part 2: report assembly on top of scripted fake models
 the agent's tool-error handling.
 """
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -88,6 +89,9 @@ class ReportHarness(ChainHarness):
         patch(RS.deep, "facts_block", lambda c, include_timing=True: "DEEP")
         patch(RS.deep, "markdown_section", lambda c, include_timing=True: "")
         patch(RS.rag_query, "grounding_for_report", lambda c: "")
+        # The tests below that script one whole-reading reply exercise the single-call
+        # path; ParallelReport turns the split back on.
+        patch(config, "REPORT_PARALLEL_GROUPS", 1)
 
     def tearDown(self):
         for obj, name, old in reversed(self._patched):
@@ -100,6 +104,32 @@ class ReportHarness(ChainHarness):
 
     def run_report(self, plan="pro"):
         return RS.generate_report("Test Person", "14-03-1995", "3:10 PM", "Delhi", plan_id=plan)
+
+
+def asked_sections(messages):
+    """The numbered headings the prompt asks the model to write: [(n, title), ...]."""
+    return [(int(n), t.strip()) for n, t in re.findall(r"^## (\d+)\. (.+)$", messages[0].content, re.M)]
+
+
+def writes(upto=None, finish="STOP", title=None, usage=None):
+    """A scripted model that writes whatever sections its prompt asks for."""
+    def outcome(messages):
+        rows = asked_sections(messages)
+        rows = rows if upto is None else rows[:upto]
+        text = "\n\n".join(
+            f"## {n}. {title(n, t) if title else t}\n- **Label** - A traditionally read theme with enough words."
+            for n, t in rows
+        )
+        return Reply(text, finish=finish, usage=usage)
+    return outcome
+
+
+def fails_when(predicate, error="503 unavailable", otherwise=None):
+    """Raise `error` for prompts whose requested sections satisfy `predicate`."""
+    ok = otherwise or writes()
+    def outcome(messages):
+        return RuntimeError(error) if predicate([t for _, t in asked_sections(messages)]) else ok(messages)
+    return outcome
 
 
 class WholeReport(ReportHarness):
@@ -163,6 +193,158 @@ class WholeReport(ReportHarness):
         self.script = {"m1": [Reply(reading())]}
         self.run_report()
         self.assertEqual(self.calls[0][1]["max_output_tokens"], config.LLM_MAX_OUTPUT_TOKENS)
+
+
+class Splitting(unittest.TestCase):
+    def test_fourteen_sections_split_five_five_four_in_order(self):
+        groups = RS.split_groups(SECTIONS, 3)
+        self.assertEqual([len(g) for g in groups], [5, 5, 4])
+        self.assertEqual([s for g in groups for s in g], SECTIONS)
+
+    def test_short_lists_and_one_part_are_never_split(self):
+        self.assertEqual(RS.split_groups(plans.get("free").sections, 3), [plans.get("free").sections])
+        self.assertEqual(RS.split_groups(SECTIONS, 1), [SECTIONS])
+        self.assertEqual(RS.split_groups(SECTIONS[:5], 3), [SECTIONS[:5]])
+
+    def test_every_split_is_balanced_and_complete(self):
+        for total in range(1, 30):
+            names = [f"s{i}" for i in range(total)]
+            for parts in range(1, 7):
+                with self.subTest(total=total, parts=parts):
+                    groups = RS.split_groups(names, parts)
+                    self.assertEqual([x for g in groups for x in g], names)
+                    self.assertLessEqual(len(groups), parts)
+                    sizes = [len(g) for g in groups]
+                    self.assertLessEqual(max(sizes) - min(sizes), 1)
+                    if len(groups) > 1:
+                        self.assertGreaterEqual(min(sizes), 2)
+
+    def test_prompt_lists_only_its_own_sections_and_notes(self):
+        text = RS._sections_instruction(["Career", "Wealth"], part_of_longer=True)
+        self.assertIn("## 1. Career", text)
+        self.assertIn("## 2. Wealth", text)
+        self.assertNotIn("Birth Profile", text)
+        self.assertNotIn("Cautions", text)
+        self.assertIn("one part of a longer reading", text)
+        whole = RS._sections_instruction(SECTIONS)
+        self.assertNotIn("one part of a longer reading", whole)
+        for name in ("Birth Profile", "Present Life", "Future / Destiny Themes", "Dasha", "Cautions"):
+            self.assertIn(f'- "{name}":', whole)
+
+
+class ParallelReport(ReportHarness):
+    def setUp(self):
+        super().setUp()
+        self._patched.append((config, "REPORT_PARALLEL_GROUPS", config.REPORT_PARALLEL_GROUPS))
+        config.REPORT_PARALLEL_GROUPS = 3
+
+    def headings(self, markdown):
+        return re.findall(r"^## (\d+)\. (.+)$", markdown, re.M)
+
+    def test_three_calls_each_asked_only_for_its_slice_and_given_the_same_facts(self):
+        self.script = {"m1": [writes()]}
+        r = self.run_report()
+        self.assertEqual(len(self.seen), 3)
+        asked = sorted((asked_sections(m) for m in self.seen), key=lambda rows: rows[0][1])
+        sizes = sorted(len(rows) for rows in asked)
+        self.assertEqual(sizes, [4, 5, 5])
+        union = [t for rows in asked for _, t in rows]
+        self.assertEqual(sorted(union), sorted(SECTIONS))
+        for rows in asked:
+            self.assertEqual([n for n, _ in rows], list(range(1, len(rows) + 1)))     # numbered 1..k locally
+        human = {m[1].content for m in self.seen}
+        self.assertEqual(len(human), 1)                                              # identical facts to every slice
+        self.assertIn("FACTS", human.pop())
+        self.assertTrue(r["reading_complete"])
+
+    def test_joined_reading_is_numbered_one_to_fourteen_in_order(self):
+        self.script = {"m1": [writes(usage={"input_tokens": 1000, "output_tokens": 300, "total_tokens": 1300})]}
+        r = self.run_report()
+        found = self.headings(r["report_markdown"])
+        self.assertEqual([int(n) for n, _ in found], list(range(1, 15)))
+        self.assertEqual([t for _, t in found], SECTIONS)
+        self.assertEqual(r["model"], "m1")
+        self.assertEqual(r["usage"], {"input_tokens": 3000, "output_tokens": 900, "total_tokens": 3900})
+        self.assertEqual(r["missing_sections"], [])
+        self.assertNotIn("could not be completed", r["report_markdown"])
+        self.assertIn("KUNDLI", r["report_markdown"])
+
+    def test_the_slices_really_run_at_the_same_time(self):
+        gate = threading.Barrier(3, timeout=10)
+        inner = writes()
+
+        def meets(messages):
+            gate.wait()                    # raises BrokenBarrierError unless all three are in flight together
+            return inner(messages)
+
+        self.script = {"m1": [meets]}
+        r = self.run_report()
+        self.assertTrue(r["reading_complete"])
+
+    def test_one_slice_failing_keeps_the_others_and_names_the_gap(self):
+        one_down = fails_when(lambda titles: "Career" in titles)
+        self.script = {n: [one_down] for n in ("m1", "m2", "m3")}
+        r = self.run_report()
+        md = r["report_markdown"]
+        self.assertFalse(r["reading_complete"])
+        self.assertEqual(r["missing_sections"], SECTIONS[5:10])
+        self.assertEqual([int(n) for n, _ in self.headings(md)], [1, 2, 3, 4, 5, 11, 12, 13, 14])
+        self.assertIn("Part of this reading could not be completed", md)
+        notice = md.split("could not be completed")[1].split("kundli below")[0]
+        for name in SECTIONS[5:10]:
+            self.assertIn(name, notice)
+        self.assertIn("KUNDLI", md)
+
+    def test_a_slice_that_one_model_cannot_finish_moves_to_the_next_model(self):
+        self.script = {"m1": [fails_when(lambda t: "Wealth" in t)], "m2": [writes()], "m3": [writes()]}
+        r = self.run_report()
+        self.assertTrue(r["reading_complete"])
+        self.assertEqual(r["model"], "m1 + m2")                          # honest about which models wrote it
+
+    def test_truncated_slice_keeps_its_clean_prefix(self):
+        def last_slice_is_always_cut(messages):
+            titles = [t for _, t in asked_sections(messages)]
+            return writes(finish="MAX_TOKENS" if "Dasha" in titles else "STOP")(messages)
+
+        self.script = {n: [last_slice_is_always_cut] for n in ("m1", "m2", "m3")}
+        r = self.run_report()
+        # The last slice is 'Spiritual, Cautions, Strengths, Dasha'. A reply cut off by the token
+        # limit cannot be trusted for its final section, so that one is dropped and named.
+        self.assertFalse(r["reading_complete"])
+        self.assertEqual(r["missing_sections"], ["Dasha"])
+        self.assertEqual([int(n) for n, _ in self.headings(r["report_markdown"])], list(range(1, 14)))
+        self.assertIn("Dasha", r["report_markdown"].split("could not be completed")[1])
+
+    def test_every_slice_failing_raises_so_the_api_serves_the_chart_only(self):
+        self.script = {n: [RuntimeError("503 unavailable")] for n in ("m1", "m2", "m3")}
+        with self.assertRaises(P.ModelUnavailable):
+            self.run_report()
+
+    def test_a_bad_key_is_reported_as_a_misconfiguration_not_hidden(self):
+        self.script = {"m1": [RuntimeError("API key not valid")]}
+        with self.assertRaises(P.ModelMisconfigured):
+            self.run_report()
+
+    def test_translated_headings_are_still_joined_in_order(self):
+        self.script = {"m1": [writes(title=lambda n, t: f"अनुभाग {n}")]}
+        r = self.run_report()
+        self.assertTrue(r["reading_complete"])
+        self.assertEqual([int(n) for n, _ in self.headings(r["report_markdown"])], list(range(1, 15)))
+
+    def test_free_plan_is_a_single_call(self):
+        free = plans.get("free")
+        self.script = {"m1": [writes()]}
+        r = self.run_report("free")
+        self.assertEqual(len(self.seen), 1)
+        self.assertTrue(r["reading_complete"])
+        self.assertEqual([t for _, t in self.headings(r["report_markdown"])], free.sections)
+
+    def test_each_slice_gets_the_report_time_budget(self):
+        self.script = {"m1": [writes()]}
+        self.run_report()
+        for _, kw in self.calls:
+            self.assertEqual(kw["timeout"], config.LLM_REPORT_ATTEMPT_SECONDS)
+            self.assertEqual(kw["max_output_tokens"], config.LLM_MAX_OUTPUT_TOKENS)
 
 
 class SourceWiring(unittest.TestCase):

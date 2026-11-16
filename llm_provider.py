@@ -348,7 +348,7 @@ def build_chat_model(
         if not resolved_key:
             raise ModelMisconfigured("No Gemini API key is configured.")
 
-        return ChatGoogleGenerativeAI(
+        gemini_kwargs = dict(
             model=model_name or resolved.get("model", config.GEMINI_MODEL),
             temperature=temperature,
             max_retries=1,
@@ -356,6 +356,18 @@ def build_chat_model(
             max_output_tokens=max_tokens,
             google_api_key=resolved_key,
         )
+
+        # Optional speed-up (GEMINI_THINKING_LEVEL): less "thinking" before the
+        # answer on Gemini 3.x. If this adapter version does not accept the
+        # setting, carry on without it rather than failing the request.
+        level = config.GEMINI_THINKING_LEVEL
+        if level and str(gemini_kwargs["model"]).startswith("gemini-3"):
+            try:
+                return ChatGoogleGenerativeAI(thinking_level=level, **gemini_kwargs)
+            except Exception:
+                logger.warning("thinking_level=%s not accepted by this adapter; ignored", level)
+
+        return ChatGoogleGenerativeAI(**gemini_kwargs)
 
     if kind in ("openai", "openai_compatible"):
 
