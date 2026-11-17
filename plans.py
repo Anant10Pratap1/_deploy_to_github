@@ -351,23 +351,29 @@ SINGLE = Plan(
 
 
 # Signed-in account (see accounts.py, usage.py). The allowance is counted in the
-# database (SD_FREE_REPORTS reports per account), not by reports_per_month.
+# database (SD_FREE_REPORTS free readings per account), not by reports_per_month.
+# A free reading shows FREE_SECTIONS and nothing else is written: the remaining sections are
+# not generated at all (so there is nothing in the response to unlock by editing the page), and
+# the rule-based deep analysis and the technical chart stay on the server. A payment
+# (passes.py) unlocks the complete reading, the full chart data, compatibility matching,
+# the yearly horoscope and the chat agent.
 MEMBER = Plan(
     id="member",
     name="Free account",
-    tagline="A complete reading, free for each verified account.",
+    tagline="Your Kundli, today's horoscope and a first look at your reading, free for each verified account.",
     price_inr_month=0,
     reports_per_month=0,
-    chat_messages_per_day=30,
-    sections=ALL_SECTIONS,
+    chat_messages_per_day=0,
+    sections=FREE_SECTIONS,
     kundli=True,
-    technical_chart=True,
+    technical_chart=False,
     api_access=False,
     audience="b2c",
+    deep_analysis=False,
     features=[
-        "Every interpretation section",
-        "North and South Indian kundli",
-        "Full technical chart data and dasha timeline",
+        "North and South Indian Kundli",
+        "Today's and this month's horoscope",
+        "Birth Profile, Lagna and Personality in every reading",
     ],
 )
 
@@ -388,6 +394,9 @@ GUEST = Plan(
     deep_analysis=False,
     features=["Birth Profile, Lagna and Personality", "North and South Indian kundli"],
 )
+
+# The horoscope periods a free account may ask for. The yearly horoscope is locked.
+FREE_HOROSCOPE_PERIODS = ("daily", "monthly")
 
 # What a guest's response may carry of the calculated chart. An allow-list: a key
 # added to the chart later stays out of a guest's response until it is listed here.

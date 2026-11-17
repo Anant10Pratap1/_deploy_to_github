@@ -825,3 +825,51 @@ pre code { background: none; color: inherit; padding: 0; font-size: 1em; }
   .doc h2 { break-after: avoid; }
   .kundli-pair { break-inside: avoid; }
 }
+
+/* ---------------------------------------------------------------------
+   Locked (paid) content. It stays visible so a visitor can see what a payment opens, but
+   it is made of placeholder shapes, never real data: the server does not send what is
+   locked, so there is nothing behind the blur to reveal. The blur is presentation only.
+   --------------------------------------------------------------------- */
+.locked {
+  position: relative;
+  border: 1px solid var(--line, #e6dccb);
+  border-radius: 12px;
+  background: var(--parchment);
+  overflow: hidden;
+  margin: 14px 0;
+}
+.locked-body {
+  padding: 18px 20px;
+  filter: blur(7px);
+  opacity: .75;
+  user-select: none;
+  pointer-events: none;
+}
+.locked-body .bar {
+  height: 12px;
+  margin: 0 0 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #ead9c2, #d9bc8a);
+}
+.locked-body .bar.h { height: 18px; width: 45%; background: var(--gold-pale); }
+.locked-body .bar.s { width: 62%; }
+.locked-body .bar.m { width: 82%; }
+.locked-cover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  text-align: center;
+  background: rgba(253, 250, 244, .55);
+}
+.locked-cover strong { color: var(--wine); font-size: 1rem; }
+.locked-cover p { margin: 0; max-width: 34em; font-size: .88rem; color: var(--ink-soft); }
+.locked-cover .btn { margin-top: 4px; }
+.locked-mark { font-size: .8em; margin-left: 4px; }
+.lock-list { margin: 10px 0 0; padding: 0; list-style: none; }
+.lock-list li { margin: 8px 0; }

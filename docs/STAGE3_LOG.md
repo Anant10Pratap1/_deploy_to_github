@@ -103,3 +103,30 @@ preview for chart data. (2) Keep the name in report history, or store only the d
 my choice; lower it if you see abuse.
 
 **Approval needed before Loop 5:** none. Loop 10 (deploy) needs explicit approval.
+
+## Loop 5 - free tier, locked premium content, payment tied to the account
+
+**Built:**
+
+* Mandatory e-mail account: with accounts configured, `/api/chart`, `/api/horoscope`, `/api/report`, `/api/guna-milan`
+  and `/chat` refuse a visitor who is not signed in (401, `login_required`). The guest preview of Loop 4 is retired.
+* Free tier: Kundli, today's and this month's horoscope (daily cap 10), and three free readings per account, each
+  limited to Birth Profile, Lagna and Personality. `SD_FREE_REPORTS` default is now 3.
+* Locked premium: yearly horoscope, compatibility, chat, the other reading sections, numerology, strengths, dasha,
+  yogas, remedies and the full chart data. They are refused by the server (402 `premium_required`) or never produced;
+  the pages show them as blurred placeholder shapes with an unlock button.
+* Payment: `/api/pay/order` needs a signed-in account; `/api/pay/config` reports `accounts: true` and `required: false`
+  (the free allowance comes first). Razorpay's checkout is unchanged and offers UPI (UPI ID and QR code), cards and
+  netbanking; no dashboard change was made. A pass (24 hours, one complete reading) unlocks the premium features.
+* Pages: `web/app.js` (`SD.lockedBlock`, `SD.signInUrl`), `web/app.css` (locked styles), `web/pay.js`
+  (`accountsOn`, `unlocked`), report page (sign-in prompt, locked sections, `#unlock`), `web/demo.html` (locked tabs with a
+  lock mark, sign-in and unlock messages, the pass sent with every call).
+
+**Tests:** whole suite 849 run, 0 failed, 39 skipped (route tests need FastAPI). A browser check with a mocked API: 22
+meaningful checks on the demo and report pages (locked tabs and blur, yearly horoscope and compatibility refused into
+locked blocks, daily horoscope works, sign-in link for a visitor, unlock shows the price and starts exactly one order).
+
+**Not verified:** the FastAPI route layer, Supabase, Resend, a real Razorpay payment on these new pages, and whether
+the Razorpay test checkout shows both UPI ID and QR (it is Razorpay's page).
+
+**Not deployed.**

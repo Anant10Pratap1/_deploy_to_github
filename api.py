@@ -637,20 +637,39 @@ def plan_catalogue():
 # CUSTOMER API
 # ======================================================================
 
+# What a free account is told is locked on the chart page (see web/demo.html). Everything
+# listed is simply absent from the response, not hidden by the page.
+MEMBER_LOCKED_FEATURES = ["numerology", "dasha", "yoga", "remedies", "technical", "compat", "reading", "chat"]
+
+
 @app.post("/api/chart", dependencies=[Depends(deps.limit_engine)])
-def chart(details: BirthDetails):
-    """Pure engine output. No language model, no key required."""
+def chart(
+    details: BirthDetails,
+    principal: deps.Principal = Depends(deps.enforce_account_access),
+):
+    """
+    The calculated chart and Kundli. With accounts on, a signed-in account receives the
+    Kundli-level chart (plans.GUEST_CHART_KEYS); the dasha timeline, yogas, numerology and the
+    rule-based analysis are part of the paid unlock and are not sent. A pass, a business
+    key and same-machine development get the whole chart, as before.
+    """
 
     _require_engine()
 
     import astro_service
 
-    return astro_service.compute_chart(
+    result = astro_service.compute_chart(
         details.name,
         details.date_of_birth,
         details.birth_time,
         details.birth_place,
     )
+
+    if principal.kind == "member":
+        result = {key: result[key] for key in plans.GUEST_CHART_KEYS if key in result}
+        result["access"] = {"kind": "member", "locked_features": MEMBER_LOCKED_FEATURES}
+
+    return result
 
 
 def _guna_milan_result(request: "MatchingRequest") -> dict:
@@ -671,7 +690,7 @@ def _guna_milan_result(request: "MatchingRequest") -> dict:
     return guna_milan.compute_guna_milan(groom_chart, bride_chart)
 
 
-@app.post("/api/guna-milan", tags=["demo"], dependencies=[Depends(deps.limit_engine)])
+@app.post("/api/guna-milan", tags=["demo"], dependencies=[Depends(deps.limit_engine), Depends(deps.enforce_premium_access)])
 def guna_milan_demo(request: MatchingRequest):
     """
     Public demo: 36-point Ashtakoot marriage matching. No key required -
@@ -820,7 +839,7 @@ def _run_horoscope(
 @app.post("/api/horoscope", response_model=HoroscopeResponse, tags=["demo"])
 def horoscope_demo(
     request: HoroscopeRequest,
-    principal: deps.Principal = Depends(deps.enforce_quota),
+    principal: deps.Principal = Depends(deps.enforce_horoscope_access),
 ):
     """
     Public demo: daily / monthly / yearly horoscope, calculated from real
@@ -829,6 +848,7 @@ def horoscope_demo(
     a customer back - the transits genuinely change every time it is
     called again.
     """
+    deps.require_free_horoscope_period(principal, request.period)
     return HoroscopeResponse(**_run_horoscope(request, principal, "/api/horoscope"))
 
 
@@ -953,14 +973,14 @@ def _allowance_error(error: Exception) -> HTTPException:
         if error.scope == "user":
             return HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                detail=(f"You have used your {error.limit} free reports. "
-                        "You can buy a single report to continue."),
+                detail=(f"You have used your {error.limit} free readings. "
+                        "One payment unlocks the complete reading."),
                 headers={"X-SD-Reason": "free_reports_used"},
             )
         if error.scope == "guest":
             return HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="You have used your free preview. Create a free account to get four complete reports.",
+                detail="Please sign in with your e-mail to get your free reading.",
                 headers={"X-SD-Reason": "guest_preview_used"},
             )
         return HTTPException(
@@ -1034,7 +1054,8 @@ def _report_with_allowance(
 
     result = dict(result)
     result["access"] = usage.access_summary(
-        principal.kind == "guest", ticket, kept, plans.ALL_SECTIONS, plans.GUEST.sections,
+        principal.kind == "guest", ticket, kept, plans.ALL_SECTIONS, principal.plan.sections,
+        preview=principal.plan.id in (plans.GUEST.id, plans.MEMBER.id),
     )
     return ReportResponse(**result)
 
@@ -1255,7 +1276,7 @@ app.include_router(auth_routes.router)
 @app.post("/chat", response_model=ChatResponse, dependencies=[Depends(deps.limit_chat_burst)])
 def chat(
     request: ChatRequest,
-    principal: deps.Principal = Depends(deps.enforce_chat_quota),
+    principal: deps.Principal = Depends(deps.enforce_chat_access),
 ):
     """
     One conversational turn with the agent.

@@ -43,6 +43,18 @@ class Hashing(unittest.TestCase):
         self.assertNotEqual(sh.script_hash("alert(1)"), sh.script_hash("alert(2)"))
 
 
+class StaticCaching(unittest.TestCase):
+    def test_site_scripts_and_styles_are_always_revalidated(self):
+        for path in ("/static/app.js", "/static/pay.js", "/static/auth.js", "/static/site.css"):
+            h = sh.headers_for("application/javascript", page_csp="x", public=True, path=path)
+            self.assertEqual(h.get("Cache-Control"), "no-cache", path)
+
+    def test_other_responses_are_left_alone(self):
+        for path in ("/api/chart", "/report", "/", ""):
+            h = sh.headers_for("application/json", page_csp="x", public=True, path=path)
+            self.assertNotIn("Cache-Control", h, path)
+
+
 class CspPolicy(unittest.TestCase):
     def setUp(self):
         self.csp = sh.build_csp(sh.collect_hashes(WEB))

@@ -421,12 +421,17 @@ BLOCKED_EMAIL_DOMAINS = frozenset(
 )
 
 
-# Free report allowance (Stage 3, Loop 4). The business rules: every verified
-# account gets four free reports; a visitor without an account gets one limited
-# preview. A guest cookie can be cleared, so one network (IP address) is also
-# limited per day: a shared network (a college, a mobile carrier) has many real
-# visitors behind one address, so that backstop is deliberately more generous.
-FREE_REPORTS_PER_USER = _env_number("SD_FREE_REPORTS", 4, int, 0, 50)
+# Free allowance (Stage 3, Loops 4 and 5). The business rules:
+#   * everything starts with a verified e-mail account: a visitor without one is asked to
+#     sign in, and gets no free reading, Kundli, horoscope or chat;
+#   * a verified account gets its Kundli, today's and this month's horoscope, and
+#     SD_FREE_REPORTS free readings, each showing the three free sections (plans.FREE_SECTIONS);
+#     every other section and feature is shown locked until a payment unlocks it;
+#   * SD_MEMBER_HOROSCOPES_PER_DAY caps the free horoscopes (they use the language model).
+# SD_GUEST_REPORTS / SD_GUEST_IP_DAILY are left from Loop 4 and are not used while accounts are on:
+# a guest preview does not exist any more.
+FREE_REPORTS_PER_USER = _env_number("SD_FREE_REPORTS", 3, int, 0, 50)
+MEMBER_HOROSCOPES_PER_DAY = _env_number("SD_MEMBER_HOROSCOPES_PER_DAY", 10, int, 1, 200)
 GUEST_REPORTS = _env_number("SD_GUEST_REPORTS", 1, int, 0, 5)
 GUEST_IP_DAILY_LIMIT = _env_number("SD_GUEST_IP_DAILY", 5, int, 0, 1000)    # 0 = no network limit
 USAGE_HOLD_SECONDS = _env_number("SD_USAGE_HOLD_SECONDS", 900, int, 300, 7200)

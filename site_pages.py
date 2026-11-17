@@ -694,6 +694,7 @@ REPORT_BODY = f"""
     </div>
     <div id="report-notes"></div>
     <div class="card doc" id="doc"></div>
+    <div id="locked-area"></div>
   </div>
 </section>
 """
@@ -710,6 +711,7 @@ REPORT_SCRIPTS = """
   var section = document.getElementById("report-section");
   var doc     = document.getElementById("doc");
   var notes   = document.getElementById("report-notes");
+  var lockedArea = document.getElementById("locked-area");
   var raw = "";
 
   SD.fillTimeSelects(
@@ -746,18 +748,55 @@ REPORT_SCRIPTS = """
     if (access.kind === "guest") {
       box.appendChild(document.createTextNode(
         "This is your free preview. Create a free account to read every section " +
-        "and get four complete reports. "));
+        "and get three free readings. "));
       var link = document.createElement("a");
       link.href = "/login";
       link.textContent = "Create a free account";
       box.appendChild(link);
     } else {
-      box.textContent = "Free reports used: " + access.used + " of " + access.limit +
-        (access.remaining > 0 ? " (" + access.remaining + " left)." : ". You have used all your free reports.");
+      box.textContent = "Free readings used: " + access.used + " of " + access.limit +
+        (access.remaining > 0 ? " (" + access.remaining + " left)." : ". You have used all your free readings.");
     }
 
     notes.appendChild(box);
   }
+
+  // The sections a free reading does not include are shown as locked blocks (shapes only, the
+  // server never sent their text). The button takes the payment; paying unlocks the full reading.
+  function showLocked(access) {
+    lockedArea.innerHTML = "";
+
+    if (!access || !access.unlock_required || !(access.locked_sections || []).length) { return; }
+
+    var lead = document.createElement("p");
+    lead.className = "small muted";
+    lead.id = "unlock";
+    lead.textContent = "Unlock the rest of your reading with one payment:";
+    lockedArea.appendChild(lead);
+
+    access.locked_sections.forEach(function (name) {
+      lockedArea.appendChild(SD.lockedBlock({
+        title: name,
+        message: "Included in the complete reading.",
+        button: "Unlock the complete reading",
+        onClick: unlock
+      }));
+    });
+  }
+
+  function unlock() {
+    SDPay.ready.then(function () {
+      if (!SDPay.enabled()) {
+        SD.say(status, "info", "Payments are not switched on yet. Please try again soon.");
+        return;
+      }
+      SDPay.offer(status, formValues(), "");
+    });
+  }
+
+  window.addEventListener("hashchange", function () {
+    if (window.location.hash === "#unlock") { unlock(); }
+  });
 
   form.addEventListener("submit", function (event) {
     event.preventDefault();
@@ -813,6 +852,7 @@ REPORT_SCRIPTS = """
   function run(payload) {
     button.disabled = true;
     notes.innerHTML = "";
+    lockedArea.innerHTML = "";
     SD.busy(status, "Looking up your birth place, computing the chart, " +
                     "then writing the reading\\u2026");
     section.style.display = "none";
@@ -840,10 +880,18 @@ REPORT_SCRIPTS = """
 
         showTimeNotes(data);
         showAccess(data.access);
+        showLocked(data.access);
         section.scrollIntoView({ behavior: "smooth", block: "start" });
       })
       .catch(function (error) {
-        if (error.reason === "guest_preview_used" || error.reason === "guest_network_limit") {
+        if (error.reason === "login_required") {
+          // Everything starts with a verified e-mail account.
+          SD.say(status, "info", "Please sign in with your e-mail to get your free reading. ");
+          var signIn = document.createElement("a");
+          signIn.href = SD.signInUrl("/report");
+          signIn.textContent = "Sign in or create a free account";
+          status.appendChild(signIn);
+        } else if (error.reason === "guest_preview_used" || error.reason === "guest_network_limit") {
           // A visitor without an account has had their preview: invite them to make one.
           SD.say(status, "info", error.message + " ");
           var link = document.createElement("a");
@@ -867,10 +915,21 @@ REPORT_SCRIPTS = """
   }
 
   // Back from Razorpay with a payment: put the details back and start the report.
-  SDPay.ready.then(function () { return SDPay.handleReturn(status); }).then(function (result) {
-    if (!result.paid || !result.values) { return; }
-    putBack(result.values);
-    form.requestSubmit();
+  SDPay.ready.then(function () {
+    var wantsUnlock = window.location.hash === "#unlock";
+    return SDPay.handleReturn(status).then(function (result) { result.wantsUnlock = wantsUnlock; return result; });
+  }).then(function (result) {
+    if (result.paid) {
+      if (result.values && result.values.name && result.values.dob) {
+        putBack(result.values);
+        form.requestSubmit();
+      } else {
+        SD.say(status, "info", "Payment received. Enter your birth details and press the button: " +
+                               "your payment unlocks the complete reading.");
+      }
+    } else if (result.wantsUnlock) {
+      unlock();                      // arrived from a locked section elsewhere on the site
+    }
   });
 
   document.getElementById("print").addEventListener("click", function () {

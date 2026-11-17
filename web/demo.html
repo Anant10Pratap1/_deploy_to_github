@@ -525,6 +525,7 @@
 </footer>
 
 <script src="/static/app.js"></script>
+<script src="/static/pay.js"></script>
 <script>
 (function () {
   "use strict";
@@ -764,9 +765,86 @@
       try { data = text ? JSON.parse(text) : {}; } catch (e) { data = {}; }
       var error = new Error(SD.formatDetail(data.detail || ("HTTP " + response.status)));
       error.status = response.status;
+      error.reason = response.headers.get("X-SD-Reason") || "";
       throw error;
     });
   }
+
+  // Headers for every call: JSON, plus the paid pass when this browser holds one (it opens the
+  // paid features: compatibility, chat, the complete reading, the yearly horoscope).
+  function callHeaders() {
+    return Object.assign({ "Content-Type": "application/json" },
+      (window.SD && SD.authHeaders) ? SD.authHeaders() : {});
+  }
+
+  // Where a call was refused because the visitor must sign in or pay, say so in place.
+  // Returns true when it did (the caller shows nothing else).
+  function showRefusal(target, error, what) {
+    if (error.reason === "login_required" || error.status === 401) {
+      var note = document.createElement("div");
+      note.className = "note note-info";
+      note.appendChild(document.createTextNode("Please sign in with your e-mail to use " + what +
+        ". It is free and takes a minute. "));
+      var link = document.createElement("a");
+      link.className = "btn btn-primary btn-sm";
+      link.href = SD.signInUrl("/demo");
+      link.textContent = "Sign in or create a free account";
+      note.appendChild(link);
+      target.innerHTML = "";
+      target.appendChild(note);
+      return true;
+    }
+
+    if (error.reason === "premium_required") {
+      target.innerHTML = "";
+      target.appendChild(SD.lockedBlock({
+        title: what,
+        message: "Part of the complete unlock. One payment opens it (UPI ID or QR code, cards, netbanking).",
+        button: "Unlock with one payment",
+        href: "/report#unlock"
+      }));
+      return true;
+    }
+
+    return false;
+  }
+
+  // The tabs a free account does not get. They stay visible but locked: the content is replaced
+  // by blurred placeholder shapes (the server never sends it).
+  var LOCKED_VIEWS = [
+    ["numerology", "Numerology"], ["strengths", "Strengths and life areas"], ["dasha", "Dasha timeline"],
+    ["yoga", "Yogas"], ["remedies", "Remedies"], ["json", "Full chart data"]
+  ];
+
+  function lockChartViews() {
+    LOCKED_VIEWS.forEach(function (item) {
+      var target = view(item[0]);
+      if (!target) { return; }
+      target.innerHTML = "";
+      target.appendChild(SD.lockedBlock({
+        title: item[1],
+        message: "Part of the complete unlock. One payment opens it.",
+        button: "Unlock with one payment",
+        href: "/report#unlock"
+      }));
+    });
+  }
+
+  // Mark the paid tabs with a lock once we know accounts are on and this browser has no pass.
+  function markLockedTabs() {
+    if (!(window.SDPay && SDPay.ready)) { return; }
+    SDPay.ready.then(function () {
+      if (!SDPay.accountsOn() || SDPay.unlocked()) { return; }
+      var names = LOCKED_VIEWS.map(function (v) { return v[0]; }).concat(["compat"]);
+      names.forEach(function (name) {
+        var tab = document.querySelector('[data-out="' + name + '"]');
+        if (tab && tab.textContent.indexOf("\uD83D\uDD12") < 0) { tab.textContent += " \uD83D\uDD12"; }
+      });
+      var yearly = document.querySelector('.period-btn[data-period="yearly"]');
+      if (yearly) { yearly.textContent += " \uD83D\uDD12"; }
+    });
+  }
+  markLockedTabs();
 
   // ------------------------------------------------------------------
   // WHATSAPP INQUIRY BUTTON
@@ -873,7 +951,7 @@
 
     fetch("/chat", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: callHeaders(),
       body: JSON.stringify({ message: text, history: history.slice(-16), language: chatLang, chart_id: chartId })
     }).then(function (r) {
       return r.ok ? r.json() : fail(r);
@@ -1264,19 +1342,22 @@
 
     fetch("/api/chart", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: callHeaders(),
       body: JSON.stringify(birthDetails())
     }).then(function (r) {
       return r.ok ? r.json() : fail(r);
     }).then(function (chart) {
       if (chart && chart.chart_id) { chartId = chart.chart_id; }
       renderChart(chart);
+      if (chart && chart.access && chart.access.kind === "member") { lockChartViews(); }
       runStat.textContent = "Calculated.";
       showTab("chart");
     }).catch(function (error) {
       runStat.textContent = "";
-      view("chart").innerHTML = '<div class="note note-bad">' +
-        esc(error.message) + "</div>";
+      if (!showRefusal(view("chart"), error, "your Kundli")) {
+        view("chart").innerHTML = '<div class="note note-bad">' +
+          esc(error.message) + "</div>";
+      }
       showTab("chart");
     }).then(function () {
       button.disabled = false;
@@ -1335,10 +1416,26 @@
         renderTeachPanel(data.chart);
       }
 
+      if (data.access && data.access.unlock_required) {
+        lockChartViews();
+        var lockedHost = document.createElement("div");
+        (data.access.locked_sections || []).forEach(function (name) {
+          lockedHost.appendChild(SD.lockedBlock({
+            title: name,
+            message: "Included in the complete reading.",
+            button: "Unlock the complete reading",
+            href: "/report#unlock"
+          }));
+        });
+        view("report").appendChild(lockedHost);
+      }
+
       runStat.textContent = "Reading complete.";
 
     }).catch(function (error) {
-      if (error.status === 402 || error.status === 403) {
+      if (showRefusal(view("report"), error, "your reading")) {
+        // handled in place
+      } else if (error.status === 402 || error.status === 403) {
         // The report needs a payment: the payment page is where it is taken.
         view("report").innerHTML = '<div class="note note-info">' + esc(error.message) +
           '<p style="margin:12px 0 0"><a class="btn btn-primary btn-sm" href="/report">' +
@@ -1432,7 +1529,7 @@
 
     fetch("/api/horoscope", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: callHeaders(),
       body: JSON.stringify(body)
     }).then(function (r) {
       return r.ok ? r.json() : fail(r);
@@ -1456,7 +1553,9 @@
       horoStatus.textContent = "Calculated just now.";
 
     }).catch(function (error) {
-      horoOut.innerHTML = '<div class="note note-bad">' + esc(error.message) + "</div>";
+      if (!showRefusal(horoOut, error, period === "yearly" ? "the yearly horoscope" : "your horoscope")) {
+        horoOut.innerHTML = '<div class="note note-bad">' + esc(error.message) + "</div>";
+      }
       horoStatus.textContent = "";
     });
   }
@@ -1495,7 +1594,7 @@
 
     fetch("/api/guna-milan", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: callHeaders(),
       body: JSON.stringify({
         groom: personDetails("g"),
         bride: personDetails("br")
@@ -1534,7 +1633,9 @@
       compatStatus.textContent = "Calculated.";
 
     }).catch(function (error) {
-      compatOut.innerHTML = '<div class="note note-bad">' + esc(error.message) + "</div>";
+      if (!showRefusal(compatOut, error, "compatibility matching")) {
+        compatOut.innerHTML = '<div class="note note-bad">' + esc(error.message) + "</div>";
+      }
       compatStatus.textContent = "";
     }).then(function () {
       button.disabled = false;

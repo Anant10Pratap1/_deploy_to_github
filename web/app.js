@@ -171,6 +171,58 @@
     return "k" + text;
   };
 
+  /* A path on this site to come back to after signing in. */
+  SD.signInUrl = function (next) {
+    var safe = /^\/[A-Za-z0-9\/_\-.]*$/.test(next || "") && (next || "").indexOf("//") !== 0 ? next : "/account";
+    return "/login?next=" + safe;
+  };
+
+  /* A locked (paid) block: the shape of what a payment opens, blurred, with a button over it.
+     It is built from placeholder bars and the words given, never from real report data, and
+     only with textContent, so nothing typed or received can inject markup.
+       options: { title, message, button, onClick | href } */
+  SD.lockedBlock = function (options) {
+    var doc = global.document, o = options || {};
+    var box = doc.createElement("div");
+    box.className = "locked";
+
+    var body = doc.createElement("div");
+    body.className = "locked-body";
+    body.setAttribute("aria-hidden", "true");
+    ["h", "m", "", "s", "m", "", "s"].forEach(function (kind) {
+      var bar = doc.createElement("div");
+      bar.className = "bar" + (kind ? " " + kind : "");
+      body.appendChild(bar);
+    });
+    box.appendChild(body);
+
+    var cover = doc.createElement("div");
+    cover.className = "locked-cover";
+    var title = doc.createElement("strong");
+    title.textContent = "\uD83D\uDD12 " + (o.title || "Locked");
+    cover.appendChild(title);
+
+    if (o.message) {
+      var text = doc.createElement("p");
+      text.textContent = o.message;
+      cover.appendChild(text);
+    }
+
+    if (o.href || o.onClick) {
+      var action = doc.createElement(o.href ? "a" : "button");
+      action.className = "btn btn-primary btn-sm";
+      action.textContent = o.button || "Unlock";
+      if (o.href) { action.href = o.href; } else {
+        action.type = "button";
+        action.addEventListener("click", o.onClick);
+      }
+      cover.appendChild(action);
+    }
+
+    box.appendChild(cover);
+    return box;
+  };
+
   SD.post = function (url, body, headers, timeoutMs) {
     var controller = new AbortController();
     var limit = timeoutMs || 120000;

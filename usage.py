@@ -4,7 +4,7 @@ Sanatan Drishti - the free report allowance (Stage 3, Loop 4).
 The rules this module enforces, with the database doing the counting
 (docs/supabase_stage3_usage.sql):
 
-  * every verified account has SD_FREE_REPORTS (four) free reports
+  * every verified account has SD_FREE_REPORTS (three) free readings
   * a visitor with no account has SD_GUEST_REPORTS (one) limited preview
   * a place in the allowance is taken BEFORE the report is written, in one
     database call under a lock, so parallel requests cannot take more places
@@ -202,21 +202,28 @@ def run_guarded(ticket: Ticket, run) -> tuple:
     return result, False
 
 
-def access_summary(guest: bool, ticket: Ticket, kept: bool, all_sections, preview_sections) -> Dict[str, Any]:
+def access_summary(guest: bool, ticket: Ticket, kept: bool, all_sections, preview_sections,
+                   preview: bool | None = None) -> Dict[str, Any]:
     """
-    What the page needs to show the counter and, for a guest, which sections are locked.
+    What the page needs to show the counter and which sections are locked.
     ticket.used already counts this report; when it was given back it does not count.
+
+    `preview` says the reading shows only the free sections (true for a guest, and for a member
+    on the free plan); it defaults to `guest` so the Loop 4 callers behave as before. A member's
+    locked sections are unlocked by paying (`unlock_required`), a guest's by signing up.
     """
 
     used = ticket.used if kept else max(0, ticket.used - 1)
+    preview = guest if preview is None else preview
 
     return {
         "kind": "guest" if guest else "member",
         "used": used,
         "limit": ticket.limit,
         "remaining": max(0, ticket.limit - used),
-        "locked_sections": [n for n in all_sections if n not in preview_sections] if guest else [],
+        "locked_sections": [n for n in all_sections if n not in preview_sections] if preview else [],
         "signup_required": guest,
+        "unlock_required": bool(preview and not guest),
     }
 
 

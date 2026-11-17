@@ -59,17 +59,21 @@ def pay_config():
     """What the page needs to know: is paying switched on, and how much. No keys."""
 
     on = config.payments_are_configured()
+    accounts_on = config.accounts_are_configured()
 
     return {
         "enabled": on,
-        "required": bool(on and config.REQUIRE_PAYMENT_FOR_REPORT),
+        # With accounts on, the free allowance comes first and payment is the upgrade, so the
+        # page must not ask for money before the visitor has signed in and used it.
+        "required": bool(on and config.REQUIRE_PAYMENT_FOR_REPORT and not accounts_on),
+        "accounts": accounts_on,
         "price_inr": config.REPORT_PRICE_INR if on else None,
         "mode": config.payment_mode(),
         "valid_hours": config.PASS_VALID_HOURS,
     }
 
 
-@router.post("/api/pay/order", tags=["pay"], dependencies=[Depends(deps.limit_pay)])
+@router.post("/api/pay/order", tags=["pay"], dependencies=[Depends(deps.limit_pay), Depends(deps.require_account_to_pay)])
 def pay_order(request: Request):
     """Start a payment for one report. The amount is fixed here, not by the browser."""
 

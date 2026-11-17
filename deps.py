@@ -275,6 +275,159 @@ async def check_pass(principal: Principal, *, for_report: bool) -> None:
 limit_report = rate_limit("report", 20, 600)       # reports asked for by one connection
 
 
+# ======================================================================
+# ACCOUNTS: who may use what (Stage 3, Loop 5)
+# ======================================================================
+#
+# When accounts are configured, an ordinary visitor (not a business key, not a paid pass,
+# not same-machine development) must be signed in with a verified e-mail:
+#
+#   Kundli, today's / this month's horoscope, free readings   a verified account
+#   everything else (compatibility, chat, yearly horoscope,
+#   the complete reading, full chart data)                     a payment (a pass)
+#
+# The answers carry X-SD-Reason so the page can say the right thing: login_required (401)
+# or premium_required (402). With accounts off nothing here changes the old behaviour.
+
+def _accounts_gate_applies(principal: Principal) -> bool:
+    return bool(
+        config.accounts_are_configured()
+        and principal.kind == "anonymous"
+        and not principal.id.startswith("local-dev:")
+    )
+
+
+def _login_required() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Please sign in with your e-mail to continue. It is free and takes a minute.",
+        headers={"X-SD-Reason": "login_required"},
+    )
+
+
+def _premium_required(what: str = "This") -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_402_PAYMENT_REQUIRED,
+        detail=f"{what} is part of the paid unlock. One payment opens it.",
+        headers={"X-SD-Reason": "premium_required"},
+    )
+
+
+async def _member_principal(request: Request) -> Optional[Principal]:
+    user = await run_in_threadpool(accounts.user_from_request, request)
+
+    if user is None:
+        return None
+
+    return Principal(
+        id=f"user:{int(user['user_id'])}",
+        kind="member",
+        plan_id=plans.MEMBER.id,
+        email=user.get("email"),
+        claims={"user_id": str(int(user["user_id"]))},
+    )
+
+
+async def enforce_account_access(
+    request: Request,
+    principal: Principal = Depends(get_principal),
+) -> Principal:
+    """
+    Kundli (the chart): a verified account gets the chart a free account may see; a pass,
+    a business key and same-machine development are unaffected.
+    """
+
+    if not _accounts_gate_applies(principal):
+        return principal
+
+    member = await _member_principal(request)
+
+    if member is None:
+        raise _login_required()
+
+    return member
+
+
+async def enforce_horoscope_access(
+    request: Request,
+    principal: Principal = Depends(get_principal),
+) -> Principal:
+    """
+    Horoscopes: a verified account (daily and monthly only, a daily cap because each one
+    uses the language model). Anyone else is metered as before.
+    """
+
+    if not _accounts_gate_applies(principal):
+        return await enforce_quota(principal)
+
+    member = await _member_principal(request)
+
+    if member is None:
+        raise _login_required()
+
+    cap = config.MEMBER_HOROSCOPES_PER_DAY
+
+    if store.usage_today_endpoint(member.id, "/api/horoscope") >= cap:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(f"You have asked for {cap} horoscopes today. The limit resets at midnight UTC."),
+            headers={"X-SD-Reason": "horoscope_daily_limit"},
+        )
+
+    return member
+
+
+def require_free_horoscope_period(principal: Principal, period: str) -> None:
+    """A free account may not ask for the yearly horoscope (that one is paid)."""
+
+    if principal.kind == "member" and (period or "").strip().lower() not in plans.FREE_HOROSCOPE_PERIODS:
+        raise _premium_required("The yearly horoscope")
+
+
+async def enforce_premium_access(
+    request: Request,
+    principal: Principal = Depends(get_principal),
+) -> Principal:
+    """
+    A paid feature (compatibility matching, the chat agent). Needs a pass; a verified account
+    without one is told it is part of the paid unlock, a visitor without one is asked to sign in.
+    """
+
+    if principal.kind == "pass":
+        await check_pass(principal, for_report=False)    # a used-up report does not end the pass
+
+    if _accounts_gate_applies(principal):
+        if await _member_principal(request) is None:
+            raise _login_required()
+
+        raise _premium_required()
+
+    return principal
+
+
+async def require_account_to_pay(request: Request) -> None:
+    """
+    Starting a payment needs a verified account when accounts are on, so every payment belongs
+    to an e-mail address that has been checked. With accounts off nothing changes.
+    """
+
+    if not config.accounts_are_configured():
+        return
+
+    if await _member_principal(request) is None:
+        raise _login_required()
+
+
+async def enforce_chat_access(
+    request: Request,
+    principal: Principal = Depends(get_principal),
+) -> Principal:
+    """The chat endpoint: paid first, then its own daily allowance."""
+
+    principal = await enforce_premium_access(request, principal)
+    return await enforce_chat_quota(principal)
+
+
 async def enforce_report_access(
     request: Request,
     principal: Principal = Depends(get_principal),
@@ -293,29 +446,15 @@ async def enforce_report_access(
     one complete report.
     """
 
-    if (
-        config.accounts_are_configured()
-        and principal.kind == "anonymous"
-        and not principal.id.startswith("local-dev:")
-    ):
+    if _accounts_gate_applies(principal):
         await limit_report(request)
 
-        user = await run_in_threadpool(accounts.user_from_request, request)
+        member = await _member_principal(request)
 
-        if user is not None:
-            return Principal(
-                id=f"user:{int(user['user_id'])}",
-                kind="member",
-                plan_id=plans.MEMBER.id,
-                email=user.get("email"),
-                claims={"user_id": str(int(user["user_id"]))},
-            )
+        if member is None:
+            raise _login_required()              # no free reading without a verified account
 
-        return Principal(
-            id=principal.id,                     # the network address, as for any visitor
-            kind="guest",
-            plan_id=plans.GUEST.id,
-        )
+        return member
 
     if (
         config.REQUIRE_PAYMENT_FOR_REPORT

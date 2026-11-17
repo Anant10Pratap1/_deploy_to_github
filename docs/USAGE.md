@@ -4,58 +4,27 @@ Needs sign-in to be switched on (see `docs/ACCOUNTS.md`) and `docs/supabase_stag
 SQL editor, after `docs/supabase_stage3.sql`. It only adds things; running it again is safe. With sign-in off the report
 endpoint behaves exactly as before.
 
-## The rules
+## The rules (Stage 3, Loop 5 - replaces the Loop 4 table)
+
+Everything starts with a verified e-mail account. With accounts on, a visitor who is not signed in gets no free
+reading, Kundli, horoscope or chat: the server answers 401 with `X-SD-Reason: login_required`.
 
 | Who | What they get |
 |---|---|
-| Signed in (verified e-mail) | `SD_FREE_REPORTS` complete reports (default **4**), counted in the database per account |
-| Not signed in (guest) | `SD_GUEST_REPORTS` preview (default **1**): the first three sections plus the kundli. The other eleven sections are **never written**, so they are not in the response to find |
-| Holds a paid pass (Razorpay) | Unchanged: one complete report per payment. The pass is the paid upgrade after the free reports |
+| Signed in (verified e-mail), no payment | Their **Kundli** (`/api/chart`, cut to `plans.GUEST_CHART_KEYS`), **today's and this month's horoscope** (`SD_MEMBER_HOROSCOPES_PER_DAY`, default 10), and **`SD_FREE_REPORTS` free readings (default 3)** each showing only the three free sections. The other sections are **never written**, so they are not in the response to find |
+| Signed in, holds a paid pass | The paid unlock: complete reading (one per payment), full chart data, compatibility matching, yearly horoscope, chat |
+| Not signed in | Nothing free; asked to sign in. A payment cannot be started either (`/api/pay/order` needs a session) |
 | Business API key / same-machine development | Unchanged |
 
-Order of precedence for a request: pass, then signed-in member, then guest.
+Locked features answer 402 with `X-SD-Reason: premium_required` (yearly horoscope, compatibility, chat) or
+`free_reports_used` (a fourth reading). The pages show those as blurred placeholder blocks with an unlock button; the
+blur is presentation only - there is no locked content in the response.
 
-## How a report is counted
-
-1. **Before** the report is written, one database call takes a place under a lock. Parallel requests cannot take more
-   places than exist (tested: 12 parallel requests for an account with 4 places get exactly 4).
-2. A complete, delivered reading **keeps** the place. A failure, a busy server, a chart without a written reading, or a
-   partial reading **gives it back**. A refund never undoes a delivered report.
-3. A reservation that is never finished (the server restarted mid-report) stops counting after `SD_USAGE_HOLD_SECONDS`
-   (default 900), so a crash can never use up someone's report.
-4. A retry of the **same request** (the page sends an `Idempotency-Key` with each submission) never takes a second
-   place. A retry of a request that already finished is answered 409; it does not replay the report.
-5. The counter is in the database, not the browser. Clearing cookies, a new device, or signing out and in changes
-   nothing for an account. One mailbox is one account (Gmail dots, `+tags` and googlemail are folded together).
-
-## Guests, and what this cannot prevent
-
-A guest is recognised by an HttpOnly cookie (`sd_guest`, stored only as a keyed hash). Cookies can be cleared, so a
-network address may also start at most `SD_GUEST_IP_DAILY` (default 5, 0 = off) guest previews a day. That number is
-deliberately more than one: many real visitors share an address (colleges, mobile carriers). Someone who clears cookies
-**and** changes network can get another preview. That costs three sections of model time; it does not give away the
-paid part. If it is abused, lower `SD_GUEST_IP_DAILY`.
-
-## What a guest response contains
-
-The guest plan (`plans.GUEST`) asks the model for three sections only, skips the rule-based deep analysis, is not
-registered for the chat agent, and returns the calculated chart through an **allow-list** (`plans.GUEST_CHART_KEYS`):
-positions, houses, ascendant and the kundli. A key added to the chart later stays out of a guest response until someone
-lists it. The response also carries `access`: the counter, `locked_sections` (names only) and `signup_required`.
-
-## Answers the report endpoint gives
-
-| Status | Header `X-SD-Reason` | Meaning |
-|---|---|---|
-| 402 | `free_reports_used` | A member used all their free reports; the page offers the Razorpay pass if it is switched on |
-| 403 | `guest_preview_used` | The guest preview is used; the page invites sign-up |
-| 429 | `guest_network_limit` | Too many guest previews from this network today |
-| 409 | `duplicate_request` | The same request key was already used |
-| 503 | none | The allowance could not be checked; nothing was used |
+The pass is a signed token kept in the buyer's browser for `SD_PASS_HOURS` (24); it is not stored against the account.
 
 ## Settings
 
-`SD_FREE_REPORTS` (4), `SD_GUEST_REPORTS` (1), `SD_GUEST_IP_DAILY` (5), `SD_USAGE_HOLD_SECONDS` (900). Values outside
+`SD_FREE_REPORTS` (3), `SD_MEMBER_HOROSCOPES_PER_DAY` (10), `SD_GUEST_REPORTS` / `SD_GUEST_IP_DAILY` (left from Loop 4, unused while accounts are on), `SD_USAGE_HOLD_SECONDS` (900). Values outside
 their allowed range fall back to the default.
 
 ## Account page

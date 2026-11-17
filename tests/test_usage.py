@@ -651,13 +651,43 @@ class GuestPreview(TL.ReportHarness):
         markdown = self.run_plan(plans.GUEST.id)["report_markdown"]
 
         self.assertIn("/login", markdown)
-        self.assertIn("four complete reports", markdown)
+        self.assertIn("three free readings", markdown)
         self.assertNotIn("/pricing.html", markdown)
         self.assertNotIn("/month", markdown)
         self.assertNotIn("nothing about it is a preview", markdown)
 
-    def test_a_member_still_gets_every_section_and_the_whole_chart(self):
+    def test_a_free_member_gets_only_the_three_free_sections_and_nothing_locked_is_sent(self):
         result = self.run_plan(plans.MEMBER.id)
+        asked = [t for m in self.seen for _, t in TL.asked_sections(m)]
+
+        self.assertEqual(sorted(asked), sorted(plans.FREE_SECTIONS))
+        self.assertEqual(result["sections"], plans.FREE_SECTIONS)
+        self.assertEqual(set(result["chart"]), {"chart_id", "meta", "birth_profile", "ayanamsa",
+                                                "ascendant", "planets", "houses", "kundli"})
+        flat = repr(result["chart"]) + result["report_markdown"]
+        for secret in ("secret-dasha", "secret-yoga", "secret-technical"):
+            self.assertNotIn(secret, flat)
+
+        prompt = "\n".join(m[1].content for m in self.seen)
+        self.assertNotIn("DEEP", prompt)
+        self.assertEqual(self.registered, [])                  # not indexed for the chat agent
+
+        for locked in plans.ALL_SECTIONS[3:]:
+            self.assertNotIn(f". {locked}\n", result["report_markdown"])
+
+    def test_the_free_member_notice_points_to_the_paid_unlock_not_to_sign_up(self):
+        markdown = self.run_plan(plans.MEMBER.id)["report_markdown"]
+
+        self.assertIn("#unlock", markdown)
+        self.assertIn("UPI ID", markdown)
+        self.assertIn("QR", markdown)
+        self.assertNotIn("/login", markdown)
+        self.assertNotIn("/month", markdown)
+        for locked in plans.ALL_SECTIONS[3:]:                  # named, so the page can show them locked
+            self.assertIn(f"- {locked}", markdown)
+
+    def test_a_paid_pass_still_gets_every_section_and_the_whole_chart(self):
+        result = self.run_plan("single_report")
         asked = [t for m in self.seen for _, t in TL.asked_sections(m)]
 
         self.assertEqual(sorted(asked), sorted(plans.ALL_SECTIONS))
@@ -665,16 +695,18 @@ class GuestPreview(TL.ReportHarness):
         self.assertIn("deep", result["chart"])
         self.assertIn("secret-dasha", repr(result["chart"]))
         self.assertIn("DEEP", "\n".join(m[1].content for m in self.seen))
-        self.assertEqual(len(self.registered), 1)
-        self.assertNotIn("/login", result["report_markdown"])
+        self.assertNotIn("#unlock", result["report_markdown"])
 
     def test_the_plans_are_what_the_endpoint_relies_on(self):
         self.assertEqual(plans.get("guest_preview").sections, plans.FREE_SECTIONS)
         self.assertFalse(plans.GUEST.deep_analysis)
         self.assertFalse(plans.GUEST.technical_chart)
-        self.assertTrue(plans.MEMBER.deep_analysis)
-        self.assertEqual(plans.MEMBER.sections, plans.ALL_SECTIONS)
-        self.assertTrue(plans.GUEST.deep_analysis is False and plans.get("single_report").deep_analysis)
+        self.assertFalse(plans.MEMBER.deep_analysis)
+        self.assertFalse(plans.MEMBER.technical_chart)
+        self.assertEqual(plans.MEMBER.sections, plans.FREE_SECTIONS)
+        self.assertEqual(plans.FREE_HOROSCOPE_PERIODS, ("daily", "monthly"))
+        self.assertTrue(plans.get("single_report").deep_analysis)
+        self.assertEqual(plans.get("single_report").sections, plans.ALL_SECTIONS)
         for key in ("deep", "dasha", "yogas", "technical", "numerology", "timing"):
             self.assertNotIn(key, plans.GUEST_CHART_KEYS)
 
@@ -684,14 +716,16 @@ class GuestPreview(TL.ReportHarness):
 # ======================================================================
 
 class UsageSettings(unittest.TestCase):
-    def test_the_defaults_are_four_one_five_and_fifteen_minutes(self):
+    def test_the_defaults_are_three_one_five_and_fifteen_minutes(self):
         env = {k: os.environ.pop(k) for k in ("SD_FREE_REPORTS", "SD_GUEST_REPORTS", "SD_GUEST_IP_DAILY",
-                                              "SD_USAGE_HOLD_SECONDS") if k in os.environ}
+                                              "SD_USAGE_HOLD_SECONDS", "SD_MEMBER_HOROSCOPES_PER_DAY")
+               if k in os.environ}
         try:
             import importlib
             importlib.reload(config)
             self.assertEqual((config.FREE_REPORTS_PER_USER, config.GUEST_REPORTS,
-                              config.GUEST_IP_DAILY_LIMIT, config.USAGE_HOLD_SECONDS), (4, 1, 5, 900))
+                              config.GUEST_IP_DAILY_LIMIT, config.USAGE_HOLD_SECONDS), (3, 1, 5, 900))
+            self.assertEqual(config.MEMBER_HOROSCOPES_PER_DAY, 10)
         finally:
             os.environ.update(env)
             import importlib
@@ -706,7 +740,7 @@ class UsageSettings(unittest.TestCase):
         try:
             importlib.reload(config)
             self.assertEqual((config.FREE_REPORTS_PER_USER, config.GUEST_REPORTS,
-                              config.GUEST_IP_DAILY_LIMIT, config.USAGE_HOLD_SECONDS), (4, 1, 5, 900))
+                              config.GUEST_IP_DAILY_LIMIT, config.USAGE_HOLD_SECONDS), (3, 1, 5, 900))
         finally:
             for k, v in saved.items():
                 if v is None:
@@ -714,6 +748,71 @@ class UsageSettings(unittest.TestCase):
                 else:
                     os.environ[k] = v
             importlib.reload(config)
+
+
+# ======================================================================
+# Who may use what: static checks of the wiring (these run without FastAPI)
+# ======================================================================
+
+class GatingWiring(unittest.TestCase):
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    api = open(os.path.join(root, "api.py"), encoding="utf-8").read()
+    deps = open(os.path.join(root, "deps.py"), encoding="utf-8").read()
+
+    def route(self, decl):
+        start = self.api.index(decl)
+        return self.api[start:start + 700]
+
+    def test_every_free_and_paid_feature_has_its_gate(self):
+        self.assertIn("enforce_account_access", self.route('@app.post("/api/chart"'))
+        self.assertIn("enforce_premium_access", self.route('@app.post("/api/guna-milan"'))
+        self.assertIn("enforce_horoscope_access", self.route('@app.post("/api/horoscope"'))
+        self.assertIn("require_free_horoscope_period", self.route('@app.post("/api/horoscope"'))
+        self.assertIn("enforce_chat_access", self.route('@app.post("/chat"'))
+
+    def test_an_anonymous_report_request_is_refused_not_given_a_guest_preview(self):
+        body = self.deps[self.deps.index("async def enforce_report_access"):]
+        body = body[:body.index("# QUOTA")]
+        self.assertIn("raise _login_required()", body)
+        self.assertNotIn("plans.GUEST.id", body)
+        self.assertNotIn('kind="guest"', body)
+
+    def test_the_gate_is_off_without_accounts_a_pass_a_key_or_local_development(self):
+        gate = self.deps[self.deps.index("def _accounts_gate_applies"):]
+        gate = gate[:gate.index("def _login_required")]
+        for needle in ("accounts_are_configured()", 'principal.kind == "anonymous"', 'startswith("local-dev:")'):
+            self.assertIn(needle, gate)
+
+    def test_the_two_reasons_are_the_ones_the_pages_listen_for(self):
+        self.assertIn('"X-SD-Reason": "login_required"', self.deps)
+        self.assertIn('"X-SD-Reason": "premium_required"', self.deps)
+        self.assertIn("HTTP_401_UNAUTHORIZED", self.deps[self.deps.index("def _login_required"):][:300])
+        self.assertIn("HTTP_402_PAYMENT_REQUIRED", self.deps[self.deps.index("def _premium_required"):][:300])
+
+    def test_a_free_chart_is_cut_to_the_allow_list_and_names_what_is_locked(self):
+        body = self.route('@app.post("/api/chart"')
+        self.assertIn("plans.GUEST_CHART_KEYS", self.api[self.api.index('@app.post("/api/chart"'):][:1400])
+        self.assertIn("locked_features", self.api[self.api.index('@app.post("/api/chart"'):][:1400])
+        self.assertTrue(body)
+
+    def test_the_free_horoscope_periods_and_daily_cap_are_enforced_in_deps(self):
+        self.assertIn("plans.FREE_HOROSCOPE_PERIODS", self.deps)
+        self.assertIn("MEMBER_HOROSCOPES_PER_DAY", self.deps)
+        self.assertIn("usage_today_endpoint", self.deps)
+
+    pay = open(os.path.join(root, "pay_routes.py"), encoding="utf-8").read()
+
+    def test_starting_a_payment_needs_a_verified_account_when_accounts_are_on(self):
+        decl = self.pay[self.pay.index('@router.post("/api/pay/order"'):][:260]
+        self.assertIn("require_account_to_pay", decl)
+        body = self.deps[self.deps.index("async def require_account_to_pay"):][:700]
+        self.assertIn("accounts_are_configured()", body)
+        self.assertIn("raise _login_required()", body)
+
+    def test_payment_is_not_asked_before_sign_in_when_accounts_are_on(self):
+        cfg = self.pay[self.pay.index("def pay_config"):][:900]
+        self.assertIn("not accounts_on", cfg)
+        self.assertIn('"accounts": accounts_on', cfg)
 
 
 # ======================================================================
@@ -745,7 +844,7 @@ class Routes(TA.Configured):
 
         def fake_run(details, principal, endpoint):
             self.calls.append(principal.plan_id)
-            sections = plans.GUEST.sections if principal.kind == "guest" else plans.ALL_SECTIONS
+            sections = principal.plan.sections
             return {"report_markdown": "# r", "chart": {"chart_id": "c"}, "plan": principal.plan_id,
                     "sections": list(sections), "model": "m1", "language": "en",
                     "reading_complete": True, "missing_sections": [], "usage": None}
@@ -769,42 +868,88 @@ class Routes(TA.Configured):
         headers = {"Idempotency-Key": key} if key else {}
         return self.client.post("/api/report", json=self.body, headers=headers)
 
-    def test_a_member_gets_four_complete_reports_and_then_a_402(self):
+    def test_a_member_gets_three_free_readings_of_three_sections_and_then_a_402(self):
         self.signed_in()
-        for n in range(1, 5):
+        config.FREE_REPORTS_PER_USER = 3
+        for n in range(1, 4):
             reply = self.post(f"member-report-{n:02d}")
             self.assertEqual(reply.status_code, 200, reply.text)
-            self.assertEqual(reply.json()["access"]["used"], n)
-            self.assertEqual(reply.json()["sections"], plans.ALL_SECTIONS)
+            data = reply.json()
+            self.assertEqual(data["access"]["used"], n)
+            self.assertEqual(data["sections"], plans.FREE_SECTIONS)
+            self.assertEqual(data["access"]["locked_sections"], plans.ALL_SECTIONS[3:])
+            self.assertTrue(data["access"]["unlock_required"])
+            self.assertFalse(data["access"]["signup_required"])
 
-        reply = self.post("member-report-05")
+        reply = self.post("member-report-04")
         self.assertEqual(reply.status_code, 402)
         self.assertEqual(reply.headers["x-sd-reason"], "free_reports_used")
 
-    def test_a_guest_gets_one_preview_with_the_locked_sections_named_and_nothing_else(self):
+    def test_a_visitor_without_an_account_is_asked_to_sign_in_and_gets_no_reading(self):
         reply = self.post("guest-report-01")
-        self.assertEqual(reply.status_code, 200, reply.text)
-        data = reply.json()
+        self.assertEqual(reply.status_code, 401)
+        self.assertEqual(reply.headers["x-sd-reason"], "login_required")
+        self.assertEqual(self.calls, [])                        # the model was never called
+        self.assertNotIn("set-cookie", reply.headers)           # and no guest cookie is handed out
 
-        self.assertEqual(data["plan"], "guest_preview")
-        self.assertEqual(data["sections"], plans.FREE_SECTIONS)
-        self.assertEqual(data["access"]["locked_sections"], plans.ALL_SECTIONS[3:])
-        self.assertTrue(data["access"]["signup_required"])
+    # Kundli, horoscopes, compatibility, chat ------------------------------
+    chart_body = {"name": "Asha", "date_of_birth": "14-03-1995", "birth_time": "3:10 PM", "birth_place": "Delhi"}
 
-        cookie = reply.headers["set-cookie"]
-        self.assertIn("sd_guest=", cookie)
-        self.assertIn("HttpOnly", cookie)
-        self.assertIn("Secure", cookie)
+    def fake_chart(self):
+        full = {"chart_id": "c1", "meta": {}, "birth_profile": {}, "ayanamsa": 1, "ascendant": {},
+                "planets": {}, "houses": [], "kundli": {}, "dasha": {"x": "secret-dasha"},
+                "yogas": ["secret-yoga"], "numerology": {"n": 1}, "deep": {"x": 1}}
+        import astro_service
+        self._astro_real = astro_service.compute_chart
+        astro_service.compute_chart = lambda *a, **k: dict(full)
+        self.addCleanup(setattr, astro_service, "compute_chart", self._astro_real)
 
-        again = self.post("guest-report-02")
-        self.assertEqual(again.status_code, 403)
-        self.assertEqual(again.headers["x-sd-reason"], "guest_preview_used")
+    def test_the_kundli_needs_an_account_and_a_member_gets_only_the_free_part(self):
+        self.fake_chart()
+        reply = self.client.post("/api/chart", json=self.chart_body)
+        self.assertEqual((reply.status_code, reply.headers["x-sd-reason"]), (401, "login_required"))
 
-    def test_signing_in_after_the_guest_preview_unlocks_the_full_allowance(self):
-        self.assertEqual(self.post("guest-report-01").status_code, 200)
         self.signed_in()
-        self.client.cookies.delete("sd_guest")
-        self.assertEqual(self.post("member-report-01").json()["sections"], plans.ALL_SECTIONS)
+        data = self.client.post("/api/chart", json=self.chart_body).json()
+        self.assertIn("kundli", data)
+        for secret in ("dasha", "yogas", "numerology", "deep"):
+            self.assertNotIn(secret, data)
+        self.assertEqual(data["access"]["kind"], "member")
+        self.assertIn("dasha", data["access"]["locked_features"])
+
+    def test_compatibility_and_chat_are_paid_features(self):
+        pair = {"groom": self.chart_body, "bride": self.chart_body}
+        chat = {"message": "hello", "history": [], "language": "en"}
+
+        for url, body in (("/api/guna-milan", pair), ("/chat", chat)):
+            anonymous = self.client.post(url, json=body)
+            self.assertEqual((anonymous.status_code, anonymous.headers["x-sd-reason"]), (401, "login_required"), url)
+
+        self.signed_in()
+        for url, body in (("/api/guna-milan", pair), ("/chat", chat)):
+            member = self.client.post(url, json=body)
+            self.assertEqual((member.status_code, member.headers["x-sd-reason"]), (402, "premium_required"), url)
+
+    def test_the_yearly_horoscope_is_paid_but_daily_and_monthly_are_free(self):
+        self.signed_in()
+        seen = []
+        self._real_horoscope = self.api._run_horoscope
+        self.api._run_horoscope = lambda request, principal, endpoint: (
+            seen.append(request.period) or {"horoscope_markdown": "# h", "chart": {}, "horoscope": {},
+                                            "period": request.period, "model": "m1"})
+        self.addCleanup(setattr, self.api, "_run_horoscope", self._real_horoscope)
+
+        for period in ("daily", "monthly"):
+            self.assertEqual(self.client.post("/api/horoscope", json={**self.chart_body, "period": period}).status_code,
+                             200, period)
+
+        yearly = self.client.post("/api/horoscope", json={**self.chart_body, "period": "yearly"})
+        self.assertEqual((yearly.status_code, yearly.headers["x-sd-reason"]), (402, "premium_required"))
+        self.assertEqual(seen, ["daily", "monthly"])
+
+    def test_a_horoscope_needs_an_account_when_accounts_are_on(self):
+        reply = self.client.post("/api/horoscope", json={**self.chart_body, "period": "daily"})
+        self.assertEqual((reply.status_code, reply.headers["x-sd-reason"]), (401, "login_required"))
 
     def test_the_same_retry_key_never_takes_a_second_place(self):
         self.signed_in()
@@ -834,6 +979,14 @@ class Routes(TA.Configured):
         self.assertFalse(config.accounts_are_configured())
         reply = self.post("legacy-request-1")
         self.assertNotIn("access", reply.json() if reply.status_code == 200 else {})
+
+    def test_payment_cannot_be_started_without_signing_in_and_the_page_is_told_accounts_are_on(self):
+        reply = self.client.post("/api/pay/order", json={})
+        self.assertEqual((reply.status_code, reply.headers["x-sd-reason"]), (401, "login_required"))
+
+        info = self.client.get("/api/pay/config").json()
+        self.assertTrue(info["accounts"])
+        self.assertFalse(info["required"])      # the free allowance comes first
 
 
 if __name__ == "__main__":

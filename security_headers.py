@@ -113,4 +113,9 @@ def headers_for(content_type: str, *, page_csp: str, public: bool,
         h["Content-Security-Policy"] = API_CSP
     if public:
         h["Strict-Transport-Security"] = HSTS
+    if path.startswith("/static/"):
+        # The site's own scripts and styles change with every release. "no-cache" lets a
+        # browser keep a copy but check it (ETag) before using it, so a visitor never runs
+        # a page against an old script that lacks what the new page calls.
+        h["Cache-Control"] = "no-cache"
     return h

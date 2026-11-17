@@ -227,9 +227,35 @@ def _guest_notice(plan: plans.Plan, locked: List[str]) -> str:
     lines += [
         "",
         "**Create a free account** (a code sent to your e-mail, no password) to read every "
-        "section and get four complete reports.",
+        "section and get three free readings.",
         "",
         "[Create a free account](/login)",
+    ]
+
+    return "\n".join(lines)
+
+
+def _member_notice(plan: plans.Plan, locked: List[str]) -> str:
+    """A signed-in member's free reading: names what is locked, says how to unlock it."""
+
+    lines = [
+        "---",
+        "",
+        "## The rest of your reading",
+        "",
+        f"Your free account shows {len(plan.sections)} of {len(plans.ALL_SECTIONS)} sections. "
+        "The others have not been written yet and are locked:",
+        "",
+    ]
+
+    lines += [f"- {name}" for name in locked]
+
+    lines += [
+        "",
+        "**Unlock the complete reading** with one payment: every section, the full chart data and "
+        "the dasha timeline. UPI (UPI ID or scanning a QR code), cards and netbanking are accepted.",
+        "",
+        "[Unlock the complete reading](#unlock)",
     ]
 
     return "\n".join(lines)
@@ -239,6 +265,9 @@ def _upgrade_notice(plan: plans.Plan, locked: List[str]) -> str:
 
     if plan.id == plans.GUEST.id:
         return _guest_notice(plan, locked)
+
+    if plan.id == plans.MEMBER.id:
+        return _member_notice(plan, locked)
 
     pro = plans.PRO
 

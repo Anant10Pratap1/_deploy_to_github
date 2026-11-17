@@ -715,6 +715,22 @@ def usage_today(identity: str, exclude_chat: bool = False) -> int:
     return int(row["n"]) + _durable_usage(identity, day, False if exclude_chat else None)
 
 
+def usage_today_endpoint(identity: str, endpoint: str) -> int:
+    """Successful calls to one endpoint by this identity since midnight UTC (local file only)."""
+
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT COUNT(*) AS n FROM usage "
+            "WHERE identity = ? AND ok = 1 AND endpoint = ? "
+            "AND created_at >= ? AND created_at < ?",
+            (identity, endpoint, *_prefix_range(day)),
+        ).fetchone()
+
+    return int(row["n"])
+
+
 def chat_usage_today(identity: str) -> int:
     """
     Successful /chat calls by this identity since midnight UTC.

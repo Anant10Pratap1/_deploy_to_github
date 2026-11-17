@@ -76,6 +76,16 @@
       return !!config.enabled;
     },
 
+    // Are accounts on? Then the free features need a sign-in and the rest is locked until a payment.
+    accountsOn: function () {
+      return !!config.accounts;
+    },
+
+    // Does this browser hold a pass that unlocks the paid features?
+    unlocked: function () {
+      return !!SD.getPass();
+    },
+
     mustPay: function () {
       return !!(config.enabled && config.required && !SD.getPass());
     },

@@ -100,6 +100,26 @@ class QuotaQueries(StoreCase):
             self.assertFalse(lo <= ts < hi, ts)
 
 
+class EndpointDailyCount(StoreCase):
+    """store.usage_today_endpoint: the free-horoscope daily cap counts only that endpoint, today, ok rows."""
+
+    def test_counts_only_this_identity_endpoint_and_day_and_successes(self):
+        now = datetime.now(timezone.utc)
+        today = now.isoformat()
+        yesterday = (now - timedelta(days=1)).isoformat()
+
+        self.insert_usage("user:7", today, endpoint="/api/horoscope")
+        self.insert_usage("user:7", today, endpoint="/api/horoscope")
+        self.insert_usage("user:7", today, endpoint="/api/horoscope", ok=0)     # a failure is not counted
+        self.insert_usage("user:7", today, endpoint="/api/report")              # another endpoint
+        self.insert_usage("user:7", yesterday, endpoint="/api/horoscope")       # another day
+        self.insert_usage("user:8", today, endpoint="/api/horoscope")           # another person
+
+        self.assertEqual(store.usage_today_endpoint("user:7", "/api/horoscope"), 2)
+        self.assertEqual(store.usage_today_endpoint("user:7", "/api/report"), 1)
+        self.assertEqual(store.usage_today_endpoint("user:9", "/api/horoscope"), 0)
+
+
 class Backup(StoreCase):
     def test_backup_is_a_complete_consistent_copy(self):
         for i in range(50):
