@@ -71,7 +71,10 @@ class CspPolicy(unittest.TestCase):
         self.assertEqual(self.d["object-src"], ["'none'"])
         self.assertEqual(self.d["base-uri"], ["'none'"])
         self.assertEqual(self.d["frame-ancestors"], ["'none'"])
-        self.assertEqual(self.d["connect-src"], ["'self'"])
+        # This site, plus Razorpay's checkout (card, netbanking, UPI ID and UPI QR code).
+        self.assertEqual(self.d["connect-src"], ["'self'", "https://api.razorpay.com", "https://lumberjack.razorpay.com"])
+        self.assertEqual(self.d["frame-src"], ["https://api.razorpay.com", "https://checkout.razorpay.com"])
+        self.assertIn("https://checkout.razorpay.com", self.d["script-src"])
         # Only this site, plus Razorpay's hosted checkout for the "Pay" button.
         self.assertEqual(self.d["form-action"], ["'self'", "https://api.razorpay.com"])
         self.assertEqual(self.d["default-src"], ["'self'"])

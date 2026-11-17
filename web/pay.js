@@ -126,10 +126,13 @@
     },
 
     // Shows the price and a Pay button in place of the status line.
-    offer: function (statusEl, values, note) {
+    //   onPaid: called once the payment is confirmed and the pass is saved (the page then starts
+    //   the report). Without it, or if Razorpay's window cannot load, the customer is sent to
+    //   Razorpay's own page and comes back with the pass (handleReturn).
+    offer: function (statusEl, values, note, onPaid) {
       var price = config.price_inr ? "₹" + config.price_inr : "a small fee";
       SD.say(statusEl, "info", (note ? note + " " : "") + "A report is " + price + ". Pay securely with Razorpay " +
-        "(UPI, cards, netbanking) and your report appears right after.");
+        "(UPI ID or scan a QR code, cards, netbanking) and your report appears right after.");
 
       var button = document.createElement("button");
       button.type = "button";
@@ -144,20 +147,14 @@
 
       button.addEventListener("click", function () {
         button.disabled = true;
-        save(values);
+
         SD.post("/api/pay/order", {}, null, 30000).then(function (order) {
-          var form = document.createElement("form");
-          form.method = "POST";
-          form.action = order.action;
-          Object.keys(order.fields).forEach(function (name) {
-            var input = document.createElement("input");
-            input.type = "hidden";
-            input.name = name;
-            input.value = order.fields[name];
-            form.appendChild(input);
-          });
-          document.body.appendChild(form);
-          form.submit();
+          if (typeof onPaid === "function") {
+            return loadCheckout().then(function (Razorpay) {
+              openWindow(Razorpay, order, statusEl, button, onPaid);
+            }, function () { redirectToRazorpay(order, values); });
+          }
+          redirectToRazorpay(order, values);
         }).catch(function (error) {
           button.disabled = false;
           SD.say(statusEl, "err", error.message);
@@ -165,6 +162,83 @@
       });
     }
   };
+
+  // Razorpay's checkout script (allowed by the site's content policy). Loaded only when
+  // someone is about to pay.
+  var CHECKOUT_SRC = "https://checkout.razorpay.com/v1/checkout.js";
+  var checkoutLoading = null;
+
+  function loadCheckout() {
+    if (global.Razorpay) { return Promise.resolve(global.Razorpay); }
+    if (checkoutLoading) { return checkoutLoading; }
+
+    checkoutLoading = new Promise(function (resolve, reject) {
+      var tag = document.createElement("script");
+      tag.src = CHECKOUT_SRC;
+      tag.async = true;
+      tag.onload = function () { global.Razorpay ? resolve(global.Razorpay) : reject(new Error("no checkout")); };
+      tag.onerror = function () { checkoutLoading = null; reject(new Error("checkout did not load")); };
+      document.head.appendChild(tag);
+    });
+
+    return checkoutLoading;
+  }
+
+  // The payment window: UPI (UPI ID, or scan a QR code on a computer; UPI apps on a phone),
+  // cards and netbanking. The order and its price were made by the server.
+  function openWindow(Razorpay, order, statusEl, button, onPaid) {
+    var fields = order.fields || {};
+
+    var checkout = new Razorpay({
+      key: fields.key_id,
+      order_id: fields.order_id,
+      name: fields.name || "Sanatan Drishti",
+      description: fields.description || "One complete Vedic astrology report",
+      theme: { color: "#4a0f1f" },
+      handler: function (reply) {
+        SD.busy(statusEl, "Payment received — confirming it with the bank…");
+        var proof = [reply.razorpay_order_id, reply.razorpay_payment_id, reply.razorpay_signature].join(".");
+
+        settle(proof, 12).then(function (ok) {
+          if (ok) { onPaid(); return; }
+          SD.say(statusEl, "err", "We could not confirm your payment yet. If money was taken it is " +
+            "safe: please wait a few minutes and reload this page, or contact us with your payment id.");
+        });
+      },
+      modal: {
+        ondismiss: function () {
+          button.disabled = false;
+        }
+      }
+    });
+
+    checkout.on("payment.failed", function (failure) {
+      var reason = failure && failure.error && failure.error.description;
+      button.disabled = false;
+      SD.say(statusEl, "err", "The payment did not go through" + (reason ? " (" + reason + ")" : "") +
+        ". Nothing was charged. You can try again.");
+    });
+
+    checkout.open();
+  }
+
+  // Fallback: Razorpay's own page (card, netbanking, UPI ID). The customer returns with the pass.
+  function redirectToRazorpay(order, values) {
+    save(values);
+
+    var form = document.createElement("form");
+    form.method = "POST";
+    form.action = order.action;
+    Object.keys(order.fields).forEach(function (name) {
+      var input = document.createElement("input");
+      input.type = "hidden";
+      input.name = name;
+      input.value = order.fields[name];
+      form.appendChild(input);
+    });
+    document.body.appendChild(form);
+    form.submit();
+  }
 
   global.SDPay = SDPay;
 })(window);

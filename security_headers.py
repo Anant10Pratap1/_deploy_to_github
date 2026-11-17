@@ -69,19 +69,26 @@ def collect_hashes(web_dir: Path) -> List[str]:
     return hashes
 
 
+RAZORPAY_SCRIPT = "https://checkout.razorpay.com"
+RAZORPAY_API = "https://api.razorpay.com"
+
+
 def build_csp(script_hashes: Iterable[str] = ()) -> str:
-    scripts = " ".join(["'self'", *script_hashes])
+    scripts = " ".join(["'self'", RAZORPAY_SCRIPT, *script_hashes])
     directives = [
         "default-src 'self'",
         f"script-src {scripts}",
         "script-src-attr 'none'",             # no onclick= style handlers, ever
         "style-src 'self' 'unsafe-inline'",   # style attributes are used; styles cannot run code
-        "img-src 'self' data:",
+        "img-src 'self' data: https://cdn.razorpay.com",
         "font-src 'self' data:",
-        "connect-src 'self'",
+        # Razorpay's checkout (the Pay button) loads its script, shows its payment window in a
+        # frame (card, netbanking, UPI ID and UPI QR code) and reports to its own servers.
+        f"connect-src 'self' {RAZORPAY_API} https://lumberjack.razorpay.com",
+        f"frame-src {RAZORPAY_API} {RAZORPAY_SCRIPT}",
         "object-src 'none'",
         "base-uri 'none'",
-        # The "Pay" button posts to Razorpay's hosted checkout (see passes.py).
+        # The "Pay" button's fallback posts to Razorpay's hosted checkout (see pay.js).
         "form-action 'self' https://api.razorpay.com",
         "frame-ancestors 'none'",
     ]
@@ -95,8 +102,10 @@ BASE_HEADERS: Dict[str, str] = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "strict-origin-when-cross-origin",
-    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
-    "Cross-Origin-Opener-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(self \"https://api.razorpay.com\" \"https://checkout.razorpay.com\"), usb=()",
+    # "same-origin-allow-popups": Razorpay opens a window for some banks and UPI apps and must be
+    # able to talk back to this page; "same-origin" would cut that link.
+    "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
 }
 
 HSTS = "max-age=31536000; includeSubDomains"

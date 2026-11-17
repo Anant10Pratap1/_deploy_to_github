@@ -790,7 +790,7 @@ REPORT_SCRIPTS = """
         SD.say(status, "info", "Payments are not switched on yet. Please try again soon.");
         return;
       }
-      SDPay.offer(status, formValues(), "");
+      SDPay.offer(status, formValues(), "", afterPay);
     });
   }
 
@@ -823,7 +823,7 @@ REPORT_SCRIPTS = """
     // Pay first, when the site is set up that way: the price and Razorpay
     // button replace the report until a payment has been made.
     SDPay.ready.then(function () {
-      if (SDPay.mustPay()) { SDPay.offer(status, formValues()); return; }
+      if (SDPay.mustPay()) { SDPay.offer(status, formValues(), "", afterPay); return; }
       run(payload);
     });
   });
@@ -838,6 +838,18 @@ REPORT_SCRIPTS = """
       minute: document.getElementById("time-minute").value,
       pm: document.getElementById("pm").checked
     };
+  }
+
+  // The payment window closed with a confirmed payment: start the report with what is typed.
+  function afterPay() {
+    var v = formValues();
+
+    if (v.name && v.dob && v.pob) {
+      form.requestSubmit();
+    } else {
+      SD.say(status, "info", "Payment received. Enter your birth details and press the button: " +
+                             "your payment unlocks the complete reading.");
+    }
   }
 
   function putBack(values) {
@@ -905,7 +917,8 @@ REPORT_SCRIPTS = """
           SDPay.ready.then(function () {
             if (SD.getPass() && error.status === 403) { SD.setPass(null); }
             SDPay.offer(status, formValues(),
-                        (error.status === 403 || error.reason === "free_reports_used") ? error.message : "");
+                        (error.status === 403 || error.reason === "free_reports_used") ? error.message : "",
+                        afterPay);
           });
         } else {
           SD.say(status, "err", error.message);

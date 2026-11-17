@@ -130,3 +130,12 @@ locked blocks, daily horoscope works, sign-in link for a visitor, unlock shows t
 the Razorpay test checkout shows both UPI ID and QR (it is Razorpay's page).
 
 **Not deployed.**
+
+### Loop 5 follow-up: UPI ID and QR code
+
+A live test showed Razorpay's old hosted page offers UPI only as "Enter your VPA", with no QR code. The Pay button now
+opens Razorpay's standard checkout window (UPI ID, UPI QR code on a computer or UPI apps on a phone, cards,
+netbanking); if its script cannot load it falls back to the hosted page. `security_headers.py` allows
+`checkout.razorpay.com` (script), `api.razorpay.com` (frame, connect) and `cdn.razorpay.com` (images), lets the payment
+window use the Payment Request API, and `Cross-Origin-Opener-Policy` is now `same-origin-allow-popups` so a bank or UPI
+app window can talk back. Tested with a stubbed Razorpay script; the real window is verified on the live site.
