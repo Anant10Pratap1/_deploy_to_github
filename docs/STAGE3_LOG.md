@@ -56,3 +56,50 @@ Resend credentials that only the owner can create.
 
 **Approval needed before Loop 4:** no new spending. Loop 4 (usage counters, guest) needs only the same Supabase.
 Loop 10 (deploy) needs explicit approval.
+
+## Loop 4 - Free reports: four per account, one preview for guests
+
+**Inspected:** `/api/report`, `deps.enforce_report_access`, `report_service.generate_report`, the plans, the report
+page's script, `readResponse` in `web/app.js`.
+
+**Changed / created**
+
+* `docs/supabase_stage3_usage.sql` (new): table `sd_report_ledger` (counter and history in one) and functions
+  `sd_report_reserve`, `sd_report_commit`, `sd_report_refund`, `sd_usage_summary`, `sd_report_history`,
+  `sd_usage_cleanup`. Row level security on, service role only, additive.
+* `usage.py` (new): reserve / commit / refund, guest cookie, retry keys, `run_guarded`, `access_summary`.
+* `deps.py`: with sign-in on, an ordinary visitor becomes a `member` or `guest` principal (rate limited); passes, API
+  keys and local development are untouched. `api.py`: `/api/report` runs through the ledger; `access` added to the
+  response. `auth_routes.py`: `GET /api/account/usage`.
+* `plans.py`: `MEMBER` and `GUEST` plans, `deep_analysis` flag, `GUEST_CHART_KEYS` allow-list. `report_service.py`: the
+  guest preview asks the model for three sections only, skips the deep analysis and the chat index, filters the chart,
+  and ends with a sign-up notice instead of the old paid-plan notice.
+* `config.py`: `SD_FREE_REPORTS`, `SD_GUEST_REPORTS`, `SD_GUEST_IP_DAILY`, `SD_USAGE_HOLD_SECONDS`.
+* Pages: the report page sends an `Idempotency-Key` and shows the counter, sign-up prompt or pay offer according to the
+  server's reason; `/account` shows the counter and history; `web/app.js` exposes `error.reason` and `SD.newKey`.
+* `docs/USAGE.md`, `.env.example`.
+
+**Database changes:** one table, six functions, nothing existing altered.
+
+**Tests:** `tests/test_usage.py`: 67 tests (60 executed, 7 skipped: route tests, FastAPI not installed). Whole suite:
+832 run, 0 failed, 35 skipped. On a real PostgreSQL: four allowed and a fifth refused; the counter survives sign-out,
+a new session and a restart; one mailbox spelled three ways is one allowance; refunds; stale reservations; retries;
+12 parallel requests get exactly 4 places; 10 parallel retries of one request get 1; parallel guests get 1; the network
+limit; history only shows the owner's rows; the store being down fails closed. The guest preview was generated with
+scripted models and checked for what is asked of the model and what comes back. A browser check (desktop and mobile
+widths, mocked API) covered the guest preview, the counter, the exhausted cases with payments on and off, a duplicate,
+and the account page; no console errors. The concurrency tests passed six repeated runs.
+
+**Outstanding:** the route layer is unrun here (needs FastAPI). Supabase, Resend and the real report engine are as in
+Loop 3. **Not deployed.** Loop 3 and this loop's files must be pushed by you.
+
+**Security implications:** the guest cookie and network address are stored only as keyed hashes. A guest cannot unlock
+sections by editing the page, because they are never produced. Clearing cookies and changing network gives a guest
+another preview (documented). The history keeps the name typed on the form.
+
+**Decisions I need from you:** (1) should the public `/api/chart` (full chart including the deep and timing data), free
+chat, horoscope and guna-milan also sit behind the account? Today anyone gets them, which is a way around the guest
+preview for chart data. (2) Keep the name in report history, or store only the date? (3) Guest network limit 5 a day is
+my choice; lower it if you see abuse.
+
+**Approval needed before Loop 5:** none. Loop 10 (deploy) needs explicit approval.

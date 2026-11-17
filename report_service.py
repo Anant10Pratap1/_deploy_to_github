@@ -209,7 +209,36 @@ def _keep_complete_sections(text: str, keep: List[str], all_sections: List[str])
     return "\n\n".join(chunks)
 
 
+def _guest_notice(plan: plans.Plan, locked: List[str]) -> str:
+    """What a visitor without an account is told about the sections that were not written."""
+
+    lines = [
+        "---",
+        "",
+        "## The rest of your reading",
+        "",
+        f"This preview shows {len(plan.sections)} of {len(plans.ALL_SECTIONS)} sections. "
+        "The others have not been written yet:",
+        "",
+    ]
+
+    lines += [f"- {name}" for name in locked]
+
+    lines += [
+        "",
+        "**Create a free account** (a code sent to your e-mail, no password) to read every "
+        "section and get four complete reports.",
+        "",
+        "[Create a free account](/login)",
+    ]
+
+    return "\n".join(lines)
+
+
 def _upgrade_notice(plan: plans.Plan, locked: List[str]) -> str:
+
+    if plan.id == plans.GUEST.id:
+        return _guest_notice(plan, locked)
 
     pro = plans.PRO
 
@@ -409,6 +438,18 @@ def _assemble(results: List[Dict[str, Any]], all_sections: List[str]):
 # PUBLIC API
 # ======================================================================
 
+def _chart_for_plan(chart: Dict[str, Any], plan) -> Dict[str, Any]:
+    """The chart as this plan may receive it. A plan without the deep analysis (the
+    guest preview) gets only the allow-listed keys (the positions and the kundli);
+    the written interpretation, the dasha timeline, yogas and rule-based analysis
+    stay on the server. Everyone else gets the whole chart, as before."""
+
+    if plan.deep_analysis:
+        return chart
+
+    return {key: chart[key] for key in plans.GUEST_CHART_KEYS if key in chart}
+
+
 def generate_report(
     name: str,
     date_of_birth: str,
@@ -439,7 +480,9 @@ def generate_report(
     facts = report_builder.build_facts_block(chart)
 
     # Rule-based deep analysis (computed in Python, like the facts above).
-    deep_facts = deep.facts_block(chart, include_timing=plan.technical_chart)
+    deep_facts = (
+        deep.facts_block(chart, include_timing=plan.technical_chart) if plan.deep_analysis else ""
+    )
 
     # RAG: reference material from the self-authored corpus in rag/docs/,
     # selected from what THIS chart actually calculated (its dasha lord,
@@ -521,7 +564,9 @@ def generate_report(
     if plan.kundli:
         parts.append(report_builder.build_kundli_section(chart))
 
-    deep_md = deep.markdown_section(chart, include_timing=plan.technical_chart)
+    deep_md = (
+        deep.markdown_section(chart, include_timing=plan.technical_chart) if plan.deep_analysis else ""
+    )
     if deep_md:
         parts.append(deep_md)
 
@@ -531,7 +576,9 @@ def generate_report(
     # Index the finished report with the deep sections, so the chatbot can
     # answer from THIS person's report (chart_id travels back to /chat).
     try:
-        if chart.get("chart_id") and chart.get("deep"):
+        # Not for a plan without the deep analysis: the chat agent would otherwise
+        # be able to answer from content the customer has not been given.
+        if plan.deep_analysis and chart.get("chart_id") and chart.get("deep"):
             from rag import chart_index
             chart_index.register(
                 chart["chart_id"],
@@ -553,7 +600,7 @@ def generate_report(
 
     return {
         "report_markdown": "\n\n".join(parts),
-        "chart": chart,
+        "chart": _chart_for_plan(chart, plan),
         "plan": plan.id,
         "sections": plan.sections,
         "model": model_used,
@@ -618,7 +665,7 @@ def generate_chart_only(
 
     return {
         "report_markdown": "\n\n".join(parts),
-        "chart": chart,
+        "chart": _chart_for_plan(chart, plan),
         "plan": plan.id,
         "sections": [],
         "model": None,

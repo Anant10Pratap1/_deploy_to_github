@@ -189,6 +189,30 @@
     });
   }
 
+  // Tells a signed-in member how many free reports they have used, and a visitor
+  // without an account that this is a preview.
+  function showAccess(access) {
+    if (!access) { return; }
+
+    var box = document.createElement("div");
+    box.className = "status info";
+
+    if (access.kind === "guest") {
+      box.appendChild(document.createTextNode(
+        "This is your free preview. Create a free account to read every section " +
+        "and get four complete reports. "));
+      var link = document.createElement("a");
+      link.href = "/login";
+      link.textContent = "Create a free account";
+      box.appendChild(link);
+    } else {
+      box.textContent = "Free reports used: " + access.used + " of " + access.limit +
+        (access.remaining > 0 ? " (" + access.remaining + " left)." : ". You have used all your free reports.");
+    }
+
+    notes.appendChild(box);
+  }
+
   form.addEventListener("submit", function (event) {
     event.preventDefault();
 
@@ -247,7 +271,9 @@
                     "then writing the reading\u2026");
     section.style.display = "none";
 
-    SD.post("/api/report", payload, null, 120000)
+    // One key per submission: if the same request is sent twice (a retry), the
+    // server counts it once.
+    SD.post("/api/report", payload, { "Idempotency-Key": SD.newKey() }, 120000)
       .then(function (data) {
         raw = data.report_markdown;
         doc.innerHTML = SD.renderMarkdown(raw);
@@ -267,14 +293,25 @@
         }
 
         showTimeNotes(data);
+        showAccess(data.access);
         section.scrollIntoView({ behavior: "smooth", block: "start" });
       })
       .catch(function (error) {
-        // The server wants a payment (or this one was already used): offer to pay.
-        if (error.status === 402 || error.status === 403) {
+        if (error.reason === "guest_preview_used" || error.reason === "guest_network_limit") {
+          // A visitor without an account has had their preview: invite them to make one.
+          SD.say(status, "info", error.message + " ");
+          var link = document.createElement("a");
+          link.href = "/login";
+          link.textContent = "Create a free account";
+          status.appendChild(link);
+        } else if (error.reason === "free_reports_used" && !SDPay.enabled()) {
+          SD.say(status, "info", error.message);
+        } else if (error.status === 402 || error.status === 403) {
+          // The server wants a payment (or this one was already used): offer to pay.
           SDPay.ready.then(function () {
             if (SD.getPass() && error.status === 403) { SD.setPass(null); }
-            SDPay.offer(status, formValues(), error.status === 403 ? error.message : "");
+            SDPay.offer(status, formValues(),
+                        (error.status === 403 || error.reason === "free_reports_used") ? error.message : "");
           });
         } else {
           SD.say(status, "err", error.message);

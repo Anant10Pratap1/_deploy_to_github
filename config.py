@@ -421,6 +421,17 @@ BLOCKED_EMAIL_DOMAINS = frozenset(
 )
 
 
+# Free report allowance (Stage 3, Loop 4). The business rules: every verified
+# account gets four free reports; a visitor without an account gets one limited
+# preview. A guest cookie can be cleared, so one network (IP address) is also
+# limited per day: a shared network (a college, a mobile carrier) has many real
+# visitors behind one address, so that backstop is deliberately more generous.
+FREE_REPORTS_PER_USER = _env_number("SD_FREE_REPORTS", 4, int, 0, 50)
+GUEST_REPORTS = _env_number("SD_GUEST_REPORTS", 1, int, 0, 5)
+GUEST_IP_DAILY_LIMIT = _env_number("SD_GUEST_IP_DAILY", 5, int, 0, 1000)    # 0 = no network limit
+USAGE_HOLD_SECONDS = _env_number("SD_USAGE_HOLD_SECONDS", 900, int, 300, 7200)
+
+
 def accounts_are_configured() -> bool:
     """True when a visitor can receive a code and the account can be stored."""
     return bool(durable_is_configured() and RESEND_API_KEY and MAIL_FROM and SESSION_SECRET)

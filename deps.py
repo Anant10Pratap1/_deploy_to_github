@@ -26,6 +26,7 @@ from typing import Dict, Optional
 from fastapi import Depends, Header, HTTPException, Request, status
 from starlette.concurrency import run_in_threadpool
 
+import accounts
 import clientip
 import config
 import passes
@@ -271,16 +272,50 @@ async def check_pass(principal: Principal, *, for_report: bool) -> None:
         )
 
 
+limit_report = rate_limit("report", 20, 600)       # reports asked for by one connection
+
+
 async def enforce_report_access(
+    request: Request,
     principal: Principal = Depends(get_principal),
 ) -> Principal:
     """
     The public report endpoint.
 
-    With SD_REQUIRE_PAYMENT on, an anonymous visitor must pay first: they get
-    HTTP 402, and the page offers Razorpay. A paid pass is good for exactly one
-    complete report. A business key and same-machine development are unaffected.
+    When accounts are switched on (config.accounts_are_configured), an ordinary
+    visitor is either a signed-in member (a free allowance counted in the database)
+    or a guest (one limited preview); see usage.py. A paid pass, a business key and
+    same-machine development are unaffected, and a pass is the paid upgrade after
+    the free reports are used. SD_REQUIRE_PAYMENT is for sites without accounts.
+
+    With accounts off and SD_REQUIRE_PAYMENT on, an anonymous visitor must pay first:
+    they get HTTP 402, and the page offers Razorpay. A paid pass is good for exactly
+    one complete report.
     """
+
+    if (
+        config.accounts_are_configured()
+        and principal.kind == "anonymous"
+        and not principal.id.startswith("local-dev:")
+    ):
+        await limit_report(request)
+
+        user = await run_in_threadpool(accounts.user_from_request, request)
+
+        if user is not None:
+            return Principal(
+                id=f"user:{int(user['user_id'])}",
+                kind="member",
+                plan_id=plans.MEMBER.id,
+                email=user.get("email"),
+                claims={"user_id": str(int(user["user_id"]))},
+            )
+
+        return Principal(
+            id=principal.id,                     # the network address, as for any visitor
+            kind="guest",
+            plan_id=plans.GUEST.id,
+        )
 
     if (
         config.REQUIRE_PAYMENT_FOR_REPORT

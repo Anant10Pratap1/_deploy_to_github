@@ -762,7 +762,9 @@
     return response.text().then(function (text) {
       var data = {};
       try { data = text ? JSON.parse(text) : {}; } catch (e) { data = {}; }
-      throw new Error(SD.formatDetail(data.detail || ("HTTP " + response.status)));
+      var error = new Error(SD.formatDetail(data.detail || ("HTTP " + response.status)));
+      error.status = response.status;
+      throw error;
     });
   }
 
@@ -1295,7 +1297,9 @@
 
     fetch("/api/report", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      // A paid report pass (if this browser holds one) goes along, as on the report page.
+      headers: Object.assign({ "Content-Type": "application/json" },
+        (window.SD && SD.authHeaders) ? SD.authHeaders() : {}),
       body: JSON.stringify(birthDetails())
     }).then(function (r) {
       return r.ok ? r.json() : fail(r);
@@ -1334,8 +1338,15 @@
       runStat.textContent = "Reading complete.";
 
     }).catch(function (error) {
-      view("report").innerHTML = '<div class="note note-bad">' +
-        esc(error.message) + "</div>";
+      if (error.status === 402 || error.status === 403) {
+        // The report needs a payment: the payment page is where it is taken.
+        view("report").innerHTML = '<div class="note note-info">' + esc(error.message) +
+          '<p style="margin:12px 0 0"><a class="btn btn-primary btn-sm" href="/report">' +
+          "Pay and get your report</a></p></div>";
+      } else {
+        view("report").innerHTML = '<div class="note note-bad">' +
+          esc(error.message) + "</div>";
+      }
       runStat.textContent = "";
     }).then(function () {
       button.disabled = false;

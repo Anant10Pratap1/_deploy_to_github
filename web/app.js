@@ -157,6 +157,20 @@
      FETCH
      ================================================================== */
 
+  /* A random key for one request. Sent as Idempotency-Key, it lets the server
+     recognise a retry of the SAME request and not count it twice; a new
+     submission gets a new key. Not secret, not stored. */
+  SD.newKey = function () {
+    var bytes = new Uint8Array(18), text = "";
+    if (global.crypto && global.crypto.getRandomValues) {
+      global.crypto.getRandomValues(bytes);
+    } else {
+      for (var i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    for (var j = 0; j < bytes.length; j++) text += ("0" + bytes[j].toString(16)).slice(-2);
+    return "k" + text;
+  };
+
   SD.post = function (url, body, headers, timeoutMs) {
     var controller = new AbortController();
     var limit = timeoutMs || 120000;
@@ -245,6 +259,8 @@
         var error = new Error(detail);
         error.status = res.status;
         error.payload = data;
+        // Why the server said no, when it says (for example the free reports are used up).
+        error.reason = res.headers.get("X-SD-Reason") || "";
         throw error;
       }
       return data;

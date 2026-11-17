@@ -286,6 +286,8 @@ def update_where(table: str, filters, fields: Dict[str, Any]) -> int:
 RPC_FUNCTIONS = frozenset({
     "sd_otp_issue", "sd_otp_void", "sd_otp_verify", "sd_session_get",
     "sd_session_revoke", "sd_session_revoke_user", "sd_auth_cleanup",
+    "sd_report_reserve", "sd_report_commit", "sd_report_refund",
+    "sd_usage_summary", "sd_report_history", "sd_usage_cleanup",
 })
 
 

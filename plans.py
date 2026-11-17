@@ -129,6 +129,10 @@ class Plan:
     # the strikethrough figure on the pricing page can never drift out
     # of sync with the discounted price.
     price_inr_year: int = 0
+    # The rule-based deep analysis (strengths, career / relationship factors,
+    # timing windows) and its place in the chat agent's memory of the report.
+    # False for the guest preview, where it would give away locked content.
+    deep_analysis: bool = True
 
     @property
     def price_usd_month(self) -> float:
@@ -346,9 +350,57 @@ SINGLE = Plan(
 )
 
 
+# Signed-in account (see accounts.py, usage.py). The allowance is counted in the
+# database (SD_FREE_REPORTS reports per account), not by reports_per_month.
+MEMBER = Plan(
+    id="member",
+    name="Free account",
+    tagline="A complete reading, free for each verified account.",
+    price_inr_month=0,
+    reports_per_month=0,
+    chat_messages_per_day=30,
+    sections=ALL_SECTIONS,
+    kundli=True,
+    technical_chart=True,
+    api_access=False,
+    audience="b2c",
+    features=[
+        "Every interpretation section",
+        "North and South Indian kundli",
+        "Full technical chart data and dasha timeline",
+    ],
+)
+
+# A visitor without an account: three sections written, the rest not generated at
+# all (so there is nothing to find in the response), and no deep analysis.
+GUEST = Plan(
+    id="guest_preview",
+    name="Guest preview",
+    tagline="Three sections of your reading, free without an account.",
+    price_inr_month=0,
+    reports_per_month=0,
+    chat_messages_per_day=30,
+    sections=FREE_SECTIONS,
+    kundli=True,
+    technical_chart=False,
+    api_access=False,
+    audience="b2c",
+    deep_analysis=False,
+    features=["Birth Profile, Lagna and Personality", "North and South Indian kundli"],
+)
+
+# What a guest's response may carry of the calculated chart. An allow-list: a key
+# added to the chart later stays out of a guest's response until it is listed here.
+GUEST_CHART_KEYS = (
+    "chart_id", "meta", "birth_profile", "ayanamsa", "ascendant", "planets", "houses", "kundli",
+)
+
+
 PLANS: Dict[str, Plan] = {
     DEMO.id: DEMO,
     SINGLE.id: SINGLE,
+    MEMBER.id: MEMBER,
+    GUEST.id: GUEST,
     FREE.id: FREE,
     PREMIUM.id: PREMIUM,
     BUSINESS.id: BUSINESS,

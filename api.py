@@ -74,10 +74,12 @@ import deps
 import durable
 import pay_routes
 import passes
+import plans
 import report_cache
 import pageserve
 import security_headers
 import store
+import usage
 
 # One per process (see report_cache.py for what that does and does not cover).
 _REPORT_CACHE = report_cache.ReportCache(config.REPORT_CACHE_SECONDS)
@@ -268,6 +270,10 @@ class ReportResponse(BaseModel):
 
     # Tokens the provider reported for this reply (None where unreported).
     usage: dict | None = None
+
+    # For a signed-in member or a guest: the free-report counter and which sections
+    # are locked (not generated at all). None for passes, business keys and local use.
+    access: dict | None = None
 
 
 class HoroscopeResponse(BaseModel):
@@ -940,11 +946,109 @@ def _run_report(
     return result
 
 
+def _allowance_error(error: Exception) -> HTTPException:
+    """The answer when the free-report allowance says no. Nothing was used."""
+
+    if isinstance(error, usage.UsageExhausted):
+        if error.scope == "user":
+            return HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail=(f"You have used your {error.limit} free reports. "
+                        "You can buy a single report to continue."),
+                headers={"X-SD-Reason": "free_reports_used"},
+            )
+        if error.scope == "guest":
+            return HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You have used your free preview. Create a free account to get four complete reports.",
+                headers={"X-SD-Reason": "guest_preview_used"},
+            )
+        return HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=("Too many previews have been started from this network today. "
+                    "Create a free account to continue."),
+            headers={"X-SD-Reason": "guest_network_limit", "Retry-After": "3600"},
+        )
+
+    if isinstance(error, usage.UsageDuplicate):
+        return HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=("This report is already being written. Please wait for it."
+                    if error.state == "reserved"
+                    else "This request was already completed. Start a new report to try again."),
+            headers={"X-SD-Reason": "duplicate_request"},
+        )
+
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="We could not check your free-report allowance just now. Nothing was used. Please try again in a minute.",
+        headers={"Retry-After": "15"},
+    )
+
+
+def _report_with_allowance(
+    details: BirthDetails,
+    request: Request,
+    response: Response,
+    principal: deps.Principal,
+) -> ReportResponse:
+    """
+    A report for a signed-in member (one of their free reports) or a guest (the one
+    limited preview). The place is taken first, in one database call; it is kept
+    only when a complete reading was delivered.
+    """
+
+    idem = usage.clean_idempotency_key(request.headers.get("Idempotency-Key"))
+    ip = deps.client_ip(request)
+    guest_token = None
+
+    try:
+        if principal.kind == "guest":
+            guest_token = request.cookies.get(usage.GUEST_COOKIE)
+
+            if not isinstance(guest_token, str) or not usage.GUEST_TOKEN.match(guest_token):
+                guest_token = usage.new_guest_token()
+
+            ticket = usage.reserve_for_guest(
+                guest_token, idem, ip, plan=principal.plan_id,
+                language=details.language, label=details.name,
+            )
+        else:
+            ticket = usage.reserve_for_user(
+                int(principal.claims["user_id"]), idem, ip, plan=principal.plan_id,
+                language=details.language, label=details.name,
+            )
+
+    except (usage.UsageExhausted, usage.UsageDuplicate, usage.UsageUnavailable) as error:
+        raise _allowance_error(error) from None
+
+    if guest_token:
+        response.set_cookie(
+            usage.GUEST_COOKIE, guest_token, max_age=60 * 60 * 24 * 365,
+            httponly=True, samesite="lax", secure=not deps._is_local_dev_request(request), path="/",
+        )
+
+    # A failure or a busy server (429/503) gives the place back; so does a chart without
+    # a reading. Only a complete delivered reading keeps it (usage.run_guarded).
+    result, kept = usage.run_guarded(ticket, lambda: _run_report(details, principal, "/api/report"))
+
+    result = dict(result)
+    result["access"] = usage.access_summary(
+        principal.kind == "guest", ticket, kept, plans.ALL_SECTIONS, plans.GUEST.sections,
+    )
+    return ReportResponse(**result)
+
+
 @app.post("/api/report", response_model=ReportResponse)
 def report(
     details: BirthDetails,
+    request: Request,
+    response: Response,
     principal: deps.Principal = Depends(deps.enforce_report_access),
 ):
+    if principal.kind in ("member", "guest"):
+        return _report_with_allowance(details, request, response, principal)
+
     if principal.kind != "pass":
         return ReportResponse(**_run_report(details, principal, "/api/report"))
 

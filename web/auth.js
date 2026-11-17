@@ -175,7 +175,44 @@
         : "";
 
       $("account-card").style.display = "";
+      showUsage();
     });
+
+    // How many of the free reports are used, and the account's own report history.
+    function showUsage() {
+      fetch("/api/account/usage", { credentials: "same-origin", cache: "no-store" })
+        .then(function (reply) {
+          if (!reply.ok) throw new Error("unavailable");
+          return reply.json();
+        })
+        .then(function (data) {
+          $("usage-count").textContent = data.used + " of " + data.limit + " used";
+          $("usage-left").textContent = data.remaining > 0
+            ? "(" + data.remaining + " left)"
+            : "(all used — a single report can be bought on the report page)";
+
+          var list = $("report-history");
+          list.textContent = "";
+
+          (data.reports || []).forEach(function (row) {
+            var item = doc.createElement("li");
+            var when = row.at ? new Date(row.at) : null;
+            var date = when && !isNaN(when)
+              ? when.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })
+              : "";
+            var kept = row.state === "consumed";
+            item.textContent = (row.label || "Report") + (date ? " — " + date : "") +
+              (kept ? "" : " (not counted: it could not be completed)");
+            list.appendChild(item);
+          });
+
+          $("history-empty").style.display = (data.reports || []).length ? "none" : "";
+        })
+        .catch(function () {
+          $("usage-count").textContent = "Could not be loaded just now.";
+          $("usage-left").textContent = "";
+        });
+    }
 
     $("logout-btn").addEventListener("click", function () {
       var button = this;

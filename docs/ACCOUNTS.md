@@ -28,7 +28,7 @@ the site behaves exactly as before.
 | Limits | A new code at most every 60 s per address, at most 5 per hour per address, plus 6 requests per 10 min per connection. The code lives 10 minutes, allows 5 guesses, works once, and a newer code cancels the older one. All counted inside one database function under a lock, so parallel requests cannot beat them. |
 | Check the code | `POST /api/auth/verify`. Right code: the account is created if new, a session starts, and an HttpOnly cookie is set. Wrong, expired, used, locked: one identical message. |
 | Session | 30 days. Only a hash of the session token is stored. Logout ends it in the database. Suspending an account ends all its sessions. |
-| One mailbox, one account | `r.e.a.d.e.r+x@gmail.com` and `reader@googlemail.com` are the same account as `reader@gmail.com`. Otherwise the free allowance (Loop 4) could be multiplied by typing variations of one address. |
+| One mailbox, one account | `r.e.a.d.e.r+x@gmail.com` and `reader@googlemail.com` are the same account as `reader@gmail.com`. Otherwise the free allowance (`docs/USAGE.md`) could be multiplied by typing variations of one address. |
 
 ## Security notes
 

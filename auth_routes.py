@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field
 import accounts
 import config
 import deps
+import usage
 
 router = APIRouter()
 
@@ -165,6 +166,31 @@ def auth_me(request: Request):
         "authenticated": True,
         "user": {"email": user.get("email"), "member_since": user.get("created_at")},
     }, headers=NO_STORE)
+
+
+@router.get("/api/account/usage", tags=["auth"])
+def account_usage(request: Request):
+    """
+    The signed-in member's free-report counter and their own report history (newest
+    first). Only their own rows: the owner is taken from the session, never from the
+    request.
+    """
+
+    user = accounts.user_from_request(request)
+
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Please sign in.",
+                            headers=NO_STORE)
+
+    user_id = int(user["user_id"])
+
+    try:
+        counter = usage.summary(user_id)
+        reports = usage.history(user_id, 20)
+    except usage.UsageUnavailable:
+        raise _unavailable()
+
+    return JSONResponse({**counter, "reports": reports}, headers=NO_STORE)
 
 
 @router.post("/api/auth/logout", tags=["auth"])

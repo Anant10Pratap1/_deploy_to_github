@@ -71,6 +71,11 @@
   var SDPay = {
     ready: ready,
 
+    // Is paying switched on at all (whether or not it is required)?
+    enabled: function () {
+      return !!config.enabled;
+    },
+
     mustPay: function () {
       return !!(config.enabled && config.required && !SD.getPass());
     },
@@ -122,6 +127,10 @@
       button.style.marginTop = "12px";
       button.textContent = "Pay " + price + " and get my report";
       statusEl.appendChild(button);
+
+      // The offer appears under the form, often below the visible part of the page:
+      // bring it into view so it is never mistaken for "nothing happened".
+      try { statusEl.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (e) { /* old browser */ }
 
       button.addEventListener("click", function () {
         button.disabled = true;

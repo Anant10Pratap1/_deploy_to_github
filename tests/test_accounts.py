@@ -49,6 +49,7 @@ SERVICE_KEY = "sb_secret_accounts_test_key_123456789"
 RESEND_KEY = "re_test_accounts_key_abcdefghijklmnop"
 SESSION_SECRET = "s" * 12 + "-test-session-secret-" + "x" * 12
 SQL_FILE = os.path.join(ROOT, "docs", "supabase_stage3.sql")
+USAGE_SQL_FILE = os.path.join(ROOT, "docs", "supabase_stage3_usage.sql")
 
 
 # ======================================================================
@@ -100,8 +101,9 @@ class PgServer:
                                           os.path.join(self.root, "log"), "-o",
                                           f"-p {self.port} -k {self.root} -c listen_addresses=''", "start"],
                            check=True, capture_output=True, timeout=120)
-            with open(SQL_FILE, encoding="utf-8") as handle:
-                self.sql(handle.read())
+            for path in (SQL_FILE, USAGE_SQL_FILE):
+                with open(path, encoding="utf-8") as handle:
+                    self.sql(handle.read())
         except Exception as error:                    # pragma: no cover
             self.reason = f"could not start PostgreSQL: {type(error).__name__}"
             return
@@ -319,8 +321,8 @@ class Configured(unittest.TestCase):
         if self.needs_database:
             self.shim.mode = "ok"
             self.shim.requests.clear()
-            self.pg.sql("truncate sd_sessions, sd_otp_challenges, sd_identities, sd_users "
-                        "restart identity cascade;")
+            self.pg.sql("truncate sd_report_ledger, sd_sessions, sd_otp_challenges, sd_identities, "
+                        "sd_users restart identity cascade;")
 
     def tearDown(self):
         (config.DURABLE_URL, config.DURABLE_KEY, config.RESEND_API_KEY, config.MAIL_FROM,
