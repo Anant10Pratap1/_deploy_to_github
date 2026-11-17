@@ -67,6 +67,8 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, EmailStr, Field
 
+import accounts
+import auth_routes
 import config
 import deps
 import durable
@@ -582,6 +584,8 @@ def _health_detail() -> dict:
         ),
         # Pay-first: whether Razorpay is switched on, test or live, never any key.
         "payments": passes.health(),
+        # Accounts: whether e-mail sign-in is switched on (no secrets).
+        "accounts": accounts.status(),
         "memory_mb": _memory_mb(),
         "web_dir": str(WEB_DIR),
         "pages_present": sorted(
@@ -1130,6 +1134,14 @@ def admin_revoke_key(
 # ======================================================================
 
 app.include_router(pay_routes.router)
+
+
+# ======================================================================
+# ACCOUNTS (Stage 3) - sign in with an e-mail code. Endpoints in
+# auth_routes.py, logic in accounts.py, tables in docs/supabase_stage3.sql.
+# ======================================================================
+
+app.include_router(auth_routes.router)
 
 
 # ======================================================================

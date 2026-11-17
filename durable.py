@@ -277,6 +277,52 @@ def update_where(table: str, filters, fields: Dict[str, Any]) -> int:
     return len(reply) if isinstance(reply, list) else 0
 
 
+# ----------------------------------------------------------------------
+# Database functions (accounts, sign-in codes, sessions)
+# ----------------------------------------------------------------------
+
+# Only these functions can be called, by name, from this module. They are
+# defined in docs/supabase_stage3.sql and run as single atomic transactions.
+RPC_FUNCTIONS = frozenset({
+    "sd_otp_issue", "sd_otp_void", "sd_otp_verify", "sd_session_get",
+    "sd_session_revoke", "sd_session_revoke_user", "sd_auth_cleanup",
+})
+
+
+def rpc(function: str, arguments: Dict[str, Any]) -> Any:
+    """
+    Call one database function and return its decoded JSON result.
+
+    Never retried: repeating "issue a code" or "check a code" after a timeout
+    could spend an attempt twice or hide a code that was in fact issued. A
+    failure raises DurableError, which callers turn into a clear "try again".
+    """
+
+    if function not in RPC_FUNCTIONS:
+        raise DurableError("unknown function")
+
+    if not configured():
+        raise DurableError("durable store is not configured")
+
+    request = urllib.request.Request(
+        f"{config.DURABLE_URL}/rest/v1/rpc/{function}",
+        data=json.dumps(arguments).encode("utf-8"), method="POST", headers=_headers(),
+    )
+
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+            raw = response.read()
+            return json.loads(raw.decode("utf-8")) if raw else None
+
+    except urllib.error.HTTPError as error:
+        code = error.code
+        error.close()
+        raise DurableError(f"{function} failed: HTTP {code}") from None
+
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
+        raise DurableError(f"{function} unreachable: {type(error).__name__}") from None
+
+
 def feedback_average() -> Optional[float]:
     """Average rating over the stored feedback, or None if there is none."""
 

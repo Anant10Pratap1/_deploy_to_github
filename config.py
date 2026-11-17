@@ -388,6 +388,45 @@ def payment_mode() -> str:
 
 
 # ----------------------------------------------------------------------
+# Accounts: sign in with an e-mail code (Stage 3)
+# ----------------------------------------------------------------------
+#
+#   RESEND_API_KEY      the mail provider's key (secret, host environment only)
+#   SD_MAIL_FROM        the sender, on a domain verified with the provider,
+#                       e.g.  Sanatan Drishti <login@yourdomain.com>
+#   SD_SESSION_SECRET   32+ random characters. Signs every stored code and
+#                       session token. A different value from every other secret.
+#   SD_BLOCKED_EMAIL_DOMAINS   optional, comma-separated (throwaway-mail domains)
+#
+# The accounts live in the Supabase project (SUPABASE_URL / SUPABASE_SERVICE_KEY,
+# tables from docs/supabase_stage3.sql). Not all set = sign-in is off and the
+# site behaves exactly as before.
+RESEND_API_KEY = _clean_secret(os.getenv("RESEND_API_KEY"))
+MAIL_FROM = (os.getenv("SD_MAIL_FROM") or "").strip()
+if is_placeholder(MAIL_FROM) or "@" not in MAIL_FROM or "\n" in MAIL_FROM or "\r" in MAIL_FROM:
+    MAIL_FROM = ""
+
+SESSION_SECRET_MIN_LENGTH = 32
+SESSION_SECRET = _clean_secret(os.getenv("SD_SESSION_SECRET"))
+if SESSION_SECRET and len(SESSION_SECRET) < SESSION_SECRET_MIN_LENGTH:
+    SESSION_SECRET = None
+
+OTP_TTL_SECONDS = _env_number("SD_OTP_TTL_SECONDS", 600, int, 120, 1800)
+OTP_MAX_ATTEMPTS = _env_number("SD_OTP_MAX_ATTEMPTS", 5, int, 3, 10)
+OTP_RESEND_SECONDS = _env_number("SD_OTP_RESEND_SECONDS", 60, int, 30, 600)
+OTP_MAX_PER_HOUR = _env_number("SD_OTP_MAX_PER_HOUR", 5, int, 2, 20)
+SESSION_DAYS = _env_number("SD_SESSION_DAYS", 30, int, 1, 90)
+BLOCKED_EMAIL_DOMAINS = frozenset(
+    d.strip().lower() for d in (os.getenv("SD_BLOCKED_EMAIL_DOMAINS") or "").split(",") if d.strip()
+)
+
+
+def accounts_are_configured() -> bool:
+    """True when a visitor can receive a code and the account can be stored."""
+    return bool(durable_is_configured() and RESEND_API_KEY and MAIL_FROM and SESSION_SECRET)
+
+
+# ----------------------------------------------------------------------
 # Future SaaS seams (deliberately NOT implemented yet)
 # ----------------------------------------------------------------------
 

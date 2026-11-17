@@ -2037,3 +2037,106 @@ PAGES += [
         "scripts": ADMIN_SCRIPTS,
     },
 ]
+
+
+# ======================================================================
+# ACCOUNTS (Stage 3): sign in with an e-mail code
+# ======================================================================
+
+LOGIN_BODY = """
+<section class="tight">
+  <div class="wrap-narrow center">
+    <p class="eyebrow">Your account</p>
+    <h1>Sign in or create an account</h1>
+    <p class="lede">Enter your e-mail address and we send you a six-digit
+      code. No password to remember. A new address becomes a new account.</p>
+  </div>
+</section>
+
+<section class="tight">
+  <div class="wrap">
+    <div id="login-off" class="status"></div>
+
+    <div class="card" style="max-width:480px;margin:0 auto">
+      <form id="email-form" novalidate>
+        <div class="field">
+          <label for="email">E-mail address</label>
+          <input id="email" type="email" required autocomplete="email"
+                 inputmode="email" maxlength="254" placeholder="you@example.com">
+        </div>
+        <button class="btn btn-primary btn-block" type="submit" id="email-btn">
+          Send me a code</button>
+        <div id="email-status" class="status" role="status" aria-live="polite"></div>
+      </form>
+    </div>
+
+    <div class="card" style="max-width:480px;margin:0 auto;display:none">
+      <form id="code-form" novalidate>
+        <p class="small muted" style="margin-top:0">We sent a code to
+          <strong id="sent-to"></strong>.
+          <a href="#" id="change-email">Use a different address</a></p>
+        <div class="field">
+          <label for="code">Six-digit code</label>
+          <input id="code" required autocomplete="one-time-code" inputmode="numeric"
+                 pattern="[0-9]*" maxlength="8" placeholder="123456">
+        </div>
+        <button class="btn btn-primary btn-block" type="submit" id="code-btn">
+          Sign in</button>
+        <div id="code-status" class="status" role="status" aria-live="polite"></div>
+        <p class="center" style="margin:16px 0 0">
+          <button class="btn btn-ghost btn-sm" type="button" id="resend-btn" disabled>
+            Send a new code</button></p>
+      </form>
+    </div>
+
+    <p class="center tiny muted" style="margin-top:22px">The code works once and
+      for a few minutes. We keep your e-mail address to recognise your account
+      and nothing else. We do not send marketing mail from this sign-in.</p>
+  </div>
+</section>
+"""
+
+ACCOUNT_BODY = """
+<section class="tight">
+  <div class="wrap-narrow center">
+    <p class="eyebrow">Your account</p>
+    <h1>Your account</h1>
+  </div>
+</section>
+
+<section class="tight">
+  <div class="wrap">
+    <div id="account-card" class="card" style="max-width:520px;margin:0 auto;display:none">
+      <p class="label" style="margin-top:0">Verified e-mail</p>
+      <p style="font-size:1.1rem;margin-top:4px"><strong id="account-email"></strong></p>
+
+      <p class="label">Member since</p>
+      <p style="margin-top:4px" id="account-since"></p>
+
+      <button class="btn btn-ghost" type="button" id="logout-btn">Sign out</button>
+      <div id="account-status" class="status" role="status" aria-live="polite"></div>
+    </div>
+  </div>
+</section>
+"""
+
+AUTH_SCRIPTS = '<script src="/static/auth.js"></script>'
+
+PAGES += [
+    {
+        "slug": "login",
+        "title": "Sign in — Sanatan Drishti",
+        "description": "Sign in to Sanatan Drishti with a one-time code sent to your e-mail.",
+        "noindex": True,
+        "body": LOGIN_BODY,
+        "scripts": AUTH_SCRIPTS,
+    },
+    {
+        "slug": "account",
+        "title": "Your account — Sanatan Drishti",
+        "description": "Your Sanatan Drishti account.",
+        "noindex": True,
+        "body": ACCOUNT_BODY,
+        "scripts": AUTH_SCRIPTS,
+    },
+]
