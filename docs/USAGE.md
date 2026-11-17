@@ -20,7 +20,24 @@ Locked features answer 402 with `X-SD-Reason: premium_required` (yearly horoscop
 `free_reports_used` (a fourth reading). The pages show those as blurred placeholder blocks with an unlock button; the
 blur is presentation only - there is no locked content in the response.
 
-The pass is a signed token kept in the buyer's browser for `SD_PASS_HOURS` (24); it is not stored against the account.
+## Stage 3, Loop 6: everything belongs to an account
+
+* **No anonymous report generation.** On a public deployment (Render, `PUBLIC_BASE_URL`, `PUBLIC_DEPLOYMENT`) accounts are
+  *required* (`config.accounts_are_required()`). If sign-in is not set up, the report, Kundli, horoscope, compatibility and chat
+  endpoints answer 503 `accounts_unavailable` instead of letting anyone through. `SD_REQUIRE_ACCOUNTS=0` is the explicit,
+  temporary switch-off while sign-in is being set up; `SD_REQUIRE_ACCOUNTS=1` turns the rule on anywhere. Same-machine
+  development and business API keys are unaffected.
+* **A payment belongs to the account that paid.** `/api/pay/order` needs a verified session; the account id is written on the
+  Razorpay order (`sd_user`) and signed into the pass (`u`). A pass that does not match the signed-in account is ignored, like
+  an expired one, so another account's pass, or one carried to a browser that is not signed in, opens nothing.
+* **Payment history and plan status per account** live in `sd_payments` (`docs/supabase_stage3_payments.sql`, run it after the
+  other two). `GET /api/account/plan` returns whether a paid unlock is active and until when, how many paid reports are still
+  waiting, and the history; the account page shows it. Recording is best-effort (the money is already taken), and the history
+  fails soft.
+* **The free allowance** is counted per account in the database (`sd_report_ledger`), keyed by the canonical e-mail, so it is the
+  same on every device, survives sign-out and sign-in, and a second session or a differently spelled address (dots, `+tags`)
+  is the same account.
+* Razorpay stays the source of truth for "paid" and "used"; the database copy is for showing history and status.
 
 ## Settings
 

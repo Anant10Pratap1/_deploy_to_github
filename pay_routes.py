@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import urllib.parse
 import uuid
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -65,23 +66,27 @@ def pay_config():
         "enabled": on,
         # With accounts on, the free allowance comes first and payment is the upgrade, so the
         # page must not ask for money before the visitor has signed in and used it.
-        "required": bool(on and config.REQUIRE_PAYMENT_FOR_REPORT and not accounts_on),
-        "accounts": accounts_on,
+        "required": bool(on and config.REQUIRE_PAYMENT_FOR_REPORT and not config.accounts_are_required()),
+        "accounts": config.accounts_are_required(),
+        "accounts_ready": accounts_on,
         "price_inr": config.REPORT_PRICE_INR if on else None,
         "mode": config.payment_mode(),
         "valid_hours": config.PASS_VALID_HOURS,
     }
 
 
-@router.post("/api/pay/order", tags=["pay"], dependencies=[Depends(deps.limit_pay), Depends(deps.require_account_to_pay)])
-def pay_order(request: Request):
+@router.post("/api/pay/order", tags=["pay"], dependencies=[Depends(deps.limit_pay)])
+def pay_order(request: Request, member: Optional[deps.Principal] = Depends(deps.require_account_to_pay)):
     """Start a payment for one report. The amount is fixed here, not by the browser."""
 
     if not config.payments_are_configured():
         raise _payments_off()
 
     try:
-        started = passes.start_checkout("sd" + uuid.uuid4().hex[:20])
+        started = passes.start_checkout(
+            "sd" + uuid.uuid4().hex[:20],
+            user_id=(member.claims.get("user_id") if member is not None else None),
+        )
     except passes.PaymentUnavailable:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

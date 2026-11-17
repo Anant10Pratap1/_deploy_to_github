@@ -50,6 +50,7 @@ RESEND_KEY = "re_test_accounts_key_abcdefghijklmnop"
 SESSION_SECRET = "s" * 12 + "-test-session-secret-" + "x" * 12
 SQL_FILE = os.path.join(ROOT, "docs", "supabase_stage3.sql")
 USAGE_SQL_FILE = os.path.join(ROOT, "docs", "supabase_stage3_usage.sql")
+PAYMENTS_SQL_FILE = os.path.join(ROOT, "docs", "supabase_stage3_payments.sql")
 
 
 # ======================================================================
@@ -101,7 +102,7 @@ class PgServer:
                                           os.path.join(self.root, "log"), "-o",
                                           f"-p {self.port} -k {self.root} -c listen_addresses=''", "start"],
                            check=True, capture_output=True, timeout=120)
-            for path in (SQL_FILE, USAGE_SQL_FILE):
+            for path in (SQL_FILE, USAGE_SQL_FILE, PAYMENTS_SQL_FILE):
                 with open(path, encoding="utf-8") as handle:
                     self.sql(handle.read())
         except Exception as error:                    # pragma: no cover
@@ -321,7 +322,7 @@ class Configured(unittest.TestCase):
         if self.needs_database:
             self.shim.mode = "ok"
             self.shim.requests.clear()
-            self.pg.sql("truncate sd_report_ledger, sd_sessions, sd_otp_challenges, sd_identities, "
+            self.pg.sql("truncate sd_payments, sd_report_ledger, sd_sessions, sd_otp_challenges, sd_identities, "
                         "sd_users restart identity cascade;")
 
     def tearDown(self):

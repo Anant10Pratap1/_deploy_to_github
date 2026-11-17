@@ -157,7 +157,15 @@
           redirectToRazorpay(order, values);
         }).catch(function (error) {
           button.disabled = false;
-          SD.say(statusEl, "err", error.message);
+          SD.say(statusEl, "err", error.message + " ");
+
+          // Payments belong to an account: a visitor who is not signed in is sent to sign in first.
+          if (error.reason === "login_required" && SD.signInUrl) {
+            var link = document.createElement("a");
+            link.href = SD.signInUrl(global.location.pathname);
+            link.textContent = "Sign in or create a free account";
+            statusEl.appendChild(link);
+          }
         });
       });
     }

@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field
 import accounts
 import config
 import deps
+import payments
 import usage
 
 router = APIRouter()
@@ -191,6 +192,46 @@ def account_usage(request: Request):
         raise _unavailable()
 
     return JSONResponse({**counter, "reports": reports}, headers=NO_STORE)
+
+
+@router.get("/api/account/plan", tags=["auth"])
+def account_plan(request: Request):
+    """
+    The signed-in account's plan status (is a paid unlock active, until when, is a paid report
+    waiting) and its payment history, newest first. Only this account's rows: the owner comes
+    from the session, never from the request. Amounts are what Razorpay confirmed was paid.
+    """
+
+    user = accounts.user_from_request(request)
+
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Please sign in.",
+                            headers=NO_STORE)
+
+    user_id = int(user["user_id"])
+
+    try:
+        plan = payments.status(user_id)
+        rows = payments.history(user_id, 20)
+    except payments.PaymentsUnavailable:
+        raise _unavailable()
+
+    return JSONResponse({
+        **plan,
+        "payments": [
+            {
+                "order_id": row.get("order_id"),
+                "amount_inr": round(int(row.get("amount_paise") or 0) / 100, 2),
+                "mode": row.get("mode"),
+                "paid_at": row.get("paid_at"),
+                "expires_at": row.get("expires_at"),
+                "active": bool(row.get("active")),
+                "report_used": bool(row.get("report_used")),
+            }
+            for row in rows
+        ],
+        "payment_count": plan["payments"],
+    }, headers=NO_STORE)
 
 
 @router.post("/api/auth/logout", tags=["auth"])

@@ -176,6 +176,7 @@
 
       $("account-card").style.display = "";
       showUsage();
+      showPlan();
     });
 
     // How many of the free reports are used, and the account's own report history.
@@ -211,6 +212,48 @@
         .catch(function () {
           $("usage-count").textContent = "Could not be loaded just now.";
           $("usage-left").textContent = "";
+        });
+    }
+
+    // The plan (is a paid unlock active, until when) and the account's own payments.
+    function showPlan() {
+      fetch("/api/account/plan", { credentials: "same-origin", cache: "no-store" })
+        .then(function (reply) {
+          if (!reply.ok) throw new Error("unavailable");
+          return reply.json();
+        })
+        .then(function (data) {
+          var until = data.premium_until ? new Date(data.premium_until) : null;
+          var untilText = until && !isNaN(until)
+            ? until.toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })
+            : "";
+
+          $("plan-status").textContent = data.premium_active ? "Paid unlock active" : "Free account";
+          $("plan-detail").textContent = data.premium_active
+            ? "(until " + untilText + (data.paid_reports_available > 0
+                ? "; " + data.paid_reports_available + " paid report waiting)" : "; paid report used)")
+            : "(buy a report on the report page to unlock every section)";
+
+          var list = $("payment-history");
+          list.textContent = "";
+
+          (data.payments || []).forEach(function (row) {
+            var item = doc.createElement("li");
+            var when = row.paid_at ? new Date(row.paid_at) : null;
+            var date = when && !isNaN(when)
+              ? when.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })
+              : "";
+            item.textContent = "\u20B9" + row.amount_inr + (date ? " \u2014 " + date : "") +
+              (row.mode === "test" ? " (test payment)" : "") +
+              (row.report_used ? " \u2014 report delivered" : (row.active ? " \u2014 report available" : " \u2014 expired"));
+            list.appendChild(item);
+          });
+
+          $("payments-empty").style.display = (data.payments || []).length ? "none" : "";
+        })
+        .catch(function () {
+          $("plan-status").textContent = "Could not be loaded just now.";
+          $("plan-detail").textContent = "";
         });
     }
 

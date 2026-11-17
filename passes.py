@@ -58,12 +58,14 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 import config
+import payments
 import razorpay_client as rz
 
 logger = logging.getLogger("sanatan_drishti.passes")
 
 PRODUCT = "sanatan-report"
 NOTE_PRODUCT, NOTE_USED, NOTE_BLOCKED = "sd_product", "sd_used", "sd_blocked"
+NOTE_USER = "sd_user"                 # the account that is paying (set when the order is made)
 
 PASS_PREFIX = "sdp1"
 MAX_PASS_LENGTH = 400
@@ -153,9 +155,18 @@ def _sign(body: str) -> str:
     return _b64(mac.digest())
 
 
-def issue_pass(order_id: str, now: Optional[float] = None) -> Dict[str, Any]:
+def _clean_user(value: Any) -> Optional[str]:
+    text = str(value).strip() if value is not None else ""
+    return text if text.isdigit() and len(text) <= 18 else None
+
+
+def issue_pass(order_id: str, now: Optional[float] = None, user: Any = None) -> Dict[str, Any]:
+    """A pass for one paid order. `user` is the account that paid; it is signed into the pass, so
+    the pass works only for that account (deps.py checks it against the signed-in session)."""
     now = int(now if now is not None else _now())
     payload = {"o": order_id, "iat": now, "exp": now + config.PASS_VALID_HOURS * 3600}
+    if _clean_user(user):
+        payload["u"] = _clean_user(user)
     body = _b64(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
     return {"pass": f"{PASS_PREFIX}.{body}.{_sign(body)}", "expires_at": _iso(payload["exp"]),
             "valid_hours": config.PASS_VALID_HOURS}
@@ -192,7 +203,8 @@ def read_pass(token: Any, now: Optional[float] = None) -> Dict[str, Any]:
     if expires <= now:
         raise PassInvalid("This access pass has expired. Please buy a new report.")
 
-    return {"order": order_id, "issued_at": issued, "expires_at": expires}
+    return {"order": order_id, "issued_at": issued, "expires_at": expires,
+            "user": _clean_user(claims.get("u")) if isinstance(claims, dict) else None}
 
 
 # ----------------------------------------------------------------------
@@ -245,14 +257,19 @@ def _is_paid(order: Dict[str, Any]) -> bool:
             and order.get("amount_paid") == amount and order.get("currency") == "INR")
 
 
-def start_checkout(receipt: str) -> Dict[str, Any]:
-    """Create a Razorpay order for one report. The amount comes from config only."""
+def start_checkout(receipt: str, user_id: Any = None) -> Dict[str, Any]:
+    """Create a Razorpay order for one report. The amount comes from config only.
+    `user_id` is the signed-in account that is paying; it is written onto the order so the payment
+    and the pass it earns belong to that account and no other."""
 
     if not config.payments_are_configured():
         raise PaymentUnavailable("payments are not configured")
 
     try:
-        order = rz.create_order(config.REPORT_PRICE_INR * 100, receipt, {NOTE_PRODUCT: PRODUCT})
+        notes = {NOTE_PRODUCT: PRODUCT}
+        if _clean_user(user_id):
+            notes[NOTE_USER] = _clean_user(user_id)
+        order = rz.create_order(config.REPORT_PRICE_INR * 100, receipt, notes)
     except rz.RazorpayError as error:
         logger.error("could not create a Razorpay order (%s)", error)
         raise PaymentUnavailable(str(error)) from error
@@ -281,8 +298,14 @@ def claim(order_id: Any, payment_id: Any, signature: Any) -> Dict[str, Any]:
     if not _is_paid(order):
         raise PaymentPending("payment not confirmed yet")
 
-    token = issue_pass(order_id)
+    owner = _clean_user(notes.get(NOTE_USER))
+    token = issue_pass(order_id, user=owner)
     _note_seen(order_id, issued=True)
+
+    # Keep a copy against the account (history, plan status). Idempotent, best-effort: see payments.py.
+    if owner:
+        payments.record(owner, order_id, str(payment_id), int(order.get("amount") or 0))
+
     return token
 
 
@@ -367,6 +390,7 @@ def consume(order_id: str) -> bool:
         _used_here.add(order_id)
 
     _note_seen(order_id, used=True)
+    payments.mark_used(order_id)
 
     try:
         order = _order(order_id, fresh=True)

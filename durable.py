@@ -288,6 +288,7 @@ RPC_FUNCTIONS = frozenset({
     "sd_session_revoke", "sd_session_revoke_user", "sd_auth_cleanup",
     "sd_report_reserve", "sd_report_commit", "sd_report_refund",
     "sd_usage_summary", "sd_report_history", "sd_usage_cleanup",
+    "sd_payment_record", "sd_payment_mark_used", "sd_payment_history", "sd_payment_status",
 })
 
 

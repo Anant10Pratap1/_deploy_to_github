@@ -2226,6 +2226,14 @@ ACCOUNT_BODY = """
       <p style="margin-top:4px"><strong id="usage-count">&hellip;</strong>
         <span id="usage-left"></span></p>
 
+      <p class="label">Plan</p>
+      <p style="margin-top:4px"><strong id="plan-status">&hellip;</strong>
+        <span id="plan-detail"></span></p>
+
+      <p class="label">Payments</p>
+      <ul id="payment-history" style="margin-top:4px;padding-left:18px"></ul>
+      <p id="payments-empty" style="margin-top:4px;display:none">No payments yet.</p>
+
       <p class="label">Your reports</p>
       <ul id="report-history" style="margin-top:4px;padding-left:18px"></ul>
       <p id="history-empty" style="margin-top:4px;display:none">No reports yet.</p>

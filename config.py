@@ -442,6 +442,22 @@ def accounts_are_configured() -> bool:
     return bool(durable_is_configured() and RESEND_API_KEY and MAIL_FROM and SESSION_SECRET)
 
 
+def accounts_are_required() -> bool:
+    """
+    True when nobody may use the account-gated features (a report, Kundli, horoscope, compatibility,
+    chat) without a verified account. On a public deployment that is always the case, so a missing
+    sign-in setup can only ever REFUSE requests, never let them through anonymously. Set
+    SD_REQUIRE_ACCOUNTS=0 to switch this off on a public deployment (a temporary measure while sign-in
+    is being set up); SD_REQUIRE_ACCOUNTS=1 turns it on anywhere. Same-machine development is exempt.
+    """
+    raw = os.getenv("SD_REQUIRE_ACCOUNTS", "").strip().lower()
+    if raw in ("0", "false", "no", "off"):
+        return accounts_are_configured()
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    return bool(is_public_deployment() or accounts_are_configured())
+
+
 # ----------------------------------------------------------------------
 # Future SaaS seams (deliberately NOT implemented yet)
 # ----------------------------------------------------------------------

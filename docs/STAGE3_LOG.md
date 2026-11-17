@@ -139,3 +139,21 @@ netbanking); if its script cannot load it falls back to the hosted page. `securi
 `checkout.razorpay.com` (script), `api.razorpay.com` (frame, connect) and `cdn.razorpay.com` (images), lets the payment
 window use the Payment Request API, and `Cross-Origin-Opener-Policy` is now `same-origin-allow-popups` so a bank or UPI
 app window can talk back. Tested with a stubbed Razorpay script; the real window is verified on the live site.
+
+## Loop 6 - mandatory e-mail accounts, payments bound to the account
+
+**Built:** no anonymous report generation (accounts are required on a public deployment, and a missing sign-in setup refuses
+instead of allowing); a payment and its pass belong to the paying account (`sd_user` on the Razorpay order, `u` in the signed
+pass, checked against the session); `payments.py` + `docs/supabase_stage3_payments.sql` (history, plan status, one payment one
+account, idempotent); `GET /api/account/plan`; "Plan" and "Payments" on the account page; the Pay button sends a visitor who is
+not signed in to sign in first. `SD_REQUIRE_ACCOUNTS` is the explicit temporary switch.
+
+**Tests:** whole suite 871 run, 0 failed, 39 skipped (route tests need FastAPI). 22 new tests in `tests/test_account_payments.py`
+(pass binding and forgery, the one-payment-one-account rule, per-account isolation, plan status, expiry, sign-out/sign-in,
+a mailbox spelled another way, a database that is down, nothing recorded without accounts; the database ones ran on a real
+PostgreSQL). Browser checks of the account page (paid, free, plan service down).
+
+**Not verified:** the FastAPI route layer, Supabase's own API and policies, Resend, and a real payment bound to an account.
+
+**Action needed after pushing:** the live site refuses reports until sign-in is set up (Supabase project, the three SQL files,
+Resend, and their environment variables).

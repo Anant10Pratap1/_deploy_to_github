@@ -777,10 +777,10 @@ class GatingWiring(unittest.TestCase):
         self.assertNotIn("plans.GUEST.id", body)
         self.assertNotIn('kind="guest"', body)
 
-    def test_the_gate_is_off_without_accounts_a_pass_a_key_or_local_development(self):
+    def test_the_gate_is_off_only_where_accounts_are_not_required_or_for_a_key_or_local_development(self):
         gate = self.deps[self.deps.index("def _accounts_gate_applies"):]
-        gate = gate[:gate.index("def _login_required")]
-        for needle in ("accounts_are_configured()", 'principal.kind == "anonymous"', 'startswith("local-dev:")'):
+        gate = gate[:gate.index("def _accounts_unavailable")]
+        for needle in ("accounts_are_required()", 'principal.kind == "anonymous"', 'startswith("local-dev:")'):
             self.assertIn(needle, gate)
 
     def test_the_two_reasons_are_the_ones_the_pages_listen_for(self):
@@ -805,14 +805,14 @@ class GatingWiring(unittest.TestCase):
     def test_starting_a_payment_needs_a_verified_account_when_accounts_are_on(self):
         decl = self.pay[self.pay.index('@router.post("/api/pay/order"'):][:260]
         self.assertIn("require_account_to_pay", decl)
-        body = self.deps[self.deps.index("async def require_account_to_pay"):][:700]
-        self.assertIn("accounts_are_configured()", body)
-        self.assertIn("raise _login_required()", body)
+        body = self.deps[self.deps.index("async def require_account_to_pay"):][:900]
+        self.assertIn("accounts_are_required()", body)
+        self.assertIn("_login_required()", body)
 
     def test_payment_is_not_asked_before_sign_in_when_accounts_are_on(self):
         cfg = self.pay[self.pay.index("def pay_config"):][:900]
-        self.assertIn("not accounts_on", cfg)
-        self.assertIn('"accounts": accounts_on', cfg)
+        self.assertIn("not config.accounts_are_required()", cfg)
+        self.assertIn('"accounts": config.accounts_are_required()', cfg)
 
 
 # ======================================================================

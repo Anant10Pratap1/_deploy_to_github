@@ -140,12 +140,23 @@ async def get_principal(
         except passes.PassInvalid:
             claims = None
 
+        # A pass belongs to the account that paid (its signed claims name it). With accounts
+        # required, a pass that does not match the signed-in session is ignored, exactly like a
+        # stale one: another account's pass, or one carried to a browser that is not signed in,
+        # opens nothing.
+        if claims and config.accounts_are_required() and not _is_local_dev_request(request):
+            member = await _member_principal(request)
+            owner = claims.get("user")
+
+            if member is None or not owner or owner != member.claims["user_id"]:
+                claims = None
+
         if claims:
             return Principal(
                 id=f"pass:{claims['order']}",
                 kind="pass",
                 plan_id="single_report",
-                claims={"order": claims["order"]},
+                claims={"order": claims["order"], "user": claims.get("user") or ""},
             )
 
     # Subscription tokens belonged to the payment flow, which this
@@ -290,10 +301,25 @@ limit_report = rate_limit("report", 20, 600)       # reports asked for by one co
 # or premium_required (402). With accounts off nothing here changes the old behaviour.
 
 def _accounts_gate_applies(principal: Principal) -> bool:
+    """
+    True for an ordinary visitor who must sign in. It is true whenever accounts are REQUIRED
+    (always on a public deployment), not only when they are configured: if the sign-in setup
+    is missing, the visitor is refused (503, accounts_unavailable) and never let through
+    anonymously.
+    """
     return bool(
-        config.accounts_are_configured()
+        config.accounts_are_required()
         and principal.kind == "anonymous"
         and not principal.id.startswith("local-dev:")
+    )
+
+
+def _accounts_unavailable() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Sign-in is being set up and is not available yet, so reports cannot be created right now. "
+               "Please try again later.",
+        headers={"X-SD-Reason": "accounts_unavailable", "Retry-After": "300"},
     )
 
 
@@ -314,6 +340,9 @@ def _premium_required(what: str = "This") -> HTTPException:
 
 
 async def _member_principal(request: Request) -> Optional[Principal]:
+    if not config.accounts_are_configured():
+        return None
+
     user = await run_in_threadpool(accounts.user_from_request, request)
 
     if user is None:
@@ -343,7 +372,7 @@ async def enforce_account_access(
     member = await _member_principal(request)
 
     if member is None:
-        raise _login_required()
+        raise _login_required() if config.accounts_are_configured() else _accounts_unavailable()
 
     return member
 
@@ -363,7 +392,7 @@ async def enforce_horoscope_access(
     member = await _member_principal(request)
 
     if member is None:
-        raise _login_required()
+        raise _login_required() if config.accounts_are_configured() else _accounts_unavailable()
 
     cap = config.MEMBER_HOROSCOPES_PER_DAY
 
@@ -398,24 +427,29 @@ async def enforce_premium_access(
 
     if _accounts_gate_applies(principal):
         if await _member_principal(request) is None:
-            raise _login_required()
+            raise _login_required() if config.accounts_are_configured() else _accounts_unavailable()
 
         raise _premium_required()
 
     return principal
 
 
-async def require_account_to_pay(request: Request) -> None:
+async def require_account_to_pay(request: Request) -> Optional[Principal]:
     """
-    Starting a payment needs a verified account when accounts are on, so every payment belongs
-    to an e-mail address that has been checked. With accounts off nothing changes.
+    Starting a payment needs a verified account when accounts are required, so every payment belongs
+    to an e-mail address that has been checked. Returns that account (or None where accounts are not
+    required). The payment is made out to this account: see passes.start_checkout.
     """
 
-    if not config.accounts_are_configured():
-        return
+    if not config.accounts_are_required():
+        return None
 
-    if await _member_principal(request) is None:
-        raise _login_required()
+    member = await _member_principal(request)
+
+    if member is None:
+        raise _login_required() if config.accounts_are_configured() else _accounts_unavailable()
+
+    return member
 
 
 async def enforce_chat_access(
@@ -451,8 +485,8 @@ async def enforce_report_access(
 
         member = await _member_principal(request)
 
-        if member is None:
-            raise _login_required()              # no free reading without a verified account
+        if member is None:                       # no reading without a verified account
+            raise _login_required() if config.accounts_are_configured() else _accounts_unavailable()
 
         return member
 
