@@ -260,6 +260,31 @@ class Keys(Base):
         self.assertNotIn("wrong-key", str(cm.exception))
         self.assertNotIn(self.fake.url, str(cm.exception))
 
+    def test_a_publishable_key_is_named_as_the_cause_without_leaking_it(self):
+        # The live failure of 18 Nov 2026: the publishable key was pasted
+        # where the secret key belongs, and every signup answered HTTP 401.
+        config.DURABLE_KEY = "sb_publishable_" + "Q" * 31
+        with self.assertRaises(durable.DurableError) as cm:
+            durable.select("feedback")
+        self.assertIn("publishable key", str(cm.exception))
+        self.assertNotIn("Q" * 8, str(cm.exception))
+        with self.assertRaises(durable.DurableError) as cm:
+            durable.rpc(sorted(durable.RPC_FUNCTIONS)[0], {})
+        self.assertIn("publishable key", str(cm.exception))
+        self.assertNotIn("Q" * 8, str(cm.exception))
+
+    def test_key_kind(self):
+        import base64 as b64, json as js
+        def jwt(role):
+            body = b64.urlsafe_b64encode(js.dumps({"role": role}).encode()).decode().rstrip("=")
+            return "eyJhbGciOiJIUzI1NiJ9." + body + ".sig"
+        self.assertEqual(durable.key_kind("sb_secret_abc"), "secret")
+        self.assertEqual(durable.key_kind("sb_publishable_abc"), "publishable")
+        self.assertEqual(durable.key_kind(jwt("service_role")), "service_role")
+        self.assertEqual(durable.key_kind(jwt("anon")), "anon")
+        self.assertEqual(durable.key_kind("eyJ.not-base64!.x"), "unknown")
+        self.assertEqual(durable.key_kind(""), "unknown")
+
 
 class Failures(Base):
     def test_one_server_error_is_retried_once(self):

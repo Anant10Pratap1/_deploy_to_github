@@ -31,6 +31,7 @@ The tables are created once with docs/supabase_setup.sql.
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import threading
@@ -103,6 +104,41 @@ def _headers(extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     return headers
 
 
+def key_kind(key: Optional[str] = None) -> str:
+    """
+    What kind of Supabase key is configured: "secret", "service_role",
+    "publishable", "anon" or "unknown". Looks only at the key's public prefix
+    (or a JWT's unsigned role claim); never returns any part of the key.
+    """
+    key = config.DURABLE_KEY if key is None else key
+    key = key or ""
+    if key.startswith("sb_secret_"):
+        return "secret"
+    if key.startswith("sb_publishable_"):
+        return "publishable"
+    if key.startswith("eyJ") and key.count(".") == 2:
+        try:
+            part = key.split(".")[1]
+            claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+            role = str(claims.get("role") or "")
+        except Exception:
+            role = ""
+        if role in ("service_role", "anon"):
+            return role
+    return "unknown"
+
+
+def _key_hint(code: int) -> str:
+    """A pointer to the usual cause of a 401/403, without any of the key."""
+    if code not in (401, 403):
+        return ""
+    kind = key_kind()
+    if kind in ("publishable", "anon"):
+        return (f" (SUPABASE_SERVICE_KEY is the {kind} key; the server needs the"
+                " secret / service_role key)")
+    return ""
+
+
 def _call(method: str, table: str, query: str = "", body: Any = None, prefer: str = "") -> Any:
     """One request. Returns the decoded JSON, or None for an empty body."""
     return _request(method, table, query, body, prefer)[0]
@@ -138,7 +174,7 @@ def _request(method: str, table: str, query: str = "", body: Any = None, prefer:
             code = error.code
             error.close()
             if code < 500:
-                raise DurableError(f"{method} {PREFIX}{table} refused: HTTP {code}") from None
+                raise DurableError(f"{method} {PREFIX}{table} refused: HTTP {code}{_key_hint(code)}") from None
             last = DurableError(f"{method} {PREFIX}{table} failed: HTTP {code}")
 
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
@@ -367,7 +403,7 @@ def rpc(function: str, arguments: Dict[str, Any]) -> Any:
     except urllib.error.HTTPError as error:
         code = error.code
         error.close()
-        raise DurableError(f"{function} failed: HTTP {code}") from None
+        raise DurableError(f"{function} failed: HTTP {code}{_key_hint(code)}") from None
 
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
         raise DurableError(f"{function} unreachable: {type(error).__name__}") from None
