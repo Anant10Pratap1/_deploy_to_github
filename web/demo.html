@@ -763,7 +763,16 @@
     return response.text().then(function (text) {
       var data = {};
       try { data = text ? JSON.parse(text) : {}; } catch (e) { data = {}; }
-      var error = new Error(SD.formatDetail(data.detail || ("HTTP " + response.status)));
+      // SD.formatDetail lives in app.js. If the browser ever pairs this page with an older cached
+      // app.js that lacks it (the "SD.formatDetail is not a function" report), say so in the
+      // console and still show the server's message instead of failing on the error path itself.
+      var detail = data.detail || ("HTTP " + response.status);
+      var format = (window.SD && typeof SD.formatDetail === "function") ? SD.formatDetail : null;
+      if (!format) {
+        if (window.console) { console.warn("app.js is outdated (no SD.formatDetail); reload the page"); }
+        format = function (d) { return typeof d === "string" ? d : "The request could not be completed (HTTP " + response.status + ")."; };
+      }
+      var error = new Error(format(detail));
       error.status = response.status;
       error.reason = response.headers.get("X-SD-Reason") || "";
       throw error;

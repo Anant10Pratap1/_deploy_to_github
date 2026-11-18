@@ -40,7 +40,8 @@ def _served_pages():
     """The page names api.py serves, read from its PAGES list (api.py needs fastapi to import)."""
     text = (Path(ROOT) / "api.py").read_text(encoding="utf-8")
     block = re.search(r"^PAGES = \[(.*?)\]", text, re.S | re.M).group(1)
-    return re.findall(r'"([a-z\-]+)"', block)
+    # "home" is another address for index.html (the site's root shows the login page).
+    return [name for name in re.findall(r'"([a-z\-]+)"', block) if name != "home"]
 
 
 def _js(fn, value):
@@ -120,7 +121,7 @@ class ServedPages(unittest.TestCase):
                 self.assertEqual(len(re.findall(r"<h1\b", text)), 1)
 
     def test_local_links_point_at_served_pages(self):
-        served = set(_served_pages()) | {""}
+        served = set(_served_pages()) | {"", "home"}
         for name in _served_pages():
             text = (WEB / f"{name}.html").read_text(encoding="utf-8")
             for href in re.findall(r'<a [^>]*href="(/[^"#?]*)', text):

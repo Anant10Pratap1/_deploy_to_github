@@ -305,6 +305,10 @@ def _upgrade_notice(plan: plans.Plan, locked: List[str]) -> str:
 # WRITING THE READING IN PARALLEL SLICES
 # ======================================================================
 
+# A repair round is only started while less than this share of the time budget is used.
+REPAIR_BUDGET_SHARE = 0.6
+
+
 def _write_one(
     group: List[str],
     human_text: str,
@@ -421,7 +425,6 @@ def _assemble(results: List[Dict[str, Any]], all_sections: List[str]):
 
         group = result["group"]
         check = result["check"]
-        offset = all_sections.index(group[0])
         keep = set(check.sections_found)
 
         if result["model"] and result["model"] not in models:
@@ -445,9 +448,11 @@ def _assemble(results: List[Dict[str, Any]], all_sections: List[str]):
                 continue
 
             seen.add(local)
-            chunks[offset + local] = (
-                f"## {offset + local + 1}. {section['title']}\n\n{section['body']}"
-            )
+            # The place in the whole report comes from the section's NAME, so a repair
+            # slice (only the sections that were missing, not contiguous) lands where it
+            # belongs. The first good copy of a section wins.
+            index = all_sections.index(group[local])
+            chunks.setdefault(index, f"## {index + 1}. {section['title']}\n\n{section['body']}")
 
     if not chunks:
         for error in errors:
@@ -572,6 +577,19 @@ def generate_report(
     results = _write_groups(groups, human_text, lang, api_key)
 
     reading, model_used, usage, missing_sections = _assemble(results, plan.sections)
+
+    # Module 15, repair stage: sections that no model finished are asked for again, once,
+    # on their own (a shorter request is far more likely to fit in the output limit and the
+    # time left). Only the missing sections are rewritten - the good ones are kept as they
+    # are - and only if enough of the time budget remains. Never more than one repair round.
+    elapsed = time.monotonic() - started
+    if missing_sections and elapsed < config.LLM_REPORT_DEADLINE_SECONDS * REPAIR_BUDGET_SHARE:
+        logger.warning("repairing %d missing section(s): %s", len(missing_sections),
+                       ", ".join(missing_sections))
+        repair = _write_groups([list(missing_sections)], human_text, lang, api_key)
+        if any(r["error"] is None for r in repair):
+            reading, model_used, usage, missing_sections = _assemble(results + repair, plan.sections)
+            logger.info("after repair %d section(s) still missing", len(missing_sections))
 
     reading_complete = not missing_sections
 

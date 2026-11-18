@@ -1,0 +1,790 @@
+/* Sanatan Drishti - the login page and the signed-in app (pre-Stage-5).
+
+   Everything the page shows comes from the server: the navigation, the report list, every
+   lock, every counter (GET /api/app/state, evaluated by the server's permission service).
+   This file only renders it. Nothing about access is decided here, and premium content is
+   never sent to a free account in the first place - the blur over a locked card covers
+   placeholder bars, not real data.
+
+   All text from the server is inserted with textContent. The only markup inserted is the
+   Kundli SVG the server draws from numbers, parsed as SVG and stripped of scripts and
+   event handlers first. */
+(function () {
+  "use strict";
+
+  // ------------------------------------------------------------------
+  // Small helpers
+  // ------------------------------------------------------------------
+
+  function el(tag, attrs, children) {
+    var node = document.createElement(tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        var v = attrs[k];
+        if (v === null || v === undefined || v === false) { return; }
+        if (k === "text") { node.textContent = v; }
+        else if (k === "cls") { node.className = v; }
+        else if (k.indexOf("on") === 0 && typeof v === "function") { node.addEventListener(k.slice(2), v); }
+        else { node.setAttribute(k, v === true ? "" : String(v)); }
+      });
+    }
+    (children || []).forEach(function (c) {
+      if (c === null || c === undefined || c === false) { return; }
+      node.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+    });
+    return node;
+  }
+
+  function clear(node) { while (node.firstChild) { node.removeChild(node.firstChild); } return node; }
+
+  function detailText(detail, status) {
+    if (typeof detail === "string") { return detail; }
+    if (Array.isArray(detail)) {
+      var parts = detail.map(function (d) {
+        if (!d || typeof d !== "object") { return ""; }
+        var loc = Array.isArray(d.loc) ? d.loc[d.loc.length - 1] : "";
+        return (loc ? String(loc).replace(/_/g, " ") + ": " : "") + (d.msg || "is not valid");
+      }).filter(Boolean);
+      if (parts.length) { return parts.join(". "); }
+    }
+    return "The request could not be completed (HTTP " + status + ").";
+  }
+
+  function api(method, url, body) {
+    var options = { method: method, credentials: "same-origin", headers: { "Accept": "application/json" } };
+    if (body !== undefined) {
+      options.headers["Content-Type"] = "application/json";
+      options.body = JSON.stringify(body);
+    }
+    return fetch(url, options).then(function (res) {
+      return res.text().then(function (text) {
+        var data = {};
+        try { data = text ? JSON.parse(text) : {}; } catch (e) { data = { detail: text.slice(0, 200) }; }
+        if (!res.ok) {
+          var error = new Error(detailText(data.detail, res.status));
+          error.status = res.status;
+          error.reason = res.headers.get("X-SD-Reason") || "";
+          throw error;
+        }
+        return data;
+      });
+    });
+  }
+
+  function newKey() {
+    var a = new Uint8Array(12);
+    (window.crypto || window.msCrypto).getRandomValues(a);
+    return "k_" + Array.prototype.map.call(a, function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+  }
+
+  function note(kind, text) { return el("div", { cls: "note note-" + kind, role: kind === "bad" ? "alert" : "status", text: text }); }
+
+  function busy(button, on, label) {
+    if (on) {
+      button.dataset.label = button.textContent;
+      button.disabled = true;
+      clear(button).appendChild(el("span", { cls: "spinner" }));
+      button.appendChild(document.createTextNode(" " + (label || "Please wait…")));
+    } else {
+      button.disabled = false;
+      button.textContent = button.dataset.label || button.textContent;
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Login page
+  // ------------------------------------------------------------------
+
+  function loginPage() {
+    var msg = document.getElementById("auth-msg");
+    var next = "/app";
+    try {
+      var asked = new URLSearchParams(location.search).get("next");
+      if (asked && /^\/[A-Za-z0-9_\-\/#]*$/.test(asked) && asked.indexOf("//") !== 0) { next = asked; }
+    } catch (e) { /* keep /app */ }
+
+    function show(name) {
+      ["in", "up", "forgot", "verify"].forEach(function (n) {
+        document.getElementById("form-" + n).classList.toggle("on", n === name);
+      });
+      document.getElementById("tab-in").setAttribute("aria-selected", String(name === "in"));
+      document.getElementById("tab-up").setAttribute("aria-selected", String(name === "up"));
+      clear(msg);
+    }
+
+    function say(kind, text) { clear(msg).appendChild(note(kind, text)); }
+
+    Array.prototype.forEach.call(document.querySelectorAll("[data-tab]"), function (b) {
+      b.addEventListener("click", function () { show(b.getAttribute("data-tab")); });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-show]"), function (b) {
+      b.addEventListener("click", function () { show(b.getAttribute("data-show")); });
+    });
+
+    var options = { enabled: true, password_reset: false };
+    api("GET", "/api/auth/options").then(function (o) {
+      options = o;
+      if (!o.enabled) { document.getElementById("auth-off").hidden = false; }
+    }).catch(function () { /* the forms still try */ });
+
+    api("GET", "/api/auth/me").then(function (me) {
+      if (me.authenticated && location.hash !== "#verify") { location.replace(next); }
+      if (me.authenticated && location.hash === "#verify") { show("verify"); }
+    }).catch(function () {});
+
+    function done(result) {
+      if (result && result.verified === false) {
+        show("verify");
+        say("info", result.code_sent ? "Account created. We sent a six-digit code to your e-mail."
+          : "Account created. Confirm your e-mail to start: request a code below.");
+        return;
+      }
+      location.replace(next);
+    }
+
+    document.getElementById("form-in").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var button = e.target.querySelector("button[type=submit]");
+      busy(button, true, "Signing in…");
+      api("POST", "/api/auth/login", {
+        email: document.getElementById("in-email").value.trim(),
+        password: document.getElementById("in-pass").value
+      }).then(function () { location.replace(next); })
+        .catch(function (err) { busy(button, false); say("bad", err.message); });
+    });
+
+    document.getElementById("form-up").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var p1 = document.getElementById("up-pass").value, p2 = document.getElementById("up-pass2").value;
+      if (p1 !== p2) { say("bad", "The two passwords are not the same."); return; }
+      var button = e.target.querySelector("button[type=submit]");
+      busy(button, true, "Creating your account…");
+      api("POST", "/api/auth/signup", { email: document.getElementById("up-email").value.trim(), password: p1 })
+        .then(done)
+        .catch(function (err) { busy(button, false); say("bad", err.message); });
+    });
+
+    document.getElementById("form-forgot").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var button = e.target.querySelector("button[type=submit]");
+      busy(button, true, "Sending…");
+      api("POST", "/api/auth/password/forgot", { email: document.getElementById("fp-email").value.trim() })
+        .then(function (r) {
+          busy(button, false);
+          say("ok", r.message || "If the address has an account, a code is on its way.");
+          document.getElementById("fp-step2").hidden = false;
+        })
+        .catch(function (err) { busy(button, false); say(err.reason === "mail_unavailable" ? "warn" : "bad", err.message); });
+    });
+
+    document.getElementById("fp-reset").addEventListener("click", function (e) {
+      var button = e.target;
+      busy(button, true, "Saving…");
+      api("POST", "/api/auth/password/reset", {
+        email: document.getElementById("fp-email").value.trim(),
+        code: document.getElementById("fp-code").value.trim(),
+        password: document.getElementById("fp-pass").value
+      }).then(function () { location.replace(next); })
+        .catch(function (err) { busy(button, false); say("bad", err.message); });
+    });
+
+    document.getElementById("form-verify").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var button = e.target.querySelector("button[type=submit]");
+      busy(button, true, "Checking…");
+      api("POST", "/api/auth/email/verify", { code: document.getElementById("vf-code").value.trim() })
+        .then(function () { location.replace(next); })
+        .catch(function (err) { busy(button, false); say("bad", err.message); });
+    });
+
+    document.getElementById("vf-resend").addEventListener("click", function () {
+      api("POST", "/api/auth/email/resend", {}).then(function () { say("ok", "A new code is on its way."); })
+        .catch(function (err) { say("bad", err.message); });
+    });
+
+    if (location.hash === "#signup") { show("up"); }
+  }
+
+  // ------------------------------------------------------------------
+  // The app
+  // ------------------------------------------------------------------
+
+  var STATE = null;
+  var view = null;
+
+  function reportById(id) {
+    var list = (STATE && STATE.reports) || [];
+    for (var i = 0; i < list.length; i++) { if (list[i].id === id) { return list[i]; } }
+    return null;
+  }
+
+  function loadState() {
+    return api("GET", "/api/app/state").then(function (s) {
+      if (!s.authenticated) { location.replace("/login?next=" + encodeURIComponent("/app" + location.hash)); return null; }
+      STATE = s;
+      document.getElementById("user-email").textContent = (s.user && s.user.email) || "";
+      var badge = document.getElementById("plan-badge");
+      var premium = s.summary && s.summary.premium;
+      badge.className = "badge " + (premium ? "badge-premium" : "badge-free");
+      badge.textContent = premium ? "★ Premium" : "Free plan";
+      renderNav();
+      return s;
+    });
+  }
+
+  function currentPage() { return (location.hash || "#dashboard").slice(1).split("?")[0] || "dashboard"; }
+
+  function renderNav() {
+    var nav = clear(document.getElementById("side-nav"));
+    nav.appendChild(el("div", { cls: "nav-head", text: "Sections" }));
+    var page = currentPage();
+    STATE.navigation.forEach(function (item) {
+      var r = item.report ? reportById(item.report) : null;
+      var locked = r && r.access_now && !r.access_now.allowed;
+      var a = el("a", { href: "#" + item.id, "aria-current": item.id === page ? "page" : null }, [
+        el("span", { cls: "ico", "aria-hidden": "true", text: item.icon }),
+        el("span", { text: item.label }),
+        locked ? el("span", { cls: "lock", title: "Locked", text: "🔒" }) : null
+      ]);
+      if (item.page === "logout") {
+        a.addEventListener("click", function (e) { e.preventDefault(); logout(); });
+      }
+      nav.appendChild(a);
+    });
+  }
+
+  function logout() {
+    api("POST", "/api/auth/logout", {}).catch(function () {}).then(function () { location.replace("/login"); });
+  }
+
+  function route() {
+    var page = currentPage();
+    var nav = document.getElementById("side-nav");
+    nav.classList.remove("open");
+    document.getElementById("nav-toggle").setAttribute("aria-expanded", "false");
+    if (!STATE) { return; }
+    renderNav();
+    var item = STATE.navigation.filter(function (n) { return n.id === page; })[0];
+    if (!item && reportById(page)) { item = { id: page, page: "report", report: page }; }   // reports not in the menu
+    item = item || STATE.navigation[0];
+    clear(view);
+    window.scrollTo(0, 0);
+    if (item.page === "dashboard") { return dashboard(); }
+    if (item.page === "report") { return reportPage(reportById(item.report)); }
+    if (item.page === "all_reports") { return allReports(); }
+    if (item.page === "my_reports") { return myReports(); }
+    if (item.page === "subscription") { return subscriptionPage(); }
+    if (item.page === "profile") { return profilePage(); }
+    if (item.page === "logout") { return logout(); }
+    return dashboard();
+  }
+
+  function stat(label, used, limit, foot) {
+    var pct = limit ? Math.min(100, Math.round(100 * used / limit)) : 0;
+    return el("div", { cls: "stat" }, [
+      el("div", { cls: "label", text: label }),
+      el("div", { cls: "value", text: used + "/" + limit }),
+      el("div", { cls: "meter", role: "img", "aria-label": used + " of " + limit + " used" }, [el("span", { style: "width:" + pct + "%" })]),
+      foot ? el("div", { cls: "muted", text: foot }) : null
+    ]);
+  }
+
+  function reportCard(r) {
+    var a = r.access_now || {};
+    var locked = !a.allowed || (r.access === "premium" && a.blur);
+    var tag = r.access === "free" ? ["tag-free", "Free"] : r.access === "limited" ? ["tag-limited", "Limited"]
+      : r.access === "preview" ? ["tag-limited", a.blur ? "Top 3 free" : "Full"] : ["tag-premium", a.allowed ? "Premium" : "🔒 Premium"];
+    var card = el("article", { cls: "card" + (locked && r.access === "premium" ? " locked" : "") }, [
+      el("span", { cls: "tag " + tag[0], text: tag[1] }),
+      el("div", { cls: "ico", "aria-hidden": "true", text: r.icon }),
+      el("h3", { text: r.name }),
+      el("div", { cls: "body" }, [el("p", { text: r.description })]),
+      el("a", { cls: "btn btn-sm " + (locked ? "btn-gold" : "btn-primary"), href: "#" + r.id,
+        text: locked ? (a.reason === "limit_reached" ? "Limit reached — upgrade" : "Unlock with Premium") : "Open" })
+    ]);
+    return card;
+  }
+
+  function dashboard() {
+    var s = STATE.summary;
+    var name = (STATE.user.profile && STATE.user.profile.full_name) || "";
+    view.appendChild(el("div", { cls: "hello" }, [
+      el("div", null, [el("h1", { text: "Namaste" + (name ? ", " + name : "") }),
+        el("p", { cls: "muted", text: s.premium ? "Premium is active until " + new Date(s.premium_until).toLocaleDateString() + "."
+          : "Your free plan: three daily reports, and Kundli and matchmaking to try." })])
+    ]));
+    if (!STATE.user.email_verified && STATE.summary && STATE.summary.verified === false) {
+      view.appendChild(note("warn", "Please confirm your e-mail address to start generating reports."));
+    }
+    var freeIds = s.free_report_ids || [];
+    view.appendChild(el("div", { cls: "stats" }, [
+      el("div", { cls: "stat" }, [el("div", { cls: "label", text: "Free reports" }),
+        el("div", { cls: "value", style: "font-size:1.35rem", text: freeIds.length + " Free Reports Available" }),
+        el("div", { cls: "muted", text: "Uses today: " + s.free_reports.used + "/" + s.free_reports.limit })]),
+      stat("Kundli Usage", s.kundli.used, s.kundli.limit, s.premium ? "Unlimited with Premium" : s.kundli.remaining + " left on your account"),
+      stat("Matchmaking Usage", s.matchmaking.used, s.matchmaking.limit, s.premium ? "Unlimited with Premium" : s.matchmaking.remaining + " left on your account"),
+      el("div", { cls: "stat" }, [el("div", { cls: "label", text: "Subscription" }),
+        el("div", { cls: "value", text: s.premium ? "Premium" : "Free" }),
+        el("a", { href: "#subscription", text: s.premium ? "Payments and renewal" : "See plans" })])
+    ]));
+    view.appendChild(el("h2", { text: "Your free reports" }));
+    view.appendChild(el("div", { cls: "cards" }, STATE.reports.filter(function (r) { return r.access === "free"; }).map(reportCard)));
+    view.appendChild(el("h2", { text: "Kundli and matching", style: "margin-top:1.4em" }));
+    view.appendChild(el("div", { cls: "cards" }, STATE.reports.filter(function (r) { return r.access === "limited" || r.access === "preview"; }).map(reportCard)));
+    if (!s.premium) {
+      view.appendChild(el("div", { cls: "upgrade-banner" }, [
+        el("div", null, [el("h2", { text: "Unlock Your Complete Astrological Analysis" }),
+          el("p", { text: "Complete life reading, dasha timeline, career, marriage, numerology, remedies and every chart detail." })]),
+        el("a", { cls: "btn btn-gold", href: "#subscription", text: "Upgrade to Premium" })
+      ]));
+    }
+    view.appendChild(el("h2", { text: "Premium reports" }));
+    view.appendChild(el("div", { cls: "cards" }, STATE.reports.filter(function (r) { return r.access === "premium"; }).map(reportCard)));
+  }
+
+  function allReports() {
+    view.appendChild(el("h1", { text: "All reports" }));
+    view.appendChild(el("p", { cls: "muted", text: "Every report and section. Locked ones open with Premium." }));
+    view.appendChild(el("div", { cls: "cards" }, STATE.reports.map(reportCard)));
+  }
+
+  // ---------------- report page ----------------
+
+  var FIELDS = [["name", "Name", "text", "name"], ["date_of_birth", "Date of birth", "date", "bday"],
+    ["birth_time", "Time of birth", "time", "off"], ["birth_place", "Place of birth (city, country)", "text", "off"]];
+
+  function birthFields(prefix, values, heading) {
+    var box = el("fieldset", { style: "border:0;padding:0;margin:0 0 .6em" }, [heading ? el("legend", { cls: "muted", text: heading }) : null]);
+    var grid = el("div", { cls: "grid2" });
+    FIELDS.forEach(function (f) {
+      var id = "f-" + prefix + f[0];
+      var value = values ? values[f[0]] || "" : "";
+      grid.appendChild(el("div", { cls: "field" }, [el("label", { "for": id, text: f[1] }),
+        el("input", { id: id, name: prefix + f[0], type: f[2], value: value, autocomplete: f[3], required: true })]));
+    });
+    box.appendChild(grid);
+    return box;
+  }
+
+  function toDisplayDate(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+    return m ? m[3] + "-" + m[2] + "-" + m[1] : iso;
+  }
+
+  function toDisplayTime(hhmm) {
+    var m = /^(\d{1,2}):(\d{2})/.exec(hhmm || "");
+    if (!m) { return hhmm; }
+    var h = parseInt(m[1], 10), ap = h >= 12 ? "PM" : "AM";
+    return ((h % 12) || 12) + ":" + m[2] + " " + ap;
+  }
+
+  function profileValues() {
+    var p = (STATE.user && STATE.user.profile) || {};
+    return { name: p.full_name || "", date_of_birth: p.birth_date || "", birth_time: p.birth_time || "", birth_place: p.birth_place || "" };
+  }
+
+  function lockedBlock(title, message, buttonText, href) {
+    var fake = el("div", { cls: "locked-fake", "aria-hidden": "true" });
+    for (var i = 0; i < 4; i++) { fake.appendChild(el("span")); }
+    return el("div", { cls: "locked-wrap" }, [fake, el("div", { cls: "locked-cover" }, [el("div", null, [
+      el("div", { cls: "lock-ico", "aria-hidden": "true", text: "🔒" }),
+      el("h4", { text: title }), el("p", { text: message }),
+      el("a", { cls: "btn btn-gold btn-sm", href: href || "#subscription", text: buttonText || "Upgrade to Premium" })])])]);
+  }
+
+  function reportPage(r) {
+    if (!r) { return dashboard(); }
+    var a = r.access_now || {};
+    view.appendChild(el("div", { cls: "report-head" }, [
+      el("div", null, [el("h1", { text: r.name }), el("p", { cls: "muted", text: r.description })]),
+      el("span", { cls: "tag " + (r.access === "free" ? "tag-free" : r.access === "premium" ? "tag-premium" : "tag-limited"),
+        text: r.access === "free" ? "Free" : r.access === "premium" ? "Premium" : r.access === "preview" ? "Top 3 free" : "Limited" })
+    ]));
+
+    if (!a.allowed) {
+      var msg = a.reason === "limit_reached"
+        ? (r.counter === "kundli" ? "Your free Kundli generation limit is over. Upgrade your plan to continue."
+          : r.counter === "matchmaking" ? "Your free matchmaking limit is over. Upgrade your plan to continue."
+            : "You have used today's free reports. Upgrade for unlimited reports.")
+        : a.reason === "email_unverified" ? "Please confirm your e-mail address first."
+          : "This report is part of Premium. Upgrade to unlock your complete analysis.";
+      view.appendChild(el("div", { cls: "panel" }, [lockedBlock(r.name + " is locked", msg,
+        a.reason === "email_unverified" ? "Confirm e-mail" : "Upgrade to Premium",
+        a.reason === "email_unverified" ? "/login#verify" : "#subscription")]));
+      return;
+    }
+
+    if (a.limit !== null && a.limit !== undefined && !STATE.summary.premium) {
+      view.appendChild(note("info", "Used " + a.used + " of " + a.limit + (r.period === "life" ? " on your account." : " today.")));
+    }
+
+    var out = el("div", { id: "report-out" });
+    var form = el("form", { cls: "panel", novalidate: true });
+
+    if (r.needs === "kundli") {
+      form.appendChild(el("p", { text: "Choose one of your generated Kundlis:" }));
+      var select = el("select", { id: "kundli-ref" });
+      form.appendChild(el("div", { cls: "field" }, [el("label", { "for": "kundli-ref", text: "Kundli" }), select]));
+      api("GET", "/api/reports/history").then(function (h) {
+        var kundlis = h.reports.filter(function (x) { return x.report_type === "kundli"; });
+        if (!kundlis.length) {
+          clear(form).appendChild(note("info", "Generate your Kundli first — then its charts, nakshatras and yogas open here."));
+          form.appendChild(el("a", { cls: "btn btn-primary", href: "#kundli", text: "Generate a Kundli" }));
+          return;
+        }
+        kundlis.forEach(function (k) {
+          select.appendChild(el("option", { value: k.ref, text: (k.label || "Kundli") + " — " + new Date(k.created_at).toLocaleString() }));
+        });
+      }).catch(function (err) { form.appendChild(note("bad", err.message)); });
+    } else {
+      form.appendChild(birthFields("", profileValues(), r.needs === "two_births" ? "First person" : null));
+      if (r.needs === "two_births") { form.appendChild(birthFields("partner_", null, "Second person")); }
+    }
+
+    var button = el("button", { cls: "btn btn-primary", type: "submit", text: "Generate " + r.name });
+    form.appendChild(button);
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var body = { report_id: r.id, idempotency_key: newKey(), input: {} };
+      if (r.needs === "kundli") {
+        body.kundli_ref = (document.getElementById("kundli-ref") || {}).value;
+      } else {
+        Array.prototype.forEach.call(form.querySelectorAll("input[name]"), function (input) {
+          var v = input.value.trim();
+          if (input.type === "date") { v = toDisplayDate(v); }
+          if (input.type === "time") { v = toDisplayTime(v); }
+          body.input[input.name] = v;
+        });
+      }
+      busy(button, true, r.uses_model ? "Calculating and writing (up to a minute)…" : "Calculating…");
+      clear(out);
+      api("POST", "/api/reports/generate", body).then(function (res) {
+        busy(button, false);
+        if (res.summary) { STATE.summary = res.summary; }
+        renderResult(out, res.result, res.ref);
+        loadState().then(function () { renderNav(); });
+      }).catch(function (err) {
+        busy(button, false);
+        if (err.status === 401) { location.replace("/login?next=" + encodeURIComponent("/app#" + r.id)); return; }
+        if (err.status === 402) {
+          out.appendChild(lockedBlock("Upgrade to continue", err.message, "See plans"));
+        } else {
+          out.appendChild(note("bad", err.message));
+        }
+        loadState();
+      });
+    });
+    view.appendChild(form);
+    view.appendChild(out);
+  }
+
+  function safeSvg(markup) {
+    try {
+      var doc = new DOMParser().parseFromString(markup, "image/svg+xml");
+      var svg = doc.documentElement;
+      if (!svg || svg.nodeName.toLowerCase() !== "svg") { return null; }
+      Array.prototype.forEach.call(svg.querySelectorAll("script, foreignObject, iframe, a"), function (n) { n.remove(); });
+      Array.prototype.forEach.call(svg.querySelectorAll("*"), function (n) {
+        Array.prototype.slice.call(n.attributes).forEach(function (at) {
+          if (/^on/i.test(at.name) || /javascript:/i.test(at.value)) { n.removeAttribute(at.name); }
+        });
+      });
+      return document.importNode(svg, true);
+    } catch (e) { return null; }
+  }
+
+  // A deliberately small Markdown renderer: headings, lists, paragraphs, **bold**. Text only.
+  function markdown(text) {
+    var box = el("div", { cls: "md" });
+    var list = null;
+    function inline(parent, line) {
+      line.split(/(\*\*[^*]+\*\*)/).forEach(function (part) {
+        if (/^\*\*[^*]+\*\*$/.test(part)) { parent.appendChild(el("strong", { text: part.slice(2, -2) })); }
+        else if (part) { parent.appendChild(document.createTextNode(part.replace(/[*_`]/g, ""))); }
+      });
+      return parent;
+    }
+    String(text || "").replace(/<[^>]*>/g, "").split(/\n/).forEach(function (raw) {
+      var line = raw.trim();
+      if (!line) { list = null; return; }
+      var h = /^(#{1,4})\s+(.*)$/.exec(line);
+      if (h) { list = null; box.appendChild(inline(el(h[1].length <= 2 ? "h2" : "h3"), h[2])); return; }
+      var li = /^([-*•]|\d+\.)\s+(.*)$/.exec(line);
+      if (li) {
+        if (!list) { list = el("ul"); box.appendChild(list); }
+        list.appendChild(inline(el("li"), li[2]));
+        return;
+      }
+      if (/^-{3,}$/.test(line)) { list = null; box.appendChild(el("hr")); return; }
+      list = null;
+      box.appendChild(inline(el("p"), line));
+    });
+    return box;
+  }
+
+  function renderBlock(b) {
+    var box = el("section", { cls: "block" }, [b.heading ? el("h3", { text: b.heading }) : null]);
+    if (b.type === "kv") {
+      var t = el("table", { cls: "kv" });
+      (b.rows || []).forEach(function (row) { t.appendChild(el("tr", null, [el("th", { text: row[0] }), el("td", { text: row[1] })])); });
+      box.appendChild(t);
+    } else if (b.type === "table") {
+      var tbl = el("table", { cls: "data" });
+      tbl.appendChild(el("tr", null, (b.columns || []).map(function (c) { return el("th", { text: c }); })));
+      (b.rows || []).forEach(function (row) { tbl.appendChild(el("tr", null, row.map(function (c) { return el("td", { text: c }); }))); });
+      box.appendChild(el("div", { cls: "table-wrap" }, [tbl]));
+    } else if (b.type === "list") {
+      var items = el("div", { cls: "items" });
+      (b.items || []).forEach(function (it) { items.appendChild(el("div", { cls: "item" }, [el("strong", { text: it.title }), el("span", { text: it.text })])); });
+      box.appendChild(items);
+      if (b.locked_count) {
+        box.appendChild(lockedBlock(b.locked_count + " more detail" + (b.locked_count === 1 ? "" : "s") + " locked",
+          "Free accounts see the first three. Premium shows every detail of your chart.", "Unlock all details"));
+      }
+    } else if (b.type === "text") {
+      box.appendChild(el("p", { text: b.text }));
+    } else if (b.type === "markdown") {
+      box.appendChild(markdown(b.markdown));
+    } else if (b.type === "svg") {
+      var svg = safeSvg(b.svg);
+      if (svg) { box.appendChild(el("div", { cls: "svg-wrap" }, [svg])); }
+    }
+    return box;
+  }
+
+  function renderResult(target, result, ref) {
+    clear(target);
+    if (!result) { target.appendChild(note("bad", "The report is empty.")); return; }
+    var panel = el("article", { cls: "panel" }, [
+      el("div", { cls: "report-head" }, [el("div", null, [el("h2", { text: result.title }), el("p", { cls: "muted", text: result.subtitle || "" })]),
+        el("span", { cls: "muted", text: "Basis: " + (result.basis || "calculated") })])
+    ]);
+    var svgs = (result.blocks || []).filter(function (b) { return b.type === "svg"; });
+    var rest = (result.blocks || []).filter(function (b) { return b.type !== "svg"; });
+    if (rest.length) { panel.appendChild(renderBlock(rest[0])); }
+    if (svgs.length) { panel.appendChild(el("div", { cls: "svg-row" }, svgs.map(renderBlock))); }
+    rest.slice(1).forEach(function (b) { panel.appendChild(renderBlock(b)); });
+    if (ref) { panel.appendChild(el("p", { cls: "muted", text: "Saved to My Reports." })); }
+    target.appendChild(panel);
+  }
+
+  function myReports() {
+    view.appendChild(el("h1", { text: "My reports" }));
+    var list = el("div", { cls: "items" }, [el("div", { cls: "loading" }, [el("span", { cls: "spinner dark" }), "Loading…"])]);
+    var out = el("div");
+    view.appendChild(list);
+    view.appendChild(out);
+    api("GET", "/api/reports/history").then(function (h) {
+      clear(list);
+      if (!h.reports.length) { list.appendChild(note("info", "No reports yet. Your generated reports are saved here.")); return; }
+      h.reports.forEach(function (r) {
+        var open = el("button", { cls: "btn btn-ghost btn-sm", type: "button", text: "Open" });
+        open.addEventListener("click", function () {
+          busy(open, true, "Opening…");
+          api("GET", "/api/reports/" + encodeURIComponent(r.ref)).then(function (row) {
+            busy(open, false);
+            renderResult(out, row.result, null);
+            out.scrollIntoView({ behavior: "smooth" });
+          }).catch(function (err) { busy(open, false); out.appendChild(note("bad", err.message)); });
+        });
+        list.appendChild(el("div", { cls: "item", style: "display:flex;justify-content:space-between;gap:1em;align-items:center" }, [
+          el("div", null, [el("strong", { text: r.name }), el("span", { cls: "muted", text: (r.label || "") + " · " + new Date(r.created_at).toLocaleString() })]),
+          open]));
+      });
+    }).catch(function (err) { clear(list).appendChild(note("bad", err.message)); });
+  }
+
+  // ---------------- payments ----------------
+
+  function rupees(paise) { return "₹" + (paise / 100).toLocaleString("en-IN"); }
+
+  function loadCheckout() {
+    return new Promise(function (resolve, reject) {
+      if (window.Razorpay) { resolve(); return; }
+      var s = document.createElement("script");
+      s.src = "https://checkout.razorpay.com/v1/checkout.js";
+      s.onload = function () { resolve(); };
+      s.onerror = function () { reject(new Error("The payment window could not load. Check your connection and try again.")); };
+      document.head.appendChild(s);
+    });
+  }
+
+  function showPaid(target, res) {
+    clear(target).appendChild(el("div", { cls: "success-burst panel" }, [el("div", { cls: "tick", text: "✓" }),
+      el("h2", { text: "Payment successful — Premium is active" }),
+      el("p", { text: res.premium_until ? "Active until " + new Date(res.premium_until).toLocaleDateString() + "." : "" }),
+      el("a", { cls: "btn btn-primary", href: "#dashboard", text: "Go to your dashboard" })]));
+    loadState();
+  }
+
+  function poll(orderId, target, until) {
+    var started = Date.now();
+    function tick() {
+      api("GET", "/api/payments/status/" + encodeURIComponent(orderId)).then(function (res) {
+        if (res.status === "paid") { showPaid(target, res); return; }
+        if (res.status === "failed") {
+          clear(target).appendChild(note("bad", "The payment failed" + (res.reason ? ": " + res.reason : "") + ". Nothing was charged for Premium; you can try again."));
+          return;
+        }
+        if (Date.now() - started < (until || 15 * 60 * 1000)) { setTimeout(tick, 4000); }
+        else { target.appendChild(note("warn", "Still waiting for the payment. If you paid, refresh this page in a minute.")); }
+      }).catch(function () { setTimeout(tick, 6000); });
+    }
+    tick();
+  }
+
+  function payWithCheckout(plan, target, button) {
+    busy(button, true, "Opening the payment window…");
+    api("POST", "/api/payments/create-order", { plan_id: plan.id }).then(function (order) {
+      return loadCheckout().then(function () {
+        busy(button, false);
+        var rzp = new window.Razorpay({
+          key: order.key_id, order_id: order.order_id, amount: order.amount, currency: order.currency,
+          name: "Sanatan Drishti", description: plan.name, prefill: { email: (STATE.user && STATE.user.email) || "" },
+          theme: { color: "#4a0f1f" },
+          handler: function (proof) {
+            clear(target).appendChild(el("div", { cls: "loading" }, [el("span", { cls: "spinner dark" }), "Verifying the payment with Razorpay…"]));
+            api("POST", "/api/payments/verify", proof).then(function (res) {
+              if (res.status === "paid") { showPaid(target, res); } else { poll(order.order_id, target, 5 * 60 * 1000); }
+            }).catch(function (err) { clear(target).appendChild(note("bad", err.message)); });
+          },
+          modal: { ondismiss: function () { target.appendChild(note("info", "Payment window closed. Nothing was charged. You can try again any time.")); } }
+        });
+        rzp.on("payment.failed", function (resp) {
+          var why = resp && resp.error && resp.error.description;
+          clear(target).appendChild(note("bad", "Payment failed" + (why ? ": " + why : "") + ". You can try again."));
+        });
+        rzp.open();
+      });
+    }).catch(function (err) { busy(button, false); target.appendChild(note("bad", err.message)); });
+  }
+
+  function payWithQr(plan, target, button) {
+    busy(button, true, "Creating a UPI QR…");
+    api("POST", "/api/payments/create-qr", { plan_id: plan.id }).then(function (qr) {
+      busy(button, false);
+      clear(target).appendChild(el("div", { cls: "panel qr-box" }, [
+        el("h3", { text: "Scan with any UPI app" }),
+        el("img", { src: qr.image_url, alt: "Razorpay UPI QR code for " + rupees(qr.amount) }),
+        el("p", { text: rupees(qr.amount) + " · " + plan.name + " · valid for 15 minutes" }),
+        el("p", null, [el("a", { href: qr.image_url, target: "_blank", rel: "noopener", text: "Open the QR in a new tab" })]),
+        el("div", { cls: "loading" }, [el("span", { cls: "spinner dark" }), "Waiting for your payment…"])
+      ]));
+      poll(qr.order_id, target);
+    }).catch(function (err) { busy(button, false); target.appendChild(note("bad", err.message)); });
+  }
+
+  function subscriptionPage() {
+    var s = STATE.summary;
+    view.appendChild(el("h1", { text: "Subscription and payments" }));
+    view.appendChild(el("div", { cls: "panel" }, [
+      el("p", null, ["Your plan: ", el("strong", { text: s.premium ? "Premium" : "Free" }),
+        s.premium ? " — active until " + new Date(s.premium_until).toLocaleDateString() : ""]),
+      STATE.payment_mode === "test" ? note("warn", "Payments are in TEST mode: no real money moves. Use Razorpay's test UPI ID or test cards.") : null
+    ]));
+    var target = el("div", { id: "pay-out" });
+    if (!STATE.payments_enabled) {
+      view.appendChild(note("warn", "Payments are not available right now."));
+    } else {
+      view.appendChild(el("div", { cls: "plans" }, STATE.plans.map(function (plan, i) {
+        var checkout = el("button", { cls: "btn btn-primary", type: "button", text: s.premium ? "Extend — pay " + rupees(plan.amount_paise) : "Pay " + rupees(plan.amount_paise) });
+        var qr = el("button", { cls: "btn btn-ghost", type: "button", text: "Pay by UPI QR" });
+        checkout.addEventListener("click", function () { payWithCheckout(plan, target, checkout); });
+        qr.addEventListener("click", function () { payWithQr(plan, target, qr); });
+        return el("div", { cls: "plan" + (i === 0 ? " best" : "") }, [
+          el("h3", { text: plan.name }), el("div", { cls: "price", text: rupees(plan.amount_paise) }),
+          el("p", { cls: "muted", text: plan.days + " days of Premium: every report and every chart detail, unlimited Kundli and matchmaking." }),
+          el("div", { style: "display:flex;gap:.6em;flex-wrap:wrap" }, [checkout, qr]),
+          el("p", { cls: "muted", text: "UPI ID, UPI QR, cards and netbanking through Razorpay." })]);
+      })));
+    }
+    view.appendChild(target);
+    view.appendChild(el("h2", { text: "Payment history", style: "margin-top:1.4em" }));
+    var hist = el("div", { cls: "panel" }, [el("div", { cls: "loading" }, [el("span", { cls: "spinner dark" }), "Loading…"])]);
+    view.appendChild(hist);
+    api("GET", "/api/payments/history").then(function (h) {
+      clear(hist);
+      if (!h.payments.length) { hist.appendChild(el("p", { cls: "muted", text: "No payments yet." })); return; }
+      var t = el("table", { cls: "data" }, [el("tr", null, ["Date", "Plan", "Amount", "Status", "Valid until"].map(function (c) { return el("th", { text: c }); }))]);
+      h.payments.forEach(function (p) {
+        t.appendChild(el("tr", null, [el("td", { text: new Date(p.created_at).toLocaleString() }), el("td", { text: p.plan_id }),
+          el("td", { text: "₹" + p.amount_inr }), el("td", null, [el("span", { cls: "status-pill st-" + p.status,
+            text: p.status === "created" ? "pending" : p.status })]),
+          el("td", { text: p.ends_at ? new Date(p.ends_at).toLocaleDateString() : "—" })]));
+      });
+      hist.appendChild(el("div", { cls: "table-wrap" }, [t]));
+    }).catch(function (err) { clear(hist).appendChild(note("bad", err.message)); });
+  }
+
+  // ---------------- profile ----------------
+
+  function profilePage() {
+    view.appendChild(el("h1", { text: "My profile" }));
+    var p = (STATE.user && STATE.user.profile) || {};
+    var form = el("form", { cls: "panel", novalidate: true }, [
+      el("p", null, ["Signed in as ", el("strong", { text: STATE.user.email || "" }),
+        STATE.user.email_verified ? " · e-mail confirmed" : " · e-mail not confirmed yet"]),
+      el("h3", { text: "Your birth details (used to fill the report forms)" }),
+      el("div", { cls: "grid2" }, [
+        el("div", { cls: "field" }, [el("label", { "for": "p-name", text: "Name" }), el("input", { id: "p-name", value: p.full_name || "" })]),
+        el("div", { cls: "field" }, [el("label", { "for": "p-date", text: "Date of birth" }), el("input", { id: "p-date", type: "date", value: /^\d{4}-/.test(p.birth_date || "") ? p.birth_date : "" })]),
+        el("div", { cls: "field" }, [el("label", { "for": "p-time", text: "Time of birth" }), el("input", { id: "p-time", type: "time", value: /^\d{2}:\d{2}$/.test(p.birth_time || "") ? p.birth_time : "" })]),
+        el("div", { cls: "field" }, [el("label", { "for": "p-place", text: "Place of birth" }), el("input", { id: "p-place", value: p.birth_place || "" })])
+      ])
+    ]);
+    var save = el("button", { cls: "btn btn-primary", type: "submit", text: "Save" });
+    var msg = el("div");
+    form.appendChild(save);
+    form.appendChild(msg);
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      busy(save, true, "Saving…");
+      var date = document.getElementById("p-date").value, time = document.getElementById("p-time").value;
+      api("POST", "/api/account/profile", { full_name: document.getElementById("p-name").value.trim(),
+        birth_date: date, birth_time: time, birth_place: document.getElementById("p-place").value.trim(), language: "en" })
+        .then(function () { busy(save, false); clear(msg).appendChild(note("ok", "Saved.")); return loadState(); })
+        .catch(function (err) { busy(save, false); clear(msg).appendChild(note("bad", err.message)); });
+    });
+    view.appendChild(form);
+
+    var pw = el("form", { cls: "panel", novalidate: true }, [el("h3", { text: "Change password" }),
+      el("div", { cls: "grid2" }, [
+        el("div", { cls: "field" }, [el("label", { "for": "pw-old", text: "Current password" }), el("input", { id: "pw-old", type: "password", autocomplete: "current-password" })]),
+        el("div", { cls: "field" }, [el("label", { "for": "pw-new", text: "New password" }), el("input", { id: "pw-new", type: "password", autocomplete: "new-password" })])])]);
+    var change = el("button", { cls: "btn btn-ghost", type: "submit", text: "Change password" });
+    var pwmsg = el("div");
+    pw.appendChild(change);
+    pw.appendChild(pwmsg);
+    pw.addEventListener("submit", function (e) {
+      e.preventDefault();
+      busy(change, true, "Saving…");
+      api("POST", "/api/auth/password/change", { current_password: document.getElementById("pw-old").value,
+        new_password: document.getElementById("pw-new").value })
+        .then(function () { busy(change, false); clear(pwmsg).appendChild(note("ok", "Password changed. Other devices were signed out.")); })
+        .catch(function (err) { busy(change, false); clear(pwmsg).appendChild(note("bad", err.message)); });
+    });
+    view.appendChild(pw);
+  }
+
+  // ------------------------------------------------------------------
+  // Start
+  // ------------------------------------------------------------------
+
+  function startApp() {
+    view = document.getElementById("view");
+    var toggle = document.getElementById("nav-toggle");
+    toggle.addEventListener("click", function () {
+      var nav = document.getElementById("side-nav");
+      var open = !nav.classList.contains("open");
+      nav.classList.toggle("open", open);
+      toggle.setAttribute("aria-expanded", String(open));
+    });
+    window.addEventListener("hashchange", route);
+    loadState().then(function (s) { if (s) { route(); } }).catch(function (err) {
+      clear(view).appendChild(note("bad", err.message || "The dashboard could not load. Please refresh."));
+    });
+  }
+
+  if (document.getElementById("form-in")) { loginPage(); }
+  if (document.getElementById("side-nav")) { startApp(); }
+}());

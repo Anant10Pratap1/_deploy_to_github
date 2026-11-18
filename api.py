@@ -1268,6 +1268,14 @@ app.include_router(pay_routes.router)
 
 app.include_router(auth_routes.router)
 
+# Pre-Stage-5: the signed-in app (reports, subscriptions, payments) and the admin CRM.
+import app_routes  # noqa: E402
+import crm_routes  # noqa: E402
+
+app.include_router(app_routes.router)
+app.include_router(app_routes.webhook_router)
+app.include_router(crm_routes.router)
+
 
 # ======================================================================
 # THE AGENT
@@ -2030,6 +2038,12 @@ PAGES = [
     "book-meeting",
     "feedback",
     "admin",
+    # pre-Stage-5: the login page, the signed-in app and the old account page (all three were
+    # written earlier but never routed, so /login answered 404), and the home page's new address.
+    "login",
+    "app",
+    "account",
+    "home",
 ]
 
 
@@ -2040,7 +2054,7 @@ if WEB_DIR.is_dir():
     _pages = pageserve.PageCache()
 
     def _html(name: str, request: Request):
-        path = WEB_DIR / f"{name}.html"
+        path = WEB_DIR / f"{'index' if name == 'home' else name}.html"
         if not path.is_file():
             raise HTTPException(status_code=404, detail="Page not found.")
         base = config.public_base_url(str(request.base_url))
@@ -2048,6 +2062,14 @@ if WEB_DIR.is_dir():
 
     @app.get("/", include_in_schema=False)
     def index(request: Request):
+        """Module 1: a visitor who is not signed in meets the login page first; a signed-in one goes
+        to the dashboard. The marketing home page lives on at /home."""
+        if config.accounts_are_configured():
+            import accounts as _accounts
+            from fastapi.responses import RedirectResponse
+            if _accounts.user_from_request(request):
+                return RedirectResponse("/app", status_code=303)
+            return _html("login", request)
         return _html("index", request)
 
     def _page(name: str):

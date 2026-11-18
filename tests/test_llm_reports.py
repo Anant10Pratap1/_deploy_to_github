@@ -152,19 +152,38 @@ class WholeReport(ReportHarness):
         self.assertTrue(r["reading_complete"])
 
     def test_every_model_truncates_gives_clean_partial_with_notice(self):
-        self.script = {n: [Reply(reading(8), finish="MAX_TOKENS")] for n in ("m1", "m2", "m3")}
+        # Every reply is cut off after 8 headings (the 8th may be incomplete, so it is
+        # dropped). The repair round asks again for the 7 missing sections only; that reply
+        # is cut off too, so 6 of them are recovered and the last one stays missing.
+        self.script = {n: [writes(upto=8, finish="MAX_TOKENS")] for n in ("m1", "m2", "m3")}
         r = self.run_report()
         md = r["report_markdown"]
         self.assertFalse(r["reading_complete"])
-        self.assertEqual(r["missing_sections"], SECTIONS[7:])           # 8th may be cut, so 1-7 kept
-        for name in SECTIONS[:7]:
+        self.assertEqual(r["missing_sections"], SECTIONS[-1:])
+        for name in SECTIONS[:-1]:
             self.assertIn(name, md)
-        self.assertNotIn("## 8. " + SECTIONS[7], md)                    # the possibly cut-off section is dropped
         self.assertIn("Part of this reading could not be completed", md)
         notice = md.split("could not be completed")[1].split("kundli below")[0]
-        for name in SECTIONS[7:]:
-            self.assertIn(name, notice)
+        self.assertIn(SECTIONS[-1], notice)
         self.assertIn("KUNDLI", md)                                     # calculated parts still delivered
+
+    def test_the_repair_round_asks_only_for_the_missing_sections_and_completes_the_reading(self):
+        calls = []
+
+        def model(messages):
+            rows = asked_sections(messages)
+            calls.append([t for _, t in rows])
+            if len(rows) == len(SECTIONS):                              # the long request is cut off
+                return writes(upto=11, finish="MAX_TOKENS")(messages)  # after 10 good sections
+            return writes()(messages)                                   # a short request fits
+
+        self.script = {n: [model] for n in ("m1", "m2", "m3")}
+        r = self.run_report()
+        self.assertTrue(r["reading_complete"])
+        self.assertEqual(r["missing_sections"], [])
+        self.assertEqual(calls[-1], SECTIONS[10:])                      # only what was missing
+        self.assertEqual([int(n) for n in re.findall(r"^## (\d+)\. ", r["report_markdown"], re.M)][:14],
+                         list(range(1, 15)))
 
     def test_nothing_usable_raises_so_the_api_serves_the_chart_only(self):
         self.script = {n: [Reply("")] for n in ("m1", "m2", "m3")}

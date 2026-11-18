@@ -1,0 +1,875 @@
+"""
+Pre-Stage-5: passwords, entitlements (free reports, Kundli 5, matchmaking 5, top-3 previews,
+premium), subscriptions paid with Razorpay (checkout, UPI QR, webhook), the admin CRM with
+B2B API keys, report generation through the real routes, and the front-end contract behind
+"SD.formatDetail is not a function".
+
+Everything here runs against REAL PostgreSQL with every SQL file applied in the documented
+order (tests/test_accounts.PgServer), a local stand-in for Razorpay's API
+(tests/test_passes.FakeRazorpay) and, for the reports, the real chart pipeline on the
+offline ephemeris (tests/offline_engine). Tests that need PostgreSQL are skipped (and
+reported) where it is not installed; route tests are skipped where FastAPI is not.
+"""
+import hashlib
+import hmac
+import json
+import os
+import re
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+sys.path.insert(0, HERE)
+
+import accounts  # noqa: E402
+import catalog  # noqa: E402
+import config  # noqa: E402
+import durable  # noqa: E402
+import entitlements  # noqa: E402
+import pageserve  # noqa: E402
+import passwords  # noqa: E402
+import razorpay_client as rz  # noqa: E402
+import report_producers as RP  # noqa: E402
+import subscriptions  # noqa: E402
+import test_accounts as TA  # noqa: E402
+import test_passes as TP  # noqa: E402
+
+try:
+    import fastapi  # noqa: F401
+    HAVE_FASTAPI = True
+except Exception:
+    HAVE_FASTAPI = False
+
+PASSWORD = "Jyotish-Test-2026"
+BIRTH = {"name": "Test Person", "date_of_birth": "15-05-1990", "birth_time": "10:00 AM",
+         "birth_place": "Lucknow, India"}
+PAIR = {**BIRTH, "partner_name": "Second Person", "partner_date_of_birth": "02-11-1992",
+        "partner_birth_time": "6:30 PM", "partner_birth_place": "Delhi, India"}
+WEBHOOK_SECRET = "whsec_test_value_123"
+
+
+# ======================================================================
+# Pure parts
+# ======================================================================
+
+class Passwords(unittest.TestCase):
+    def test_hash_and_verify(self):
+        stored = passwords.hash_password(PASSWORD)
+        self.assertTrue(stored.startswith("scrypt$"))
+        self.assertNotIn(PASSWORD, stored)
+        self.assertTrue(passwords.verify_password(PASSWORD, stored))
+        self.assertFalse(passwords.verify_password(PASSWORD + "x", stored))
+        self.assertFalse(passwords.needs_rehash(stored))
+
+    def test_every_hash_has_its_own_salt(self):
+        self.assertNotEqual(passwords.hash_password(PASSWORD), passwords.hash_password(PASSWORD))
+
+    def test_malformed_input_never_raises(self):
+        for stored in (None, "", "plain", "scrypt$1$2$3$x$y", "md5$a$b$c$d$e"):
+            self.assertFalse(passwords.verify_password(PASSWORD, stored))
+        self.assertFalse(passwords.verify_password(None, passwords.hash_password(PASSWORD)))
+
+    def test_rules(self):
+        for bad in ("short", "a" * 8, "password123", " leading-space1", "x" * 200):
+            with self.assertRaises(passwords.PasswordRejected, msg=bad):
+                passwords.check_rules(bad)
+        with self.assertRaises(passwords.PasswordRejected):
+            passwords.check_rules("ravikumar-2026", "ravikumar@example.test")
+        self.assertEqual(passwords.check_rules(PASSWORD), PASSWORD)
+
+
+class Catalog(unittest.TestCase):
+    def test_the_free_reports_and_limits(self):
+        free = [r.id for r in catalog.REPORTS if r.access == "free"]
+        self.assertEqual(free, ["horoscope", "strength", "daily_details"])
+        self.assertEqual(catalog.get("kundli").allowance, 5)
+        self.assertEqual(catalog.get("matchmaking").allowance, 5)
+        self.assertNotEqual(catalog.get("kundli").counter, catalog.get("matchmaking").counter)
+        for kind in ("kundli_charts", "nakshatra", "yoga"):
+            self.assertEqual(catalog.get(kind).visible_limit, 3)
+
+    def test_every_report_has_a_producer_or_is_a_preview(self):
+        for report in catalog.REPORTS:
+            self.assertTrue(report.id in RP.PRODUCERS or report.access == "preview", report.id)
+
+    def test_navigation_has_the_fourteen_sections_and_points_at_real_reports(self):
+        labels = [n["label"] for n in catalog.NAVIGATION]
+        for wanted in ("Dashboard", "Daily Horoscope", "Strength Analysis", "Compatibility", "Kundli Generation",
+                       "Kundli Charts", "Nakshatra Analysis", "Yoga Analysis", "Matchmaking", "All Reports",
+                       "My Reports", "Subscription and Payments", "My Profile", "Logout"):
+            self.assertIn(wanted, labels)
+        for item in catalog.NAVIGATION:
+            if item.get("report"):
+                self.assertIsNotNone(catalog.get(item["report"]), item)
+
+    def test_filter_details_sends_only_the_visible_ones(self):
+        details = [{"title": f"d{i}", "text": f"secret {i}"} for i in range(9)]
+        cut = catalog.filter_details(details, False, 3)
+        self.assertEqual([d["title"] for d in cut["visible"]], ["d0", "d1", "d2"])
+        self.assertEqual(cut["locked_count"], 6)
+        self.assertNotIn("secret 5", json.dumps(cut))
+        self.assertEqual(catalog.filter_details(details, True, 3)["locked_count"], 0)
+        self.assertEqual(catalog.filter_details(details[:2], False, 3)["locked_count"], 0)
+
+    def test_the_price_comes_from_settings_never_the_browser(self):
+        plan = catalog.subscription_plan("premium_month")
+        self.assertEqual(plan.amount_paise, plan.price_inr * 100)
+        self.assertIsNone(catalog.subscription_plan("premium_free_forever"))
+
+
+class Panchang(unittest.TestCase):
+    from datetime import datetime, timezone
+    WHEN = datetime(2026, 11, 18, 6, 0, tzinfo=timezone.utc)          # a Wednesday in India
+
+    def test_new_moon_is_amavasya_then_pratipada(self):
+        self.assertEqual(RP.panchang_from(100.0, 99.0, self.WHEN)["tithi"], "Amavasya")
+        p = RP.panchang_from(100.0, 101.0, self.WHEN)
+        self.assertEqual((p["paksha"], p["tithi"], p["tithi_number"]), ("Shukla", "Pratipada", 1))
+
+    def test_full_moon_is_purnima(self):
+        p = RP.panchang_from(10.0, 10.0 + 170.0, self.WHEN)
+        self.assertEqual((p["tithi"], p["tithi_number"]), ("Purnima", 15))
+        self.assertEqual(RP.panchang_from(10.0, 10.0 + 181.0, self.WHEN)["paksha"], "Krishna")
+
+    def test_nitya_yoga_and_karana(self):
+        p = RP.panchang_from(0.0, 0.0, self.WHEN)
+        self.assertEqual((p["yoga_number"], p["yoga"]), (1, "Vishkambha"))
+        self.assertEqual(p["karana"], "Kimstughna")
+        self.assertEqual(RP.panchang_from(0.0, 7.0, self.WHEN)["karana"], "Bava")
+        self.assertEqual(RP.panchang_from(0.0, 359.0, self.WHEN)["karana"], "Naga")
+        self.assertEqual(RP.panchang_from(0.0, 359.9, self.WHEN)["yoga"], "Vaidhriti")
+        self.assertEqual(len(RP.NITYA_YOGAS), 27)
+
+    def test_nakshatra_pada_and_weekday(self):
+        p = RP.panchang_from(0.0, 0.0, self.WHEN)
+        self.assertEqual((p["nakshatra"], p["nakshatra_pada"]), ("Ashwini", 1))
+        self.assertEqual(RP.panchang_from(0.0, 359.99, self.WHEN)["nakshatra"], "Revati")
+        self.assertTrue(p["vara"].startswith("Budhavara"))
+
+
+class Producers(unittest.TestCase):
+    """Every report type built from the real chart pipeline (offline ephemeris)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import offline_engine
+        cls.OE = offline_engine
+        cls.service = offline_engine.load()
+
+    def run_report(self, rid, inputs=BIRTH):
+        with self.OE.active():
+            return RP.PRODUCERS[rid](dict(inputs))
+
+    def test_every_calculated_report_is_valid(self):
+        for rid in ("strength", "daily_details", "kundli", "dasha", "career", "marriage", "numerology",
+                    "remedies"):
+            result = self.run_report(rid)
+            self.assertEqual(RP.validate(rid, result), [], rid)
+            self.assertEqual(result["title"], catalog.get(rid).name if rid != "kundli" else "Kundli")
+        for rid in ("matchmaking", "compatibility"):
+            self.assertEqual(RP.validate(rid, self.run_report(rid, PAIR)), [], rid)
+
+    def test_the_kundli_has_both_diagrams_and_every_planet(self):
+        result = self.run_report("kundli")
+        kinds = [b["type"] for b in result["blocks"]]
+        self.assertEqual(kinds.count("svg"), 2)
+        planets = next(b for b in result["blocks"] if b.get("heading") == "Planets")
+        self.assertEqual(len(planets["rows"]), 9)
+
+    def test_previews_send_three_details_to_a_free_account(self):
+        with self.OE.active():
+            chart = self.service.compute_chart(**{"name": BIRTH["name"], "date_of_birth": BIRTH["date_of_birth"],
+                                                 "birth_time": BIRTH["birth_time"], "birth_place": BIRTH["birth_place"]})
+        for kind in ("kundli_charts", "nakshatra"):
+            free = RP.preview(kind, chart, premium=False)
+            full = RP.preview(kind, chart, premium=True)
+            items = free["blocks"][0]["items"]
+            self.assertEqual(len(items), 3, kind)
+            self.assertGreater(free["locked_count"], 0)
+            self.assertEqual(len(full["blocks"][0]["items"]), full["total"])
+            hidden = full["blocks"][0]["items"][3]["title"]
+            self.assertNotIn(hidden, json.dumps(free), kind)         # not in the response at all
+        self.assertEqual([i["title"][:2] for i in RP.preview("kundli_charts", chart, False)["blocks"][0]["items"]],
+                         ["D1", "D9", "D1"])
+
+    def test_missing_input_is_refused_before_any_work(self):
+        with self.assertRaises(RP.InputInvalid):
+            RP.birth_from({"name": "x"})
+        with self.assertRaises(RP.InputInvalid):
+            RP.birth_from(BIRTH, "partner_")
+
+    def test_validation_catches_empty_and_incomplete_results(self):
+        self.assertIn("no_content", RP.validate("strength", {"title": "x", "blocks": []}))
+        self.assertTrue(RP.validate("strength", {"title": "x", "blocks": [{"type": "kv", "rows": []}]}))
+        self.assertIn("no_model_reading", RP.validate("horoscope", {"title": "x", "blocks": [
+            {"type": "markdown", "markdown": "x" * 100}]}))
+        bad = RP.validate("full_reading", {"title": "x", "model": "m", "reading_complete": False,
+                                           "missing_sections": ["Career"],
+                                           "blocks": [{"type": "markdown", "markdown": "y" * 100}]})
+        self.assertIn("reading_incomplete:Career", bad)
+
+
+class FrontEndContract(unittest.TestCase):
+    """The root cause behind "SD.formatDetail is not a function": a page calling a helper that its
+    (cached, older) app.js did not have. Every helper a page calls must be defined in app.js, and
+    every page must name its scripts by content fingerprint so no cache can pair a new page with an
+    old script."""
+
+    WEB = os.path.join(ROOT, "web")
+
+    def test_every_sd_helper_a_page_calls_is_defined_in_app_js(self):
+        with open(os.path.join(self.WEB, "app.js"), encoding="utf-8") as handle:
+            defined = set(re.findall(r"SD\.(\w+)\s*=\s*", handle.read()))
+        self.assertIn("formatDetail", defined)
+        for name in os.listdir(self.WEB):
+            if not name.endswith((".html", ".js")):
+                continue
+            with open(os.path.join(self.WEB, name), encoding="utf-8") as handle:
+                used = set(re.findall(r"\bSD\.(\w+)\s*\(", handle.read()))
+            self.assertEqual(used - defined, set(), name)
+
+    def test_the_demo_error_path_survives_an_outdated_app_js(self):
+        with open(os.path.join(self.WEB, "demo.html"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn('typeof SD.formatDetail === "function"', text)
+        self.assertNotIn("new Error(SD.formatDetail(", text)
+
+    def test_pages_name_scripts_by_fingerprint(self):
+        import tempfile
+        import shutil
+        from pathlib import Path
+        folder = Path(tempfile.mkdtemp())
+        try:
+            (folder / "app.js").write_text("var a = 1;", encoding="utf-8")
+            (folder / "page.html").write_text('<script src="/static/app.js"></script>', encoding="utf-8")
+            cache = pageserve.PageCache()
+            first = cache.render(folder / "page.html", "https://example.test")
+            self.assertRegex(first, r'/static/app\.js\?v=[0-9a-f]{10}"')
+            (folder / "app.js").write_text("var a = 2; // a new release", encoding="utf-8")
+            second = cache.render(folder / "page.html", "https://example.test")
+            self.assertNotEqual(first, second)                       # a new address for new content
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+# ======================================================================
+# Database
+# ======================================================================
+
+class Db(TA.Configured, TP.Base):
+    """Real PostgreSQL + the Razorpay stand-in."""
+
+    @classmethod
+    def setUpClass(cls):
+        TA.Configured.setUpClass.__func__(cls)
+        TP.Base.setUpClass.__func__(cls)
+
+    @classmethod
+    def tearDownClass(cls):
+        TP.Base.tearDownClass.__func__(cls)
+        TA.Configured.tearDownClass.__func__(cls)
+
+    def setUp(self):
+        TA.Configured.setUp(self)
+        TP.Base.setUp(self)
+        self._pre = (config.EMAIL_VERIFICATION, config.SIGNUPS_PER_NETWORK_DAY, config.LOGIN_MAX_FAILURES,
+                     config.RAZORPAY_WEBHOOK_SECRET)
+        config.EMAIL_VERIFICATION = "off"
+        config.SIGNUPS_PER_NETWORK_DAY = 50
+        config.LOGIN_MAX_FAILURES = 4
+        config.RAZORPAY_WEBHOOK_SECRET = WEBHOOK_SECRET
+
+    def tearDown(self):
+        (config.EMAIL_VERIFICATION, config.SIGNUPS_PER_NETWORK_DAY, config.LOGIN_MAX_FAILURES,
+         config.RAZORPAY_WEBHOOK_SECRET) = self._pre
+        TP.Base.tearDown(self)
+        TA.Configured.tearDown(self)
+
+    def account(self, address="member@example.test"):
+        result = accounts.signup_with_password(address, PASSWORD, "203.0.113.5")
+        user = accounts.user_for_token(result["token"])
+        return user
+
+    def state(self, user):
+        accounts.reset_memory()
+        return entitlements.load_state(user)
+
+
+class PasswordAccounts(Db):
+    def test_sign_up_then_sign_in(self):
+        result = accounts.signup_with_password("Member@Example.test", PASSWORD, "203.0.113.5")
+        self.assertTrue(result["verified"])                      # verification is off in this deployment
+        self.assertEqual(accounts.user_for_token(result["token"])["email"], "member@example.test")
+        again = accounts.login_with_password("member@example.test", PASSWORD)
+        self.assertEqual(again["user_id"], result["user_id"])
+
+    def test_the_password_is_never_stored(self):
+        accounts.signup_with_password("member@example.test", PASSWORD, "")
+        dump = self.pg.sql("select password_hash from sd_credentials;")
+        self.assertNotIn(PASSWORD, dump)
+        self.assertTrue(dump.startswith("scrypt$"))
+
+    def test_one_mailbox_is_one_account(self):
+        accounts.signup_with_password("member@example.test", PASSWORD, "")
+        with self.assertRaises(accounts.AuthExists):
+            accounts.signup_with_password("Member+other@example.test", PASSWORD, "")
+
+    def test_a_wrong_password_and_an_unknown_address_look_the_same(self):
+        accounts.signup_with_password("member@example.test", PASSWORD, "")
+        for address in ("member@example.test", "nobody@example.test"):
+            with self.assertRaises(accounts.AuthRejected) as caught:
+                accounts.login_with_password(address, "wrong-password-1")
+            self.assertEqual(caught.exception.reason, "bad")
+
+    def test_too_many_wrong_passwords_lock_the_address(self):
+        accounts.signup_with_password("member@example.test", PASSWORD, "")
+        for _ in range(config.LOGIN_MAX_FAILURES - 1):
+            with self.assertRaises(accounts.AuthRejected):
+                accounts.login_with_password("member@example.test", "wrong-password-1")
+        with self.assertRaises(accounts.AuthRejected) as caught:
+            accounts.login_with_password("member@example.test", "wrong-password-1")
+        self.assertEqual(caught.exception.reason, "locked")
+        with self.assertRaises(accounts.AuthRejected) as caught:
+            accounts.login_with_password("member@example.test", PASSWORD)      # even the right one, for now
+        self.assertEqual(caught.exception.reason, "locked")
+
+    def test_one_network_cannot_create_accounts_in_a_loop(self):
+        config.SIGNUPS_PER_NETWORK_DAY = 2
+        accounts.signup_with_password("a1@example.test", PASSWORD, "198.51.100.1")
+        accounts.signup_with_password("a2@example.test", PASSWORD, "198.51.100.1")
+        with self.assertRaises(accounts.AuthRejected):
+            accounts.signup_with_password("a3@example.test", PASSWORD, "198.51.100.1")
+        accounts.signup_with_password("a3@example.test", PASSWORD, "198.51.100.2")
+
+    def test_change_password_signs_other_sessions_out(self):
+        first = accounts.signup_with_password("member@example.test", PASSWORD, "")
+        second = accounts.login_with_password("member@example.test", PASSWORD)
+        user = accounts.user_for_token(first["token"])
+        accounts.change_password(user, first["token"], PASSWORD, "New-Secret-Words-9")
+        accounts.reset_memory()
+        self.assertIsNotNone(accounts.user_for_token(first["token"]))
+        self.assertIsNone(accounts.user_for_token(second["token"]))
+        accounts.login_with_password("member@example.test", "New-Secret-Words-9")
+
+    def test_verification_and_reset_by_e_mail_code(self):
+        config.EMAIL_VERIFICATION = "required"
+        result = accounts.signup_with_password("member@example.test", PASSWORD, "")
+        self.assertFalse(result["verified"])
+        self.assertTrue(result["code_sent"])
+        user = accounts.user_for_token(result["token"])
+        self.assertFalse(self.state(user).verified)
+        accounts.confirm_email(user, self.resend.last_code("member@example.test"))
+        self.assertTrue(self.state(user).verified)
+
+        accounts.request_password_reset("member@example.test")
+        code = self.resend.last_code("member@example.test")
+        reset = accounts.reset_password("member@example.test", code, "Fresh-Password-77")
+        accounts.reset_memory()
+        self.assertIsNone(accounts.user_for_token(result["token"]))     # the old session is gone
+        self.assertIsNotNone(accounts.user_for_token(reset["token"]))
+        accounts.login_with_password("member@example.test", "Fresh-Password-77")
+
+    def test_without_a_mail_provider_reset_says_so(self):
+        config.RESEND_API_KEY = None
+        with self.assertRaises(accounts.AuthUnavailable):
+            accounts.request_password_reset("member@example.test")
+
+
+def fake(result_title="ok", fail=None):
+    """A producer that returns a small valid result (or raises / returns an invalid one)."""
+    def produce(inputs):
+        if fail == "raise":
+            raise RuntimeError("model fell over")
+        if fail == "invalid":
+            return {"title": result_title, "blocks": []}
+        return {"title": result_title, "blocks": [{"type": "kv", "rows": [["a", "b"]]}]}
+    return produce
+
+
+def check(result):
+    return RP.validate("strength", result)
+
+
+class Entitlements(Db):
+    def gen(self, user, rid, idem=None, producer=None):
+        import secrets
+        return entitlements.run(rid, self.state(user), idem or secrets.token_hex(8), "label", dict(BIRTH),
+                                producer or fake(), check)
+
+    def test_five_free_reports_a_day_then_no_more(self):
+        user = self.account()
+        for i in range(catalog.FREE_REPORTS_PER_DAY):
+            self.gen(user, ["horoscope", "strength", "daily_details"][i % 3])
+        with self.assertRaises(entitlements.AccessDenied) as caught:
+            self.gen(user, "strength")
+        self.assertEqual(caught.exception.reason, "limit_reached")
+        self.assertIn("free reports", caught.exception.public)
+
+    def test_five_kundli_then_the_sixth_is_refused_with_the_agreed_message(self):
+        user = self.account()
+        for _ in range(5):
+            self.gen(user, "kundli")
+        with self.assertRaises(entitlements.AccessDenied) as caught:
+            self.gen(user, "kundli")
+        self.assertEqual(caught.exception.public,
+                         "Your free Kundli generation limit is over. Upgrade your plan to continue.")
+        self.assertEqual(entitlements.summary(self.state(user))["kundli"]["used"], 5)
+
+    def test_kundli_and_matchmaking_counters_are_independent(self):
+        user = self.account()
+        for _ in range(5):
+            self.gen(user, "kundli")
+        for _ in range(5):
+            self.gen(user, "matchmaking")
+        with self.assertRaises(entitlements.AccessDenied):
+            self.gen(user, "matchmaking")
+        s = entitlements.summary(self.state(user))
+        self.assertEqual((s["kundli"]["used"], s["matchmaking"]["used"], s["free_reports"]["used"]), (5, 5, 0))
+
+    def test_a_failed_or_invalid_generation_spends_nothing(self):
+        user = self.account()
+        with self.assertRaises(RuntimeError):
+            self.gen(user, "kundli", producer=fake(fail="raise"))
+        with self.assertRaises(entitlements.GenerationFailed):
+            self.gen(user, "kundli", producer=fake(fail="invalid"))
+        self.assertEqual(entitlements.summary(self.state(user))["kundli"]["used"], 0)
+        self.assertEqual(self.pg.sql("select count(*) from sd_feature_ledger where state = 'refunded';"), "2")
+
+    def test_the_same_retry_key_never_spends_twice(self):
+        user = self.account()
+        self.gen(user, "kundli", idem="retry-key-0001")
+        with self.assertRaises(entitlements.AccessDenied) as caught:
+            self.gen(user, "kundli", idem="retry-key-0001")
+        self.assertEqual(caught.exception.reason, "duplicate")
+        self.assertEqual(entitlements.summary(self.state(user))["kundli"]["used"], 1)
+
+    def test_premium_reports_need_a_subscription(self):
+        user = self.account()
+        with self.assertRaises(entitlements.AccessDenied) as caught:
+            self.gen(user, "dasha")
+        self.assertEqual(caught.exception.reason, "premium_required")
+        decision = entitlements.decide(catalog.get("dasha"), self.state(user))
+        self.assertEqual((decision["allowed"], decision["blur"]), (False, True))
+
+    def test_accounts_do_not_share_counters(self):
+        a, b = self.account("one@example.test"), self.account("two@example.test")
+        for _ in range(5):
+            self.gen(a, "kundli")
+        self.gen(b, "kundli")
+        self.assertEqual(entitlements.summary(self.state(b))["kundli"]["used"], 1)
+
+    def test_counters_survive_signing_out_and_a_restart(self):
+        user = self.account()
+        for _ in range(3):
+            self.gen(user, "kundli")
+        accounts.reset_memory()                                  # a new process: nothing in memory
+        again = accounts.login_with_password("member@example.test", PASSWORD)
+        user2 = accounts.user_for_token(again["token"])
+        self.assertEqual(entitlements.summary(self.state(user2))["kundli"]["used"], 3)
+
+    def test_reports_are_saved_and_reopened_by_their_owner_only(self):
+        a, b = self.account("one@example.test"), self.account("two@example.test")
+        out = self.gen(a, "strength", producer=fake("Saved title"))
+        row = entitlements.stored_report(self.state(a), out["ref"])
+        self.assertEqual(row["result"]["title"], "Saved title")
+        self.assertIsNone(entitlements.stored_report(self.state(b), out["ref"]))
+        self.assertEqual([h["ref"] for h in entitlements.history(self.state(a))], [out["ref"]])
+
+    def test_a_subscriber_gets_premium_and_unlimited_kundli(self):
+        user = self.account()
+        self.subscribe(user)
+        st = self.state(user)
+        self.assertTrue(st.premium)
+        for _ in range(7):
+            self.gen(user, "kundli")
+        self.gen(user, "dasha")
+        preview = entitlements.decide(catalog.get("nakshatra"), self.state(user))
+        self.assertEqual((preview["allowed"], preview["blur"]), (True, False))
+
+    def subscribe(self, user):
+        order = subscriptions.create_order(int(user["user_id"]), "premium_month")["order_id"]
+        payment = self.fake.pay(order)
+        return subscriptions.verify_checkout(int(user["user_id"]), order, payment, TP.sign(order, payment))
+
+
+def webhook_body(event, order_id=None, payment_id="pay_TEST0000000099", qr_id=None):
+    payload = {"payment": {"entity": {"id": payment_id, "order_id": order_id, "status": "captured"}}}
+    if qr_id:
+        payload["qr_code"] = {"entity": {"id": qr_id}}
+    return json.dumps({"event": event, "payload": payload}).encode()
+
+
+def webhook_sign(raw, secret=WEBHOOK_SECRET):
+    return hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+
+
+class Payments(Db):
+    def order(self, user):
+        return subscriptions.create_order(int(user["user_id"]), "premium_month")
+
+    def test_the_order_is_created_with_the_servers_price_and_recorded(self):
+        user = self.account()
+        out = self.order(user)
+        plan = catalog.subscription_plan("premium_month")
+        self.assertEqual(out["amount"], plan.amount_paise)
+        self.assertEqual(self.fake.orders[out["order_id"]]["amount"], plan.amount_paise)
+        self.assertEqual(self.fake.orders[out["order_id"]]["notes"]["sd_user"], str(user["user_id"]))
+        self.assertEqual(subscriptions.history(int(user["user_id"]))[0]["status"], "created")
+        with self.assertRaises(subscriptions.PaymentRefused):
+            subscriptions.create_order(int(user["user_id"]), "premium_free_forever")
+
+    def test_a_verified_captured_payment_activates_the_subscription(self):
+        user = self.account()
+        order = self.order(user)["order_id"]
+        payment = self.fake.pay(order)
+        out = subscriptions.verify_checkout(int(user["user_id"]), order, payment, TP.sign(order, payment))
+        self.assertEqual(out["status"], "paid")
+        self.assertTrue(subscriptions.subscription_status(int(user["user_id"]))["active"])
+        self.assertTrue(self.state(user).premium)
+
+    def test_an_invalid_signature_activates_nothing(self):
+        user = self.account()
+        order = self.order(user)["order_id"]
+        payment = self.fake.pay(order)
+        with self.assertRaises(subscriptions.PaymentRefused) as caught:
+            subscriptions.verify_checkout(int(user["user_id"]), order, payment, "0" * 64)
+        self.assertEqual(caught.exception.reason, "bad_signature")
+        self.assertFalse(subscriptions.subscription_status(int(user["user_id"]))["active"])
+
+    def test_a_valid_signature_alone_is_not_enough(self):
+        user = self.account()
+        order = self.order(user)["order_id"]
+        self.fake.counter += 1
+        invented = "pay_TESTINVENTED01"
+        out = subscriptions.verify_checkout(int(user["user_id"]), order, invented, TP.sign(order, invented))
+        self.assertEqual(out["status"], "created")                 # Razorpay knows of no captured payment
+        self.assertFalse(subscriptions.subscription_status(int(user["user_id"]))["active"])
+
+    def test_a_wrong_amount_activates_nothing(self):
+        user = self.account()
+        order = self.order(user)["order_id"]
+        payment = self.fake.pay(order, amount=100)
+        out = subscriptions.verify_checkout(int(user["user_id"]), order, payment, TP.sign(order, payment))
+        self.assertNotEqual(out["status"], "paid")
+        self.assertFalse(subscriptions.subscription_status(int(user["user_id"]))["active"])
+
+    def test_a_failed_payment_is_recorded_and_unlocks_nothing(self):
+        user = self.account()
+        order = self.order(user)["order_id"]
+        self.fake.pay(order, status="failed")
+        out = subscriptions.status(int(user["user_id"]), order)
+        self.assertEqual(out["status"], "failed")
+        self.assertFalse(subscriptions.subscription_status(int(user["user_id"]))["active"])
+        self.assertEqual(subscriptions.history(int(user["user_id"]))[0]["status"], "failed")
+
+    def test_pending_and_cancelled_stay_pending(self):
+        user = self.account()
+        order = self.order(user)["order_id"]
+        self.assertEqual(subscriptions.status(int(user["user_id"]), order)["status"], "created")
+
+    def test_a_repeated_callback_or_refresh_activates_once(self):
+        user = self.account()
+        order = self.order(user)["order_id"]
+        payment = self.fake.pay(order)
+        for _ in range(3):
+            subscriptions.verify_checkout(int(user["user_id"]), order, payment, TP.sign(order, payment))
+            subscriptions.status(int(user["user_id"]), order)
+        self.assertEqual(self.pg.sql("select count(*) from sd_subscriptions;"), "1")
+        self.assertEqual(self.pg.sql("select count(*) from sd_payments;"), "1")
+
+    def test_someone_elses_order_is_not_found(self):
+        a, b = self.account("one@example.test"), self.account("two@example.test")
+        order = self.order(a)["order_id"]
+        with self.assertRaises(subscriptions.PaymentRefused) as caught:
+            subscriptions.status(int(b["user_id"]), order)
+        self.assertEqual(caught.exception.status, 404)
+
+    def test_the_webhook_activates_and_a_duplicate_changes_nothing(self):
+        user = self.account()
+        order = self.order(user)["order_id"]
+        payment = self.fake.pay(order)
+        raw = webhook_body("payment.captured", order, payment)
+        first = subscriptions.handle_webhook(raw, webhook_sign(raw), "evt_one")
+        second = subscriptions.handle_webhook(raw, webhook_sign(raw), "evt_one")
+        self.assertEqual((first["status"], first["duplicate"]), ("paid", False))
+        self.assertEqual((second["status"], second["duplicate"]), ("paid", True))
+        self.assertEqual(self.pg.sql("select count(*) from sd_subscriptions;"), "1")
+
+    def test_a_webhook_with_a_bad_signature_is_refused(self):
+        raw = webhook_body("payment.captured", "order_TEST0000000001")
+        for signature in ("0" * 64, webhook_sign(raw, "another_secret"), "nonsense"):
+            with self.assertRaises(subscriptions.PaymentRefused) as caught:
+                subscriptions.handle_webhook(raw, signature, "evt")
+            self.assertEqual(caught.exception.status, 400)
+        tampered = raw.replace(b"captured", b"failed")
+        with self.assertRaises(subscriptions.PaymentRefused):
+            subscriptions.handle_webhook(tampered, webhook_sign(raw), "evt")
+
+    def test_a_webhook_for_an_unknown_order_is_ignored(self):
+        raw = webhook_body("payment.captured", "order_UNKNOWN000001")
+        self.assertEqual(subscriptions.handle_webhook(raw, webhook_sign(raw), "evt")["ignored"], "unknown_order")
+
+    def test_the_webhook_never_trusts_the_payload_alone(self):
+        user = self.account()
+        order = self.order(user)["order_id"]
+        raw = webhook_body("payment.captured", order)          # says captured; Razorpay has no payment
+        out = subscriptions.handle_webhook(raw, webhook_sign(raw), "evt")
+        self.assertEqual(out["status"], "created")
+        self.assertFalse(subscriptions.subscription_status(int(user["user_id"]))["active"])
+
+    def test_upi_qr_payment_end_to_end(self):
+        user = self.account()
+        qr = subscriptions.create_qr(int(user["user_id"]), "premium_month")
+        self.assertTrue(qr["qr_id"].startswith("qr_"))
+        self.assertTrue(qr["image_url"].startswith("https://"))
+        self.assertEqual(self.fake.qrs[qr["qr_id"]]["payment_amount"], catalog.subscription_plan("premium_month").amount_paise)
+        self.assertEqual(subscriptions.status(int(user["user_id"]), qr["qr_id"])["status"], "created")
+        self.fake.pay_qr(qr["qr_id"])
+        self.assertEqual(subscriptions.status(int(user["user_id"]), qr["qr_id"])["status"], "paid")
+        self.assertTrue(subscriptions.subscription_status(int(user["user_id"]))["active"])
+
+    def test_upi_qr_via_webhook(self):
+        user = self.account()
+        qr = subscriptions.create_qr(int(user["user_id"]), "premium_month")
+        payment = self.fake.pay_qr(qr["qr_id"])
+        raw = webhook_body("qr_code.credited", None, payment, qr_id=qr["qr_id"])
+        self.assertEqual(subscriptions.handle_webhook(raw, webhook_sign(raw), "evt_qr")["status"], "paid")
+
+    def test_qr_not_enabled_on_the_account_says_so(self):
+        self.fake.qr_disabled = True
+        user = self.account()
+        with self.assertRaises(subscriptions.PaymentRefused) as caught:
+            subscriptions.create_qr(int(user["user_id"]), "premium_month")
+        self.assertEqual(caught.exception.reason, "qr_unavailable")
+
+    def test_a_renewal_starts_when_the_current_period_ends(self):
+        user = self.account()
+        for _ in range(2):
+            order = self.order(user)["order_id"]
+            payment = self.fake.pay(order)
+            subscriptions.verify_checkout(int(user["user_id"]), order, payment, TP.sign(order, payment))
+        days = self.pg.sql("select round(extract(epoch from (max(ends_at) - min(starts_at))) / 86400) "
+                           "from sd_subscriptions;")
+        self.assertEqual(days, "60")
+
+
+class Crm(Db):
+    def lead(self, name="Client Contact", company="Astro Portal Pvt Ltd"):
+        self.pg.sql("insert into sd_enquiries (name, email, company, request_type, message, status, created_at) "
+                    f"values ('{name}', 'contact@example.test', '{company}', 'api', 'We want the API', 'new', "
+                    "'2026-11-18T10:00:00');")
+        return int(self.pg.sql("select max(id) from sd_enquiries;"))
+
+    def test_lead_pipeline_notes_follow_ups_and_conversion(self):
+        lead = self.lead()
+        rows = durable.rpc("sd_crm_leads", {"p_status": None, "p_limit": 100})
+        self.assertEqual(rows[0]["lead_status"], "new")
+        durable.rpc("sd_crm_set_status", {"p_kind": "enquiry", "p_id": lead, "p_status": "contacted",
+                                          "p_follow_up_at": "2026-11-25T10:00:00+05:30"})
+        durable.rpc("sd_crm_add_note", {"p_kind": "enquiry", "p_id": lead, "p_note_kind": "follow_up",
+                                        "p_body": "Send the pricing sheet", "p_due_at": "2026-11-25T10:00:00+05:30"})
+        rows = durable.rpc("sd_crm_leads", {"p_status": "contacted", "p_limit": 100})
+        self.assertEqual((rows[0]["lead_status"], rows[0]["open_follow_ups"]), ("contacted", 1))
+        self.assertEqual(durable.rpc("sd_crm_set_status", {"p_kind": "enquiry", "p_id": lead, "p_status": "wrong",
+                                                           "p_follow_up_at": None})["status"], "bad_status")
+        converted = durable.rpc("sd_crm_convert", {"p_kind": "enquiry", "p_id": lead, "p_client_id": None})
+        client = durable.rpc("sd_b2b_client_get", {"p_id": converted["client_id"]})["client"]
+        self.assertEqual(client["business_name"], "Astro Portal Pvt Ltd")
+        self.assertEqual(durable.rpc("sd_crm_leads", {"p_status": "converted", "p_limit": 10})[0]["client_id"],
+                         converted["client_id"])
+
+
+@unittest.skipUnless(HAVE_FASTAPI, "FastAPI is not installed here")
+class Routes(Db):
+    """The real app through its HTTP routes: sign-up, reports, payments, webhook, admin CRM, API keys."""
+
+    def setUp(self):
+        super().setUp()
+        import offline_engine
+        self.OE = offline_engine
+        offline_engine.load()
+        import api
+        import deps
+        from fastapi.testclient import TestClient
+        self.api, self.deps = api, deps
+        self._local = deps._is_local_dev_request
+        deps._is_local_dev_request = lambda request: False          # a real visitor, not localhost
+        deps._WINDOWS = deps.ratelimit.SlidingWindow()
+        self._admin = config.ADMIN_TOKEN
+        config.ADMIN_TOKEN = "admin-token-for-tests-0123456789"
+        self.client = TestClient(api.app, base_url="https://testserver")
+        self.active = offline_engine.active()
+        self.active.__enter__()
+
+    def tearDown(self):
+        self.active.__exit__(None, None, None)
+        self.deps._is_local_dev_request = self._local
+        config.ADMIN_TOKEN = self._admin
+        super().tearDown()
+
+    def signup(self, address="member@example.test"):
+        reply = self.client.post("/api/auth/signup", json={"email": address, "password": PASSWORD})
+        self.assertEqual(reply.status_code, 201, reply.text)
+        return reply
+
+    def generate(self, rid, inputs=BIRTH, **extra):
+        return self.client.post("/api/reports/generate", json={"report_id": rid, "input": inputs, **extra})
+
+    def admin(self):
+        return {"X-Admin-Token": config.ADMIN_TOKEN}
+
+    def test_anonymous_visitors_get_nothing(self):
+        reply = self.generate("strength")
+        self.assertEqual((reply.status_code, reply.headers["x-sd-reason"]), (401, "login_required"))
+        self.assertFalse(self.client.get("/api/app/state").json()["authenticated"])
+
+    def test_sign_up_sign_out_sign_in(self):
+        self.signup()
+        self.assertTrue(self.client.get("/api/app/state").json()["authenticated"])
+        self.client.post("/api/auth/logout", json={})
+        self.assertFalse(self.client.get("/api/app/state").json()["authenticated"])
+        bad = self.client.post("/api/auth/login", json={"email": "member@example.test", "password": "nope-nope-1"})
+        self.assertEqual(bad.status_code, 400)
+        ok = self.client.post("/api/auth/login", json={"email": "member@example.test", "password": PASSWORD})
+        self.assertEqual(ok.status_code, 200)
+        self.assertTrue(self.client.get("/api/app/state").json()["authenticated"])
+
+    def test_a_cross_site_or_form_post_is_refused(self):
+        self.assertEqual(self.client.post("/api/auth/signup", data="email=x", headers={
+            "Content-Type": "application/x-www-form-urlencoded"}).status_code, 415)
+        self.signup()
+        evil = self.client.post("/api/reports/generate", json={"report_id": "strength", "input": BIRTH},
+                                headers={"Origin": "https://evil.example"})
+        self.assertEqual(evil.status_code, 403)
+
+    def test_free_report_generates_is_saved_and_reopens(self):
+        self.signup()
+        reply = self.generate("strength")
+        self.assertEqual(reply.status_code, 200, reply.text)
+        body = reply.json()
+        self.assertEqual(body["result"]["title"], "Strength Analysis")
+        self.assertEqual(body["summary"]["free_reports"]["used"], 1)
+        again = self.client.get(f"/api/reports/{body['ref']}").json()
+        self.assertEqual(again["result"], body["result"])
+        history = self.client.get("/api/reports/history").json()["reports"]
+        self.assertEqual(history[0]["ref"], body["ref"])
+
+    def test_a_premium_report_is_refused_and_no_content_is_sent(self):
+        self.signup()
+        reply = self.generate("dasha")
+        self.assertEqual((reply.status_code, reply.headers["x-sd-reason"]), (402, "premium_required"))
+        self.assertNotIn("result", reply.json())
+        cards = {r["id"]: r["access_now"] for r in self.client.get("/api/app/state").json()["reports"]}
+        self.assertTrue(cards["dasha"]["blur"])
+        self.assertFalse(cards["strength"]["blur"])
+
+    def test_kundli_five_times_then_the_upgrade_message(self):
+        self.signup()
+        for _ in range(5):
+            self.assertEqual(self.generate("kundli").status_code, 200)
+        sixth = self.generate("kundli")
+        self.assertEqual(sixth.status_code, 402)
+        self.assertEqual(sixth.json()["detail"],
+                         "Your free Kundli generation limit is over. Upgrade your plan to continue.")
+
+    def test_previews_are_cut_on_the_server_until_premium(self):
+        self.signup()
+        kundli = self.generate("kundli").json()
+        free = self.generate("nakshatra", {}, kundli_ref=kundli["ref"]).json()["result"]
+        self.assertEqual(len(free["blocks"][0]["items"]), 3)
+        self.assertGreater(free["locked_count"], 0)
+        no_ref = self.generate("yoga", {})
+        self.assertEqual(no_ref.json().get("detail"), "Generate your Kundli first, then open this section for it.")
+
+        # pay through the real routes: create the order, "pay" at Razorpay, verify
+        order = self.client.post("/api/payments/create-order", json={"plan_id": "premium_month"}).json()
+        payment = self.fake.pay(order["order_id"])
+        verified = self.client.post("/api/payments/verify", json={
+            "razorpay_order_id": order["order_id"], "razorpay_payment_id": payment,
+            "razorpay_signature": TP.sign(order["order_id"], payment)}).json()
+        self.assertEqual(verified["status"], "paid")
+        self.assertTrue(self.client.get("/api/subscription/status").json()["active"])
+
+        full = self.generate("nakshatra", {}, kundli_ref=kundli["ref"]).json()["result"]
+        self.assertEqual(full["locked_count"], 0)
+        self.assertEqual(len(full["blocks"][0]["items"]), full["total"])
+        self.assertEqual(self.generate("dasha").status_code, 200)
+        self.assertEqual(self.client.get("/api/payments/history").json()["payments"][0]["status"], "paid")
+
+    def test_webhook_route_reads_the_raw_body(self):
+        self.signup()
+        order = self.client.post("/api/payments/create-order", json={"plan_id": "premium_month"}).json()
+        payment = self.fake.pay(order["order_id"])
+        raw = webhook_body("order.paid", order["order_id"], payment)
+        bad = self.client.post("/api/payments/webhook", content=raw,
+                               headers={"Content-Type": "application/json", "X-Razorpay-Signature": "0" * 64})
+        self.assertEqual(bad.status_code, 400)
+        missing = self.client.post("/api/payments/webhook", content=raw, headers={"Content-Type": "application/json"})
+        self.assertEqual(missing.status_code, 400)
+        good = self.client.post("/api/payments/webhook", content=raw, headers={
+            "Content-Type": "application/json", "X-Razorpay-Signature": webhook_sign(raw),
+            "X-Razorpay-Event-Id": "evt_route"})
+        self.assertEqual((good.status_code, good.json()["status"]), (200, "paid"))
+
+    def test_admin_crm_and_b2b_api_keys(self):
+        self.assertEqual(self.client.get("/admin/crm/leads").status_code, 401)
+        enquiry = self.client.post("/api/enquiry", json={"name": "Client Contact", "email": "contact@example.com",
+                                                         "company": "Astro Portal", "requestType": "api",
+                                                         "message": "We would like API access for our app."})
+        self.assertIn(enquiry.status_code, (200, 201), enquiry.text)
+        leads = self.client.get("/admin/crm/leads?q=astro", headers=self.admin()).json()["leads"]
+        self.assertEqual(len(leads), 1)
+        lead = leads[0]
+        self.assertEqual(self.client.post(f"/admin/crm/leads/enquiry/{lead['id']}/status",
+                                          json={"status": "interested"}, headers=self.admin()).status_code, 200)
+        self.client.post(f"/admin/crm/leads/enquiry/{lead['id']}/notes",
+                         json={"kind": "follow_up", "body": "Call on Monday"}, headers=self.admin())
+        client_id = self.client.post(f"/admin/crm/leads/enquiry/{lead['id']}/convert", json={},
+                                     headers=self.admin()).json()["client_id"]
+        issued = self.client.post(f"/admin/crm/clients/{client_id}/keys", json={"rate_per_minute": 3},
+                                  headers=self.admin()).json()
+        key = issued["api_key"]
+        self.assertTrue(key.startswith("sd_"))
+        detail = self.client.get(f"/admin/crm/clients/{client_id}", headers=self.admin()).json()
+        self.assertNotIn(key, json.dumps(detail))                     # never shown again
+        self.assertEqual(len(detail["keys"]), 1)
+
+        usage = lambda k: self.client.get("/v1/usage", headers={"X-API-Key": k})   # noqa: E731
+        self.assertEqual(usage(key).status_code, 200)
+        codes = [usage(key).status_code for _ in range(4)]
+        self.assertIn(429, codes)                                     # 3 a minute for this client
+
+        rotated = self.client.post(f"/admin/crm/clients/{client_id}/keys/{issued['id']}/rotate",
+                                   headers=self.admin()).json()
+        self.deps._WINDOWS = self.deps.ratelimit.SlidingWindow()
+        import store
+        store._drop_key_caches()
+        self.assertEqual(usage(key).status_code, 401)                 # the old key no longer works
+        self.assertEqual(usage(rotated["api_key"]).status_code, 200)
+        self.client.post(f"/admin/crm/clients/{client_id}/keys/{rotated['id']}/revoke", headers=self.admin())
+        store._drop_key_caches()
+        self.assertEqual(usage(rotated["api_key"]).status_code, 401)
+
+        overview = self.client.get("/admin/crm/overview", headers=self.admin()).json()
+        self.assertEqual(overview["b2b_clients"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
+
+
+class SqlBundle(unittest.TestCase):
+    """docs/supabase_all.sql (what the README says to paste) is exactly the five files in order."""
+
+    def test_the_bundle_matches_its_parts(self):
+        with open(os.path.join(ROOT, "docs", "supabase_all.sql"), encoding="utf-8") as handle:
+            bundle = handle.read()
+        position = 0
+        for path in TA.ALL_SQL_FILES:
+            with open(path, encoding="utf-8") as handle:
+                part = handle.read()
+            found = bundle.find(part, position)
+            self.assertGreaterEqual(found, 0, os.path.basename(path))
+            position = found + len(part)

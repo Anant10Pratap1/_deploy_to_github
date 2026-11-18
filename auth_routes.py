@@ -30,7 +30,14 @@ import deps
 import payments
 import usage
 
-router = APIRouter()
+def _post_guard(request: Request) -> None:
+    """Every POST here is JSON from this site. Runs as a router dependency, so it answers 415/403
+    before the body is even parsed (a form post gets 415, not a validation error)."""
+    if request.method == "POST":
+        _json_same_origin(request)
+
+
+router = APIRouter(dependencies=[Depends(_post_guard)])
 
 NO_STORE = {"Cache-Control": "no-store"}
 
@@ -246,3 +253,224 @@ def auth_logout(request: Request):
     response.delete_cookie(accounts.COOKIE_NAME, path="/", httponly=True, samesite="lax",
                            secure=not deps._is_local_dev_request(request))
     return response
+
+
+# ======================================================================
+# Pre-Stage-5: e-mail + password
+# ======================================================================
+
+import passwords  # noqa: E402
+
+LOGIN_REJECTED = "That e-mail address and password do not match. Please try again."
+
+
+class Credentials(BaseModel):
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=200)
+
+
+class EmailOnly(BaseModel):
+    email: str = Field(max_length=254)
+
+
+class CodeOnly(BaseModel):
+    code: str = Field(max_length=16)
+
+
+class ResetPassword(BaseModel):
+    email: str = Field(max_length=254)
+    code: str = Field(max_length=16)
+    password: str = Field(max_length=200)
+
+
+class ChangePassword(BaseModel):
+    current_password: str = Field(default="", max_length=200)
+    new_password: str = Field(max_length=200)
+
+
+class Profile(BaseModel):
+    full_name: str = Field(default="", max_length=80)
+    birth_date: str = Field(default="", max_length=20)
+    birth_time: str = Field(default="", max_length=20)
+    birth_place: str = Field(default="", max_length=120)
+    language: str = Field(default="en", max_length=16)
+
+
+def _signed_in(request: Request):
+    user = accounts.user_from_request(request)
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Please sign in.",
+                            headers={**NO_STORE, "X-SD-Reason": "login_required"})
+    return user
+
+
+@router.get("/api/auth/options", tags=["auth"])
+def auth_options():
+    """What the login page offers: password sign-in always; codes, verification and password reset
+    only while a mail provider is set up."""
+    return JSONResponse({
+        "enabled": config.accounts_are_configured(),
+        "password": True,
+        "email_codes": config.mail_is_configured(),
+        "verification_required": config.email_verification_required(),
+        "password_reset": config.mail_is_configured(),
+        "min_password_length": passwords.MIN_LENGTH,
+    }, headers=NO_STORE)
+
+
+@router.post("/api/auth/signup", tags=["auth"],
+             dependencies=[Depends(deps.rate_limit("signup", 10, 3600))])
+def auth_signup(body: Credentials, request: Request):
+    if not config.accounts_are_configured():
+        raise _off()
+    try:
+        result = accounts.signup_with_password(body.email, body.password, deps._client_id(request))
+    except accounts.AuthInvalid as error:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error.public)
+    except passwords.PasswordRejected as error:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error.public)
+    except accounts.AuthExists:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="An account with this e-mail address already exists. Please sign in.")
+    except accounts.AuthRejected:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                            detail="Too many new accounts from this network today. Please try again tomorrow.")
+    except accounts.AuthUnavailable:
+        raise _unavailable()
+    response = JSONResponse({"ok": True, "verified": result["verified"], "code_sent": result["code_sent"]},
+                            status_code=status.HTTP_201_CREATED, headers=NO_STORE)
+    _set_cookie(response, request, result["token"], result["max_age"])
+    return response
+
+
+@router.post("/api/auth/login", tags=["auth"],
+             dependencies=[Depends(deps.rate_limit("password-login", 20, 600))])
+def auth_login(body: Credentials, request: Request):
+    if not config.accounts_are_configured():
+        raise _off()
+    try:
+        result = accounts.login_with_password(body.email, body.password)
+    except accounts.AuthInvalid as error:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error.public)
+    except accounts.AuthRejected as rejected:
+        if rejected.reason == "locked":
+            raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                                detail="Too many wrong passwords. Please wait 15 minutes, or reset your password.")
+        if rejected.reason == "suspended":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                                detail="This account is not available. Please contact us.")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=LOGIN_REJECTED)
+    except accounts.AuthUnavailable:
+        raise _unavailable()
+    response = JSONResponse({"ok": True}, headers=NO_STORE)
+    _set_cookie(response, request, result["token"], result["max_age"])
+    return response
+
+
+@router.post("/api/auth/password/forgot", tags=["auth"], status_code=status.HTTP_202_ACCEPTED,
+             dependencies=[Depends(deps.rate_limit("password-forgot", 6, 600))])
+def auth_forgot(body: EmailOnly, request: Request):
+    try:
+        accounts.request_password_reset(body.email, deps._client_id(request))
+    except accounts.AuthInvalid as error:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error.public)
+    except accounts.AuthUnavailable as error:
+        if str(error) == "mail":
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                                detail="Password reset by e-mail is not available yet. Please contact us "
+                                       "from your registered address and we will help you.",
+                                headers={"X-SD-Reason": "mail_unavailable"})
+        raise _unavailable()
+    return JSONResponse({"ok": True, "message": CODE_REQUESTED.format(minutes=config.OTP_TTL_SECONDS // 60)},
+                        status_code=status.HTTP_202_ACCEPTED, headers=NO_STORE)
+
+
+@router.post("/api/auth/password/reset", tags=["auth"],
+             dependencies=[Depends(deps.rate_limit("password-reset", 20, 600))])
+def auth_reset(body: ResetPassword, request: Request):
+    try:
+        result = accounts.reset_password(body.email, body.code, body.password)
+    except accounts.AuthInvalid as error:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error.public)
+    except passwords.PasswordRejected as error:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error.public)
+    except accounts.AuthRejected:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=CODE_REJECTED)
+    except accounts.AuthUnavailable:
+        raise _unavailable()
+    response = JSONResponse({"ok": True}, headers=NO_STORE)
+    _set_cookie(response, request, result["token"], result["max_age"])
+    return response
+
+
+@router.post("/api/auth/email/verify", tags=["auth"],
+             dependencies=[Depends(deps.rate_limit("email-verify", 20, 600))])
+def auth_email_verify(body: CodeOnly, request: Request):
+    user = _signed_in(request)
+    try:
+        accounts.confirm_email(user, body.code)
+    except accounts.AuthInvalid as error:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error.public)
+    except accounts.AuthRejected:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=CODE_REJECTED)
+    except accounts.AuthUnavailable:
+        raise _unavailable()
+    return JSONResponse({"ok": True, "verified": True}, headers=NO_STORE)
+
+
+@router.post("/api/auth/email/resend", tags=["auth"], status_code=status.HTTP_202_ACCEPTED,
+             dependencies=[Depends(deps.rate_limit("email-resend", 6, 600))])
+def auth_email_resend(request: Request):
+    user = _signed_in(request)
+    try:
+        accounts.send_verification_code(user.get("email"), deps._client_id(request))
+    except accounts.AuthInvalid as error:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error.public)
+    except accounts.AuthUnavailable as error:
+        if str(error) == "mail":
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                                detail="E-mail is not available yet.", headers={"X-SD-Reason": "mail_unavailable"})
+        raise _unavailable()
+    return JSONResponse({"ok": True}, status_code=status.HTTP_202_ACCEPTED, headers=NO_STORE)
+
+
+@router.post("/api/auth/password/change", tags=["auth"],
+             dependencies=[Depends(deps.rate_limit("password-change", 10, 600))])
+def auth_change_password(body: ChangePassword, request: Request):
+    user = _signed_in(request)
+    try:
+        accounts.change_password(user, request.cookies.get(accounts.COOKIE_NAME) or "",
+                                 body.current_password, body.new_password)
+    except passwords.PasswordRejected as error:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error.public)
+    except accounts.AuthInvalid as error:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error.public)
+    except accounts.AuthRejected:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The current password is not correct.")
+    except accounts.AuthUnavailable:
+        raise _unavailable()
+    return JSONResponse({"ok": True}, headers=NO_STORE)
+
+
+@router.get("/api/account/profile", tags=["auth"])
+def account_profile(request: Request):
+    user = _signed_in(request)
+    info = accounts.account_info(int(user["user_id"]))
+    if info is None:
+        raise _unavailable()
+    return JSONResponse({"email": user.get("email"), "member_since": user.get("created_at"),
+                         "email_verified": bool(info.get("email_verified")),
+                         "verification_required": config.email_verification_required(),
+                         "has_password": bool(info.get("has_password")),
+                         "profile": info.get("profile") or {}}, headers=NO_STORE)
+
+
+@router.post("/api/account/profile", tags=["auth"],
+             dependencies=[Depends(deps.rate_limit("profile", 30, 600))])
+def account_profile_save(body: Profile, request: Request):
+    user = _signed_in(request)
+    try:
+        accounts.save_profile(int(user["user_id"]), body.model_dump())
+    except accounts.AuthUnavailable:
+        raise _unavailable()
+    return JSONResponse({"ok": True}, headers=NO_STORE)

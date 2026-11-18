@@ -120,6 +120,17 @@ async def get_principal(
                 detail="Invalid or revoked API key.",
             )
 
+        # Per-key rate limit (requests per minute), set per client in the admin CRM; the
+        # monthly quota is enforced separately (enforce_quota).
+        per_minute = record.get("rate_per_minute") or config.API_KEY_RATE_PER_MINUTE
+        allowed, retry = _WINDOWS.hit(f"apikey:{record['id']}", int(per_minute), 60.0)
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Rate limit: {int(per_minute)} requests per minute for this API key.",
+                headers={"Retry-After": str(int(retry) + 1), "X-SD-Reason": "rate_limited"},
+            )
+
         return Principal(
             id=f"key:{record['id']}",
             kind="api_key",

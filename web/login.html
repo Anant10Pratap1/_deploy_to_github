@@ -1,125 +1,84 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in — Sanatan Drishti</title>
-<meta name="description" content="Sign in to Sanatan Drishti with a one-time code sent to your e-mail.">
-<meta name="robots" content="noindex, nofollow">
+<meta name="description" content="Sign in or create your free Sanatan Drishti account: Kundli, daily horoscope, strength analysis and Panchang from real astronomical calculation.">
+<meta name="robots" content="noindex">
 <link rel="canonical" href="__BASE_URL__/login">
-
-<meta property="og:type" content="website">
-<meta property="og:site_name" content="Sanatan Drishti">
-<meta property="og:title" content="Sign in — Sanatan Drishti">
-<meta property="og:description" content="Sign in to Sanatan Drishti with a one-time code sent to your e-mail.">
 <meta property="og:url" content="__BASE_URL__/login">
-<meta property="og:locale" content="en_IN">
-
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Sign in — Sanatan Drishti">
-<meta name="twitter:description" content="Sign in to Sanatan Drishti with a one-time code sent to your e-mail.">
-
-<meta name="theme-color" content="#4a0f1f">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%234a0f1f'/><text y='72' x='50' text-anchor='middle' font-size='62' fill='%23e0b350'>&#2384;</text></svg>">
-<link rel="stylesheet" href="/static/app.css">
-
+<link rel="stylesheet" href="/static/sd-app.css">
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
-<header class="nav">
-  <div class="nav-inner">
-    <a class="brand" href="/">
-      <span class="brand-mark" aria-hidden="true">&#2384;</span>
-      <span>Sanatan Drishti<small>Jyotish &middot; calculated</small></span>
-    </a>
-    <button class="nav-toggle" type="button" aria-expanded="false"
-            aria-label="Menu">&#9776;</button>
-    <nav class="nav-links" aria-label="Main">
-      <a href="/">Home</a><a href="/demo">Live Demo</a><a href="/report">Reports</a><a href="/sample">Sample</a><a href="/how-it-works">How It Works</a><a href="/business">Business / API</a><a href="/pricing">Pricing</a><a href="/faq">FAQ</a><a class="btn btn-primary btn-sm" href="/report">Get your chart</a>
-    </nav>
-  </div>
-</header>
-<main id="main">
-<section class="tight">
-  <div class="wrap-narrow center">
-    <p class="eyebrow">Your account</p>
-    <h1>Sign in or create an account</h1>
-    <p class="lede">Enter your e-mail address and we send you a six-digit
-      code. No password to remember. A new address becomes a new account.</p>
-  </div>
-</section>
-
-<section class="tight">
-  <div class="wrap">
-    <div id="login-off" class="status"></div>
-
-    <div class="card" style="max-width:480px;margin:0 auto">
-      <form id="email-form" novalidate>
-        <div class="field">
-          <label for="email">E-mail address</label>
-          <input id="email" type="email" required autocomplete="email"
-                 inputmode="email" maxlength="254" placeholder="you@example.com">
-        </div>
-        <button class="btn btn-primary btn-block" type="submit" id="email-btn">
-          Send me a code</button>
-        <div id="email-status" class="status" role="status" aria-live="polite"></div>
-      </form>
+<div class="auth-page">
+  <section class="auth-hero" aria-label="About Sanatan Drishti">
+    <div>
+      <a class="brand" href="/home"><span class="brand-mark">ॐ</span><span><span class="brand-name">Sanatan Drishti</span><span class="brand-sub">Jyotish · Calculated</span></span></a>
+      <h1>Your chart, calculated — not guessed.</h1>
+      <p>Vedic astrology from real ephemeris data: sidereal positions, Lahiri ayanamsa, every number checkable.</p>
+      <ul>
+        <li>Free daily horoscope, strength analysis and Panchang</li>
+        <li>5 free Kundli and 5 free matchmaking reports</li>
+        <li>Nakshatra, yoga and divisional charts</li>
+        <li>Premium: your complete life reading</li>
+      </ul>
     </div>
+    <p class="muted" style="color:var(--gold-pale)"><a href="/home" style="color:#fff">About</a> · <a href="/business" style="color:#fff">For businesses (API)</a> · <a href="/pricing" style="color:#fff">Pricing</a> · <a href="/faq" style="color:#fff">FAQ</a></p>
+    <div class="mandala" aria-hidden="true"></div>
+  </section>
 
-    <div class="card" style="max-width:480px;margin:0 auto;display:none">
-      <form id="code-form" novalidate>
-        <p class="small muted" style="margin-top:0">We sent a code to
-          <strong id="sent-to"></strong>.
-          <a href="#" id="change-email">Use a different address</a></p>
-        <div class="field">
-          <label for="code">Six-digit code</label>
-          <input id="code" required autocomplete="one-time-code" inputmode="numeric"
-                 pattern="[0-9]*" maxlength="8" placeholder="123456">
-        </div>
-        <button class="btn btn-primary btn-block" type="submit" id="code-btn">
-          Sign in</button>
-        <div id="code-status" class="status" role="status" aria-live="polite"></div>
-        <p class="center" style="margin:16px 0 0">
-          <button class="btn btn-ghost btn-sm" type="button" id="resend-btn" disabled>
-            Send a new code</button></p>
-      </form>
-    </div>
-
-    <p class="center tiny muted" style="margin-top:22px">The code works once and
-      for a few minutes. We keep your e-mail address to recognise your account
-      and nothing else. We do not send marketing mail from this sign-in.</p>
-  </div>
-</section>
-</main><footer class="footer">
-  <div class="mandala" aria-hidden="true"></div>
-  <div class="wrap">
-    <div class="footer-grid">
-      <div>
-        <h4>Sanatan Drishti</h4>
-        <p>Vedic birth charts calculated from real ephemeris data &mdash;
-           sidereal positions, Lahiri ayanamsa, whole-sign houses &mdash;
-           and read in the traditional way.</p>
-        <ul></ul>
+  <section class="auth-panel">
+    <div class="auth-card">
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" id="tab-in" aria-selected="true" data-tab="in">Sign in</button>
+        <button type="button" role="tab" id="tab-up" aria-selected="false" data-tab="up">Create account</button>
       </div>
-      <div><h4>The agent</h4><ul><li><a href="/demo">Live demo</a></li><li><a href="/report">Generate a report</a></li><li><a href="/sample">See a sample</a></li></ul></div><div><h4>Understand</h4><ul><li><a href="/how-it-works">How it works</a></li><li><a href="/faq">Questions</a></li></ul></div><div><h4>Business</h4><ul><li><a href="/business">API and integration</a></li><li><a href="/business#endpoints">API reference</a></li><li><a href="/pricing">Pricing</a></li><li><a href="/book-meeting">Book a meeting</a></li><li><a href="/contact">Request a demo</a></li></ul></div>
-    </div>
 
-    <div class="disclaimer">
-      <strong>What this is, plainly.</strong>
-      The planetary positions in every report are astronomical
-      calculations and can be checked against any ephemeris. Their
-      meanings are traditional Jyotish interpretation, offered for
-      reflection. Nothing here is medical, legal or financial advice,
-      and no report predicts a guaranteed event.
-    </div>
+      <div id="auth-off" class="note note-warn" hidden>Sign-in is being set up and is not available yet. Please try again shortly.</div>
+      <div id="auth-msg" role="status" aria-live="polite"></div>
 
-    <div class="footer-bottom">
-      <span>&copy; 2026 Sanatan Drishti. All rights reserved.</span>
-      <span>Charts calculated in India &middot; Prices in INR</span>
+      <form id="form-in" class="on" novalidate>
+        <h2>Welcome back</h2>
+        <div class="field"><label for="in-email">E-mail address</label><input id="in-email" type="email" autocomplete="email" required></div>
+        <div class="field"><label for="in-pass">Password</label><input id="in-pass" type="password" autocomplete="current-password" required></div>
+        <button class="btn btn-primary" style="width:100%" type="submit">Sign in</button>
+        <p class="auth-foot"><button type="button" class="linkish" data-show="forgot">Forgot password?</button></p>
+      </form>
+
+      <form id="form-up" novalidate>
+        <h2>Create your free account</h2>
+        <div class="field"><label for="up-email">E-mail address</label><input id="up-email" type="email" autocomplete="email" required></div>
+        <div class="field"><label for="up-pass">Password</label><input id="up-pass" type="password" autocomplete="new-password" minlength="8" required>
+          <span class="muted">At least 8 characters. Avoid common passwords.</span></div>
+        <div class="field"><label for="up-pass2">Repeat password</label><input id="up-pass2" type="password" autocomplete="new-password" required></div>
+        <button class="btn btn-primary" style="width:100%" type="submit">Sign up</button>
+        <p class="auth-foot">By creating an account you agree to the <a href="/faq">terms</a>. One account per e-mail address.</p>
+      </form>
+
+      <form id="form-forgot" novalidate>
+        <h2>Reset your password</h2>
+        <p class="muted">We will e-mail you a six-digit code.</p>
+        <div class="field"><label for="fp-email">E-mail address</label><input id="fp-email" type="email" autocomplete="email" required></div>
+        <button class="btn btn-primary" style="width:100%" type="submit">Send the code</button>
+        <div id="fp-step2" hidden>
+          <div class="field" style="margin-top:1em"><label for="fp-code">Code from the e-mail</label><input id="fp-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div>
+          <div class="field"><label for="fp-pass">New password</label><input id="fp-pass" type="password" autocomplete="new-password"></div>
+          <button class="btn btn-primary" style="width:100%" type="button" id="fp-reset">Set the new password</button>
+        </div>
+        <p class="auth-foot"><button type="button" class="linkish" data-show="in">Back to sign in</button></p>
+      </form>
+
+      <form id="form-verify" novalidate>
+        <h2>Confirm your e-mail</h2>
+        <p class="muted">Enter the six-digit code we sent to your address.</p>
+        <div class="field"><label for="vf-code">Code</label><input id="vf-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div>
+        <button class="btn btn-primary" style="width:100%" type="submit">Confirm</button>
+        <p class="auth-foot"><button type="button" class="linkish" id="vf-resend">Send a new code</button></p>
+      </form>
     </div>
-  </div>
-</footer>
-<script src="/static/app.js"></script>
-<script src="/static/auth.js"></script>
+  </section>
+</div>
+<script src="/static/sd-app.js"></script>
 </body>
 </html>

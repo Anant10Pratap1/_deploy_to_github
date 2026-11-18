@@ -38,6 +38,7 @@ the models after it were healthy.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from functools import lru_cache
 from typing import Any, List, Sequence
@@ -129,8 +130,42 @@ PERMANENT_MARKERS = (
 )
 
 
+# Google's "429 RESOURCE_EXHAUSTED" covers two very different things. A per-minute
+# limit (the free tier allows 5 requests a minute per model) clears by itself in
+# seconds and the error even says how long to wait ("Please retry in 46.2s"). A
+# per-day limit does not clear today. The message for both also mentions "billing"
+# ("check your plan and billing details"), which used to make a per-minute limit look
+# permanent and stopped the whole chain (live logs, 17 Nov 2026).
+_RATE_WORDS = ("perminute", "per minute", "requests per minute", "retry in", "retrydelay", "rate limit")
+_DAY_WORDS = ("perday", "per day", "requests per day", "daily")
+_RETRY_IN = re.compile(r"retry in ([0-9]+(?:\.[0-9]+)?)\s*s", re.I)
+_RETRY_DELAY = re.compile(r"retrydelay['\"]?\s*[:=]\s*['\"]?([0-9]+(?:\.[0-9]+)?)s", re.I)
+
+
+def retry_after(error: Exception) -> float | None:
+    """The wait the provider asked for, in seconds, if the error says (None if not)."""
+    text = str(error)
+    for pattern in (_RETRY_IN, _RETRY_DELAY):
+        match = pattern.search(text)
+        if match:
+            try:
+                return max(0.0, float(match.group(1)))
+            except ValueError:
+                return None
+    return None
+
+
 def _classify(error: Exception) -> str:
+    """transient | rate_limited | quota_day | missing | permanent | unknown"""
     text = f"{type(error).__name__} {error}".lower()
+    squashed = text.replace(" ", "")
+
+    if "429" in text or "resource_exhausted" in squashed or "resourceexhausted" in squashed:
+        if any(word.replace(" ", "") in squashed for word in _DAY_WORDS) and not any(
+                word.replace(" ", "") in squashed for word in ("perminute",)):
+            return "quota_day"
+        if any(word.replace(" ", "") in squashed for word in _RATE_WORDS) or "quota" not in text:
+            return "rate_limited"
 
     # Order matters: a permanent problem often also mentions a code that
     # appears in the other lists.
@@ -230,8 +265,8 @@ def _one_pass(
             if kind == "permanent":
                 raise ModelMisconfigured(summary) from error
 
-            if kind == "missing":
-                # Wrong name in the chain. Never try it again this run.
+            if kind in ("missing", "quota_day"):
+                # Wrong name, or no quota left today: never try it again this run.
                 dead.add(name)
 
             problems.append(summary)
@@ -479,6 +514,13 @@ def is_configured() -> bool:
 MIN_ATTEMPT_SECONDS = 10.0
 
 
+def backoff_seconds(attempt: int, asked: float = 0.0) -> float:
+    """Wait before pass `attempt` (1 = the second pass): 2, 4, 8 ... seconds, or what a
+    rate-limited provider asked for (capped at LLM_MAX_BACKOFF_SECONDS), whichever is longer."""
+    base = config.LLM_BACKOFF_SECONDS * (2 ** max(0, attempt - 1))
+    return float(min(max(base, asked or 0.0), config.LLM_MAX_BACKOFF_SECONDS))
+
+
 def invoke_active(
     messages: Sequence[Any],
     tools: Sequence[Any] | None = None,
@@ -548,15 +590,23 @@ def invoke_active(
     dead: set = set()
     best = None            # (rank, response, model, check)
     out_of_time = False
+    asked_wait = 0.0       # the longest wait a rate-limited model asked for on this pass
 
-    for attempt in range(2):
+    for attempt in range(config.LLM_PASSES):
 
         if attempt:
-            if remaining() < MIN_ATTEMPT_SECONDS + 2.0:
-                out_of_time = True
-                break
-            _sleep(2.0)
-            logger.warning("whole chain busy or unusable - second pass")
+            # Exponential backoff (2 s, 4 s, 8 s ...), or longer when the provider said how
+            # long its per-minute limit needs - but never past the time budget.
+            wait = backoff_seconds(attempt, asked_wait)
+            if remaining() < MIN_ATTEMPT_SECONDS + wait:
+                if asked_wait and remaining() >= MIN_ATTEMPT_SECONDS + backoff_seconds(attempt, 0.0):
+                    wait = backoff_seconds(attempt, 0.0)        # cannot wait the full hint; try anyway
+                else:
+                    out_of_time = True
+                    break
+            _sleep(wait)
+            logger.warning("whole chain busy or unusable - pass %d after %.1fs", attempt + 1, wait)
+            asked_wait = 0.0
 
         for name in chain:
 
@@ -617,8 +667,11 @@ def invoke_active(
                 if kind == "permanent":
                     raise ModelMisconfigured(summary) from error
 
-                if kind == "missing":
+                if kind in ("missing", "quota_day"):
                     dead.add(name)
+
+                if kind == "rate_limited":
+                    asked_wait = max(asked_wait, retry_after(error) or 0.0)
 
                 problems.append(summary)
 
@@ -627,7 +680,8 @@ def invoke_active(
 
         if len(dead) == len(chain):
             raise ModelMisconfigured(
-                f"No model name configured for '{chosen.label}' exists. "
+                f"No model configured for '{chosen.label}' can be used (name unknown or "
+                "today's quota used up). "
                 + " | ".join(problems)
             )
 

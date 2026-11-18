@@ -33,6 +33,7 @@ from typing import Any, Dict, Optional
 import config
 import durable
 import mailer
+import passwords
 
 logger = logging.getLogger("sanatan_drishti.accounts")
 
@@ -244,6 +245,324 @@ def verify_login_code(raw_email: Any, raw_code: Any) -> Dict[str, Any]:
 
 
 # ----------------------------------------------------------------------
+# E-mail and password (pre-Stage-5)
+# ----------------------------------------------------------------------
+#
+# Sign-up creates the account and signs it in at once. When e-mail verification is required
+# (config.email_verification_required) the account is created UNVERIFIED and a six-digit code
+# is e-mailed; generating reports waits until the code is confirmed. When it is off (no mail
+# provider yet - the custom domain is deferred) the account works immediately, and the number of
+# accounts one network can create per day is limited instead.
+#
+# Anti-enumeration: a wrong password and an unknown address get the same answer, and take the
+# same time (an unknown address is checked against a dummy hash).
+
+
+class AuthExists(Exception):
+    """Sign-up for an address that already has an account."""
+
+
+def _open_session_values():
+    token = new_token()
+    return token, token_hash(token), config.SESSION_DAYS * 86400
+
+
+def signup_with_password(raw_email: Any, raw_password: Any, ip: str = "") -> Dict[str, Any]:
+    """
+    Returns {"token", "user_id", "max_age", "verified", "code_sent"}. Raises AuthInvalid (bad
+    address), passwords.PasswordRejected (weak password), AuthExists, AuthRejected("ip_limited"),
+    AuthUnavailable.
+    """
+
+    identity = canonical_email(raw_email)
+    if identity is None:
+        raise AuthInvalid("Please enter a valid e-mail address.")
+    if domain_blocked(identity):
+        raise AuthInvalid("Please use a permanent e-mail address.")
+    password = passwords.check_rules(raw_password, identity)
+
+    if not config.accounts_are_configured():
+        raise AuthUnavailable("sign-in is not switched on")
+
+    verified = not config.email_verification_required()
+    token, session_hash, max_age = _open_session_values()
+
+    try:
+        result = durable.rpc("sd_password_signup", {
+            "p_identity": identity, "p_password_hash": passwords.hash_password(password),
+            "p_session_hash": session_hash, "p_session_seconds": max_age,
+            "p_ip_hash": ip_hash(ip), "p_ip_daily_limit": config.SIGNUPS_PER_NETWORK_DAY,
+            "p_verified": verified,
+        })
+    except durable.DurableError as error:
+        logger.error("account could not be created: %s", error)
+        raise AuthUnavailable("store") from None
+
+    status = result.get("status") if isinstance(result, dict) else None
+    if status == "exists":
+        raise AuthExists()
+    if status == "ip_limited":
+        raise AuthRejected("ip_limited")
+    if status != "ok":
+        raise AuthUnavailable("reply")
+
+    code_sent = False
+    if not verified:
+        try:
+            send_verification_code(raw_email, ip)
+            code_sent = True
+        except AuthUnavailable:
+            logger.warning("account created but the confirmation code could not be sent")
+
+    return {"token": token, "user_id": result.get("user_id"), "max_age": max_age,
+            "verified": verified, "code_sent": code_sent}
+
+
+def login_with_password(raw_email: Any, raw_password: Any) -> Dict[str, Any]:
+    """Returns {"token", "user_id", "max_age"}. Raises AuthInvalid, AuthRejected("bad"|"locked"|
+    "suspended"|"no_password"), AuthUnavailable."""
+
+    identity = canonical_email(raw_email)
+    if identity is None:
+        raise AuthInvalid("Please enter a valid e-mail address.")
+    if not isinstance(raw_password, str) or not raw_password:
+        raise AuthInvalid("Please enter your password.")
+    if not config.accounts_are_configured():
+        raise AuthUnavailable("sign-in is not switched on")
+
+    try:
+        begin = durable.rpc("sd_password_begin", {"p_identity": identity})
+    except durable.DurableError as error:
+        logger.error("sign-in could not be checked: %s", error)
+        raise AuthUnavailable("store") from None
+
+    status = begin.get("status") if isinstance(begin, dict) else None
+    if status == "locked":
+        raise AuthRejected("locked")
+    if status == "suspended":
+        raise AuthRejected("suspended")
+
+    stored = begin.get("password_hash") if status == "ok" else passwords.DUMMY_HASH
+    ok = passwords.verify_password(raw_password, stored) and status == "ok"
+
+    if status in ("none", "no_password"):
+        # Same work and the same failure counting as a wrong password for a real account.
+        user_id = None
+    else:
+        user_id = begin.get("user_id")
+
+    token, session_hash, max_age = _open_session_values()
+    try:
+        finish = durable.rpc("sd_password_finish", {
+            "p_identity": identity, "p_user_id": user_id, "p_ok": bool(ok and user_id is not None),
+            "p_session_hash": session_hash, "p_session_seconds": max_age,
+            "p_max_failures": config.LOGIN_MAX_FAILURES, "p_lock_seconds": config.LOGIN_LOCK_SECONDS,
+        })
+    except durable.DurableError as error:
+        logger.error("sign-in could not be recorded: %s", error)
+        raise AuthUnavailable("store") from None
+
+    outcome = finish.get("status") if isinstance(finish, dict) else None
+    if outcome == "ok":
+        if passwords.needs_rehash(stored):
+            try:
+                durable.rpc("sd_password_set", {"p_user_id": int(user_id),
+                                                "p_password_hash": passwords.hash_password(raw_password),
+                                                "p_keep_session_hash": None, "p_revoke_others": False})
+            except durable.DurableError:
+                pass
+        return {"token": token, "user_id": user_id, "max_age": max_age}
+    if outcome == "locked":
+        raise AuthRejected("locked")
+    if status == "no_password":
+        raise AuthRejected("no_password")
+    raise AuthRejected("bad")
+
+
+def _issue_code(raw_email: Any, ip: str, purpose: str) -> None:
+    identity = canonical_email(raw_email)
+    if identity is None:
+        raise AuthInvalid("Please enter a valid e-mail address.")
+    if not config.mail_is_configured():
+        raise AuthUnavailable("mail")
+    if not config.accounts_are_configured():
+        raise AuthUnavailable("sign-in is not switched on")
+    if domain_blocked(identity):
+        return
+    code = new_code()
+    try:
+        issued = durable.rpc("sd_otp_issue", {
+            "p_kind": "email", "p_identity": identity,
+            "p_code_hash": code_hash("email", identity, code),
+            "p_ttl_seconds": config.OTP_TTL_SECONDS, "p_resend_seconds": config.OTP_RESEND_SECONDS,
+            "p_max_per_hour": config.OTP_MAX_PER_HOUR, "p_ip_hash": ip_hash(ip),
+        })
+    except durable.DurableError as error:
+        logger.error("a code could not be stored: %s", error)
+        raise AuthUnavailable("store") from None
+    if not isinstance(issued, dict) or issued.get("status") != "sent":
+        return
+    try:
+        mailer.send_code(delivery_address(raw_email), code, max(1, config.OTP_TTL_SECONDS // 60), purpose)
+    except mailer.MailError:
+        try:
+            durable.rpc("sd_otp_void", {"p_id": issued.get("id")})
+        except durable.DurableError:
+            pass
+        raise AuthUnavailable("mail") from None
+
+
+def send_verification_code(raw_email: Any, ip: str = "") -> None:
+    _issue_code(raw_email, ip, "verify")
+
+
+def request_password_reset(raw_email: Any, ip: str = "") -> None:
+    """E-mails a reset code if the address has an account (answered the same way either way).
+    Raises AuthUnavailable("mail") while no mail provider is set up."""
+    identity = canonical_email(raw_email)
+    if identity is None:
+        raise AuthInvalid("Please enter a valid e-mail address.")
+    if not config.mail_is_configured():
+        raise AuthUnavailable("mail")
+    try:
+        begin = durable.rpc("sd_password_begin", {"p_identity": identity})
+    except durable.DurableError as error:
+        logger.error("password reset could not be checked: %s", error)
+        raise AuthUnavailable("store") from None
+    if isinstance(begin, dict) and begin.get("status") in ("ok", "no_password", "locked"):
+        _issue_code(raw_email, ip, "reset")
+
+
+def _check_code(identity: str, code: str, session_hash: str, max_age: int) -> Dict[str, Any]:
+    try:
+        result = durable.rpc("sd_otp_verify", {
+            "p_kind": "email", "p_identity": identity,
+            "p_code_hash": code_hash("email", identity, code),
+            "p_max_attempts": config.OTP_MAX_ATTEMPTS,
+            "p_session_hash": session_hash, "p_session_seconds": max_age,
+        })
+    except durable.DurableError as error:
+        logger.error("a code could not be checked: %s", error)
+        raise AuthUnavailable("store") from None
+    status = result.get("status") if isinstance(result, dict) else None
+    if status != "ok":
+        raise AuthRejected(status if isinstance(status, str) else "unknown")
+    return result
+
+
+def confirm_email(user: Dict[str, Any], raw_code: Any) -> None:
+    """The signed-in account confirms its address with the e-mailed code."""
+    identity = canonical_email(user.get("email"))
+    code = raw_code.strip() if isinstance(raw_code, str) else ""
+    if identity is None or not CODE_FORMAT.match(code):
+        raise AuthInvalid("The code is six digits.")
+    _, session_hash, _ = _open_session_values()
+    result = _check_code(identity, code, session_hash, 60)       # a one-minute session nobody holds
+    if int(result.get("user_id")) != int(user["user_id"]):
+        raise AuthRejected("bad")
+    try:
+        durable.rpc("sd_email_mark_verified", {"p_user_id": int(user["user_id"])})
+    except durable.DurableError as error:
+        raise AuthUnavailable("store") from error
+    forget_account(user["user_id"])
+
+
+def reset_password(raw_email: Any, raw_code: Any, raw_password: Any) -> Dict[str, Any]:
+    """Set a new password with an e-mailed reset code. Signs every other session out and returns
+    a new signed-in session {"token", "user_id", "max_age"}."""
+    identity = canonical_email(raw_email)
+    code = raw_code.strip() if isinstance(raw_code, str) else ""
+    if identity is None:
+        raise AuthInvalid("Please enter a valid e-mail address.")
+    if not CODE_FORMAT.match(code):
+        raise AuthInvalid("The code is six digits.")
+    password = passwords.check_rules(raw_password, identity)
+    token, session_hash, max_age = _open_session_values()
+    result = _check_code(identity, code, session_hash, max_age)
+    user_id = int(result["user_id"])
+    try:
+        durable.rpc("sd_password_set", {"p_user_id": user_id, "p_password_hash": passwords.hash_password(password),
+                                        "p_keep_session_hash": session_hash, "p_revoke_others": True})
+        durable.rpc("sd_email_mark_verified", {"p_user_id": user_id})   # the code proved the address
+    except durable.DurableError as error:
+        raise AuthUnavailable("store") from error
+    reset_memory()
+    return {"token": token, "user_id": user_id, "max_age": max_age}
+
+
+def change_password(user: Dict[str, Any], current_token: str, raw_old: Any, raw_new: Any) -> None:
+    """Change the password of the signed-in account. Other sessions are signed out."""
+    identity = canonical_email(user.get("email"))
+    if identity is None:
+        raise AuthInvalid("This account has no e-mail address.")
+    password = passwords.check_rules(raw_new, identity)
+    try:
+        begin = durable.rpc("sd_password_begin", {"p_identity": identity})
+    except durable.DurableError as error:
+        raise AuthUnavailable("store") from error
+    status = begin.get("status") if isinstance(begin, dict) else None
+    if status == "ok" and not passwords.verify_password(raw_old, begin.get("password_hash")):
+        raise AuthRejected("bad")
+    if status not in ("ok", "no_password"):
+        raise AuthRejected(status or "unknown")
+    try:
+        durable.rpc("sd_password_set", {"p_user_id": int(user["user_id"]),
+                                        "p_password_hash": passwords.hash_password(password),
+                                        "p_keep_session_hash": token_hash(current_token) if current_token else None,
+                                        "p_revoke_others": True})
+    except durable.DurableError as error:
+        raise AuthUnavailable("store") from error
+    reset_memory()
+
+
+_INFO_SECONDS = 30.0
+_info: Dict[int, tuple] = {}
+
+
+def account_info(user_id: int) -> Optional[Dict[str, Any]]:
+    """{"email_verified", "has_password", "profile", "preferences", ...} for an account, cached briefly.
+    None when the store cannot be reached."""
+    key = int(user_id)
+    with _cache_lock:
+        hit = _info.get(key)
+        if hit and hit[0] > time.monotonic():
+            return hit[1]
+    try:
+        info = durable.rpc("sd_account_info", {"p_user_id": key})
+    except durable.DurableError as error:
+        logger.error("account details could not be read: %s", error)
+        return None
+    if not isinstance(info, dict):
+        return None
+    with _cache_lock:
+        if len(_info) > _CACHE_MAX:
+            _info.clear()
+        _info[key] = (time.monotonic() + _INFO_SECONDS, info)
+    return info
+
+
+def forget_account(user_id: int) -> None:
+    with _cache_lock:
+        _info.pop(int(user_id), None)
+
+
+def save_profile(user_id: int, fields: Dict[str, Any], preferences: Optional[Dict[str, Any]] = None) -> None:
+    def text(name, limit):
+        value = fields.get(name)
+        return value.strip()[:limit] if isinstance(value, str) and value.strip() else None
+    try:
+        durable.rpc("sd_profile_set", {
+            "p_user_id": int(user_id), "p_full_name": text("full_name", 80),
+            "p_birth_date": text("birth_date", 20), "p_birth_time": text("birth_time", 20),
+            "p_birth_place": text("birth_place", 120), "p_language": text("language", 16),
+            "p_preferences": preferences if isinstance(preferences, dict) else None,
+        })
+    except durable.DurableError as error:
+        raise AuthUnavailable("store") from error
+    forget_account(user_id)
+
+
+# ----------------------------------------------------------------------
 # Sessions
 # ----------------------------------------------------------------------
 
@@ -273,6 +592,7 @@ def reset_memory() -> None:
     """For tests."""
     with _cache_lock:
         _cache.clear()
+        _info.clear()
 
 
 def user_for_token(token: Any) -> Optional[Dict[str, Any]]:

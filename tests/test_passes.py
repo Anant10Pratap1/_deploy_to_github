@@ -47,6 +47,8 @@ def sign(order_id, payment_id, secret=KEY_SECRET):
 class FakeRazorpay:
     def __init__(self):
         self.orders = {}
+        self.qrs = {}
+        self.qr_disabled = False
         self.payments = []
         self.requests = []                          # (method, path, query, body)
         self.mode = "ok"                            # ok | down
@@ -105,6 +107,24 @@ class FakeRazorpay:
                 if m and method == "GET":
                     return self._reply(200, {"items": [p for p in outer.payments if p["order_id"] == m.group(1)]})
 
+                # UPI QR codes (pre-Stage-5)
+                if method == "POST" and path == "/v1/payments/qr_codes":
+                    if outer.qr_disabled:
+                        return self._reply(400, {"error": {"description": "QR code feature is not enabled"}})
+                    outer.counter += 1
+                    qid = f"qr_TEST{outer.counter:010d}"
+                    outer.qrs[qid] = {"id": qid, "entity": "qr_code", "type": body["type"], "usage": body["usage"],
+                                      "payment_amount": body["payment_amount"], "status": "active",
+                                      "close_by": body["close_by"], "notes": dict(body.get("notes") or {}),
+                                      "image_url": f"https://rzp.io/i/{qid}"}
+                    return self._reply(200, outer.qrs[qid])
+                m = re.fullmatch(r"/v1/payments/qr_codes/(qr_\w+)/payments", path)
+                if m and method == "GET":
+                    return self._reply(200, {"items": [p for p in outer.payments if p.get("qr_id") == m.group(1)]})
+                m = re.fullmatch(r"/v1/payments/qr_codes/(qr_\w+)", path)
+                if m and method == "GET":
+                    return self._reply(200, outer.qrs[m.group(1)])
+
                 if method == "GET" and path == "/v1/orders":
                     count = int(query.get("count", ["10"])[0])
                     return self._reply(200, {"items": sorted(outer.orders.values(), key=lambda o: -o["created_at"])[:count]})
@@ -144,6 +164,18 @@ class FakeRazorpay:
             order.update(status="attempted")
         return pid
 
+    def pay_qr(self, qr_id, status="captured", amount=None, method="upi"):
+        """Someone scans the QR with a UPI app and pays."""
+        qr = self.qrs[qr_id]
+        self.counter += 1
+        pid = f"pay_TEST{self.counter:010d}"
+        self.payments.append({"id": pid, "order_id": None, "qr_id": qr_id, "status": status, "method": method,
+                              "currency": "INR", "amount": qr["payment_amount"] if amount is None else amount,
+                              "created_at": 1_800_000_000 + self.counter})
+        if status == "captured":
+            qr["status"] = "closed"
+        return pid
+
     def close(self):
         self.server.shutdown()
         self.server.server_close()
@@ -160,6 +192,8 @@ class Base(unittest.TestCase):
 
     def setUp(self):
         self.fake.orders.clear()
+        self.fake.qrs.clear()
+        self.fake.qr_disabled = False
         self.fake.payments.clear()
         self.fake.requests.clear()
         self.fake.mode = "ok"
@@ -757,6 +791,8 @@ class HttpLevel(Base):
         super().setUp()
         os.environ.pop("RENDER", None)
         os.environ.pop("PUBLIC_DEPLOYMENT", None)
+        import offline_engine
+        offline_engine.load()          # astro_service importable without astropy
         import api
         self.api = api
         self.client = TestClient(api.app)

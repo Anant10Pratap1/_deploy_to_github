@@ -181,6 +181,8 @@ class HttpLevel(unittest.TestCase):
     def setUpClass(cls):
         os.environ.pop("RENDER", None)
         os.environ.pop("PUBLIC_DEPLOYMENT", None)
+        import offline_engine
+        offline_engine.load()          # astro_service importable without astropy
         import api
         cls.client = TestClient(api.app)
 

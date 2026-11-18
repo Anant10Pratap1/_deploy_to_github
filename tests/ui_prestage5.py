@@ -1,0 +1,281 @@
+"""
+End-to-end browser test of the signed-in app (pre-Stage-5): the REAL app served by uvicorn,
+real PostgreSQL (every SQL file applied), the Razorpay stand-in, the real chart pipeline on
+the offline ephemeris, driven by Playwright (Chromium) at desktop and phone sizes.
+
+    python tests/ui_prestage5.py [screenshot-folder]
+
+Needs: PostgreSQL binaries, FastAPI + uvicorn, Playwright with Chromium. Prints one line per
+check and exits non-zero on the first failure. Not part of run_all_tests (it starts a browser).
+"""
+import os
+import socket
+import sys
+import threading
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+sys.path.insert(0, HERE)
+
+import offline_engine  # noqa: E402
+
+offline_engine.load()
+
+import accounts  # noqa: E402
+import config  # noqa: E402
+import razorpay_client as rz  # noqa: E402
+import test_accounts as TA  # noqa: E402
+import test_passes as TP  # noqa: E402
+
+SHOTS = sys.argv[1] if len(sys.argv) > 1 else None
+PASSWORD = "Jyotish-Test-2026"
+results = []
+
+
+def ok(label, condition, detail=""):
+    results.append((label, bool(condition)))
+    print(("PASS " if condition else "FAIL ") + label + (f"  ({detail})" if detail and not condition else ""))
+    if not condition:
+        raise SystemExit(1)
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def main():
+    pg = TA.pg()
+    if not pg.ok:
+        print("SKIP: " + pg.reason)
+        return 0
+    shim = TA.RpcShim(pg)
+    fake = TP.FakeRazorpay()
+
+    config.DURABLE_URL, config.DURABLE_KEY = shim.url, TA.SERVICE_KEY
+    config.SESSION_SECRET = "s" * 48
+    config.EMAIL_VERIFICATION = "off"
+    config.RESEND_API_KEY = None
+    config.RAZORPAY_KEY_ID, config.RAZORPAY_KEY_SECRET = TP.KEY_ID, TP.KEY_SECRET
+    config.PASS_SECRET = "p" * 40
+    config.ADMIN_TOKEN = "admin-token-for-the-browser-test-0123"
+    rz.API_BASE = fake.url
+    accounts.reset_memory()
+
+    import deps
+    deps._is_local_dev_request = lambda request: False
+
+    import uvicorn
+    import api
+    port = free_port()
+    server = uvicorn.Server(uvicorn.Config(api.app, host="127.0.0.1", port=port, log_level="warning"))
+    threading.Thread(target=server.run, daemon=True).start()
+    while not server.started:
+        time.sleep(0.05)
+    base = f"http://127.0.0.1:{port}"
+
+    from playwright.sync_api import sync_playwright
+
+    with offline_engine.active(), sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        try:
+            run(page, base, fake, errors)
+        except Exception:
+            print("FAILED at:", page.url)
+            print("VIEW:", page.inner_text("body")[:800])
+            print("JS ERRORS:", errors[:5])
+            if SHOTS:
+                page.screenshot(path=os.path.join(SHOTS, "zz-failure.png"))
+            raise
+        browser.close()
+
+    server.should_exit = True
+    shim.stop()
+    fake.close()
+    print(f"\n{sum(1 for _, v in results if v)} of {len(results)} checks passed")
+    return 0
+
+
+def run(page, base, fake, errors):
+    if True:
+
+        def shot(name):  # noqa
+            if SHOTS:
+                page.screenshot(path=os.path.join(SHOTS, name + ".png"), full_page=False)
+
+        # ---- the root shows the login page to a visitor ----
+        page.goto(base + "/")
+        ok("root shows the login page", page.locator("#form-in").is_visible())
+        shot("01-login")
+
+        # ---- sign up ----
+        page.click("#tab-up")
+        page.fill("#up-email", "member@example.test")
+        page.fill("#up-pass", PASSWORD)
+        page.fill("#up-pass2", PASSWORD)
+        page.click("#form-up button[type=submit]")
+        page.wait_for_url("**/app**", timeout=15000)
+        page.wait_for_selector(".stats")
+        ok("sign-up lands on the dashboard", "Namaste" in page.inner_text("#view"))
+        text = page.inner_text("#view")
+        ok("dashboard shows the counters from the database",
+           "3 Free Reports Available" in text and "0/5" in text and "Unlock Your Complete Astrological Analysis" in text, text[:300])
+        nav = page.inner_text("#side-nav")
+        for label in ("Dashboard", "Daily Horoscope", "Strength Analysis", "Compatibility", "Kundli Generation",
+                      "Kundli Charts", "Nakshatra Analysis", "Yoga Analysis", "Matchmaking", "All Reports",
+                      "My Reports", "Subscription and Payments", "My Profile", "Logout"):
+            ok(f"navigation has {label}", label in nav)
+        shot("02-dashboard")
+
+        # ---- a free report ----
+        page.goto(base + "/app#strength")
+        page.wait_for_selector("#f-name")
+        page.fill("#f-name", "Test Person")
+        page.fill("#f-date_of_birth", "1990-05-15")
+        page.fill("#f-birth_time", "10:00")
+        page.fill("#f-birth_place", "Lucknow, India")
+        page.click("form.panel button[type=submit]")
+        page.wait_for_selector("#report-out article", timeout=30000)
+        out = page.inner_text("#report-out")
+        ok("strength analysis generates and shows its tables", "Planetary strength" in out and "Saved to My Reports" in out, out[:200])
+        shot("03-strength")
+
+        # ---- a premium report is locked, with no content ----
+        page.goto(base + "/app#dasha")
+        page.wait_for_selector(".locked-cover")
+        ok("premium report shows the lock and upgrade", "Upgrade to Premium" in page.inner_text("#view"))
+        ok("no birth form is offered for a locked report", page.locator("#f-name").count() == 0)
+        shot("04-locked")
+
+        # ---- Kundli, then its nakshatra preview (top 3) ----
+        page.goto(base + "/app#kundli")
+        page.wait_for_selector("#f-name")
+        page.fill("#f-name", "Test Person")
+        page.fill("#f-date_of_birth", "1990-05-15")
+        page.fill("#f-birth_time", "10:00")
+        page.fill("#f-birth_place", "Lucknow, India")
+        page.click("form.panel button[type=submit]")
+        page.wait_for_selector("#report-out svg", timeout=30000)
+        ok("Kundli shows the North and South Indian charts", page.locator("#report-out svg").count() >= 2)
+        shot("05-kundli")
+        page.goto(base + "/app#nakshatra")
+        page.wait_for_selector("#kundli-ref option", state="attached")
+        page.click("form.panel button[type=submit]")
+        page.wait_for_selector("#report-out .item", timeout=30000)
+        ok("a free account sees three nakshatra details", page.locator("#report-out .item").count() == 3)
+        ok("and a locked block for the rest", page.locator("#report-out .locked-cover").count() == 1)
+        shot("06-nakshatra-preview")
+
+        # ---- My Reports reopens a saved report after a refresh ----
+        page.goto(base + "/app#my_reports")
+        page.reload()
+        page.wait_for_selector("#view .item button")
+        page.locator("#view .item button").last.click()
+        page.wait_for_selector("#view article")
+        ok("a saved report reopens after a refresh", "Strength Analysis" in page.inner_text("#view article"))
+
+        # ---- Subscription: UPI QR, pay at "Razorpay", the page notices ----
+        page.goto(base + "/app#subscription")
+        page.wait_for_selector(".plan")
+        ok("plans show the server's price", "₹" in page.inner_text(".plan"))
+        page.click("text=Pay by UPI QR")
+        page.wait_for_selector(".qr-box")
+        ok("a Razorpay QR code is shown", page.locator(".qr-box img").get_attribute("src").startswith("https://rzp.io/"))
+        shot("07-qr")
+        qr_id = list(fake.qrs)[-1]
+        fake.pay_qr(qr_id)
+        page.wait_for_selector(".success-burst", timeout=20000)
+        ok("payment success shows and Premium activates", "Premium is active" in page.inner_text("#view"))
+        page.wait_for_function("document.getElementById('plan-badge').textContent.indexOf('Premium') >= 0", timeout=10000)
+        shot("08-paid")
+
+        # ---- after payment: the preview is complete, premium opens ----
+        page.goto(base + "/app#nakshatra")
+        page.wait_for_selector("#kundli-ref option", state="attached")
+        page.click("form.panel button[type=submit]")
+        page.wait_for_selector("#report-out .item", timeout=30000)
+        ok("Premium sees every nakshatra detail", page.locator("#report-out .item").count() >= 8
+           and page.locator("#report-out .locked-cover").count() == 0)
+        page.goto(base + "/app#dasha")
+        page.wait_for_selector("#f-name")
+        page.fill("#f-name", "Test Person")
+        page.fill("#f-date_of_birth", "1990-05-15")
+        page.fill("#f-birth_time", "10:00")
+        page.fill("#f-birth_place", "Lucknow, India")
+        page.click("form.panel button[type=submit]")
+        page.wait_for_selector("#report-out article", timeout=30000)
+        ok("a premium report generates after payment", "Mahadasha periods" in page.inner_text("#report-out"))
+        page.goto(base + "/app#subscription")
+        page.wait_for_selector(".status-pill")
+        ok("payment history shows the paid order", "paid" in page.inner_text(".status-pill"))
+
+        # ---- sign out, sign back in: entitlements stay ----
+        page.goto(base + "/app#logout")
+        page.wait_for_url("**/login**", timeout=10000)
+        page.fill("#in-email", "member@example.test")
+        page.fill("#in-pass", PASSWORD)
+        page.click("#form-in button[type=submit]")
+        page.wait_for_url("**/app**", timeout=15000)
+        page.wait_for_selector(".stats")
+        ok("signed back in, Premium is still active", "Premium" in page.inner_text("#plan-badge"))
+
+        # ---- admin: an enquiry from the website reaches the CRM; a client gets an API key ----
+        import urllib.request
+        import json as _json
+        req = urllib.request.Request(base + "/api/enquiry", data=_json.dumps({
+            "name": "Client Contact", "email": "contact@example.com", "company": "Astro Portal",
+            "requestType": "api", "message": "We would like API access."}).encode(),
+            headers={"Content-Type": "application/json"}, method="POST")
+        urllib.request.urlopen(req).read()
+        page.goto(base + "/admin")
+        page.fill("#admin-token", config.ADMIN_TOKEN)
+        page.click("#gate-form button[type=submit]")
+        page.wait_for_selector("#panel:not([hidden])")
+        page.click('[data-tab="crm"]')
+        page.wait_for_selector("#crm-leads table")
+        ok("the website enquiry is in the CRM", "Astro Portal" in page.inner_text("#crm-leads"))
+        page.select_option("#crm-leads select", "interested")
+        page.wait_for_timeout(600)
+        page.click("#crm-leads >> text=Make client")
+        page.click('[data-tab="clients"]')
+        page.wait_for_selector("#crm-clients table")
+        page.click("#crm-clients >> text=Open")
+        page.wait_for_selector("#crm-client-detail >> text=Issue a new key")
+        page.click("#crm-client-detail >> text=Issue a new key")
+        page.wait_for_selector("#crm-client-detail code", timeout=10000)
+        key = page.inner_text("#crm-client-detail code")
+        ok("an API key is issued once and shown", key.startswith("sd_"))
+        check = urllib.request.Request(base + "/v1/usage", headers={"X-API-Key": key})
+        ok("the issued key authenticates", urllib.request.urlopen(check).status == 200)
+        page.click('[data-tab="subs"]')
+        page.wait_for_selector("#crm-orders table")
+        ok("the paid subscription is in the admin orders", "paid" in page.inner_text("#crm-orders"))
+        shot("11-admin-crm")
+
+        # ---- phone size ----
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(base + "/app#dashboard")
+        page.wait_for_selector(".stats")
+        ok("on a phone the menu is a button", page.locator("#nav-toggle").is_visible())
+        page.click("#nav-toggle")
+        page.wait_for_timeout(400)
+        ok("the menu opens as a right-hand panel", page.locator("#side-nav.open").count() == 1)
+        width = page.evaluate("document.documentElement.scrollWidth")
+        ok("no sideways scrolling on a phone", width <= 392, str(width))
+        shot("09-phone-menu")
+        page.goto(base + "/")
+        shot("10-phone-login")
+
+        ok("no JavaScript errors on any page", not errors, "; ".join(errors[:3]))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

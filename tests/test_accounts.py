@@ -23,6 +23,7 @@ import glob
 import json
 import os
 import re
+import urllib.parse
 import shutil
 import socket
 import subprocess
@@ -51,6 +52,10 @@ SESSION_SECRET = "s" * 12 + "-test-session-secret-" + "x" * 12
 SQL_FILE = os.path.join(ROOT, "docs", "supabase_stage3.sql")
 USAGE_SQL_FILE = os.path.join(ROOT, "docs", "supabase_stage3_usage.sql")
 PAYMENTS_SQL_FILE = os.path.join(ROOT, "docs", "supabase_stage3_payments.sql")
+SETUP_SQL_FILE = os.path.join(ROOT, "docs", "supabase_setup.sql")
+STAGE4_SQL_FILE = os.path.join(ROOT, "docs", "supabase_stage4_access.sql")
+# The order the README gives for a new Supabase project.
+ALL_SQL_FILES = (SETUP_SQL_FILE, SQL_FILE, USAGE_SQL_FILE, PAYMENTS_SQL_FILE, STAGE4_SQL_FILE)
 
 
 # ======================================================================
@@ -102,7 +107,7 @@ class PgServer:
                                           os.path.join(self.root, "log"), "-o",
                                           f"-p {self.port} -k {self.root} -c listen_addresses=''", "start"],
                            check=True, capture_output=True, timeout=120)
-            for path in (SQL_FILE, USAGE_SQL_FILE, PAYMENTS_SQL_FILE):
+            for path in ALL_SQL_FILES:
                 with open(path, encoding="utf-8") as handle:
                     self.sql(handle.read())
         except Exception as error:                    # pragma: no cover
@@ -146,8 +151,8 @@ def pg():
 # Stand-ins for Supabase (RPC only) and Resend
 # ======================================================================
 
-_ARG = re.compile(r"^p_[a-z_]+$")
-_FUNCTION = re.compile(r"^sd_[a-z_]+$")
+_ARG = re.compile(r"^p_[a-z0-9_]+$")
+_FUNCTION = re.compile(r"^sd_[a-z0-9_]+$")
 
 
 def _literal(value):
@@ -157,7 +162,13 @@ def _literal(value):
         return repr(int(value)) if isinstance(value, int) else repr(value)
     if value is None:
         return "null"
+    if isinstance(value, (dict, list)):
+        return "'" + json.dumps(value).replace("'", "''") + "'::jsonb"
     return "'" + str(value).replace("'", "''") + "'"
+
+
+_TABLE = re.compile(r"^/rest/v1/(sd_[a-z0-9_]+)(?:\?(.*))?$")
+_COLUMN = re.compile(r"^[a-z_]+$")
 
 
 class _Server(ThreadingHTTPServer):
@@ -186,6 +197,80 @@ class RpcShim:
                 self.end_headers()
                 self.wfile.write(raw)
 
+            # A small PostgREST stand-in for the plain table calls durable.py makes
+            # (insert, select with eq/gt/lt filters, order, limit, count, patch).
+            def _where(self, pairs):
+                clauses = []
+                for key, value in pairs:
+                    if key in ("select", "order", "limit"):
+                        continue
+                    if not _COLUMN.match(key):
+                        raise ValueError(key)
+                    op, _, raw = value.partition(".")
+                    sql_op = {"eq": "=", "neq": "<>", "gt": ">", "gte": ">=", "lt": "<", "lte": "<="}[op]
+                    clauses.append(f"{key}::text {sql_op} {_literal(raw)}" if op in ("eq", "neq")
+                                   else f"{key} {sql_op} {_literal(raw)}")
+                return (" where " + " and ".join(clauses)) if clauses else ""
+
+            def _table(self, method, table, body=b""):
+                name = table.group(1)
+                pairs = urllib.parse.parse_qsl(table.group(2) or "")
+                try:
+                    if method == "POST":
+                        row = json.loads(body.decode() or "{}")
+                        cols = [c for c in row if _COLUMN.match(c)]
+                        sql = (f"insert into {name} ({', '.join(cols)}) values "
+                               f"({', '.join(_literal(row[c]) for c in cols)}) returning row_to_json({name}.*)::text;")
+                        out = outer.pg.sql(sql)
+                        return self._reply(201, [json.loads(out)])
+                    where = self._where(pairs)
+                    if method == "PATCH":
+                        row = json.loads(body.decode() or "{}")
+                        sets = ", ".join(f"{c} = {_literal(v)}" for c, v in row.items() if _COLUMN.match(c))
+                        out = outer.pg.sql(f"with u as (update {name} set {sets}{where} returning *) "
+                                           f"select coalesce(json_agg(row_to_json(u)), '[]')::text from u;")
+                        return self._reply(200, json.loads(out))
+                    params = dict(pairs)
+                    order = params.get("order", "id.desc").split(",")[0]
+                    column, _, direction = order.partition(".")
+                    limit = int(params.get("limit", "100"))
+                    total = outer.pg.sql(f"select count(*) from {name}{where};")
+                    out = outer.pg.sql(f"select coalesce(json_agg(row_to_json(t)), '[]')::text from "
+                                       f"(select * from {name}{where} order by {column} "
+                                       f"{'asc' if direction == 'asc' else 'desc'} limit {limit}) t;")
+                except (RuntimeError, ValueError, KeyError) as error:
+                    return self._reply(400, {"message": str(error)[:200]})
+                raw = json.dumps(json.loads(out)).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Range", f"0-0/{total}")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def _gate(self):
+                if outer.mode == "down":
+                    self._reply(500, {"message": "down"})
+                    return False
+                if outer.mode == "refuse" or self.headers.get("apikey") != SERVICE_KEY:
+                    self._reply(401, {"message": "bad key"})
+                    return False
+                return True
+
+            def do_GET(self):
+                table = _TABLE.match(self.path)
+                if not table or not self._gate():
+                    return None if not table else None
+                return self._table("GET", table)
+
+            def do_PATCH(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(length) if length else b"{}"
+                table = _TABLE.match(self.path)
+                if not table or not self._gate():
+                    return None
+                return self._table("PATCH", table, body)
+
             def do_POST(self):
                 length = int(self.headers.get("Content-Length") or 0)
                 body = self.rfile.read(length) if length else b"{}"
@@ -196,7 +281,11 @@ class RpcShim:
                 if outer.mode == "refuse" or self.headers.get("apikey") != SERVICE_KEY:
                     return self._reply(401, {"message": "bad key"})
 
-                match = re.match(r"^/rest/v1/rpc/(sd_[a-z_]+)$", self.path)
+                table = _TABLE.match(self.path)
+                if table and not self.path.startswith("/rest/v1/rpc/"):
+                    return self._table("POST", table, body)
+
+                match = re.match(r"^/rest/v1/rpc/(sd_[a-z0-9_]+)$", self.path)
                 if not match or not _FUNCTION.match(match.group(1)):
                     return self._reply(404, {"message": "no such function"})
 
@@ -323,7 +412,9 @@ class Configured(unittest.TestCase):
             self.shim.mode = "ok"
             self.shim.requests.clear()
             self.pg.sql("truncate sd_payments, sd_report_ledger, sd_sessions, sd_otp_challenges, sd_identities, "
-                        "sd_users restart identity cascade;")
+                        "sd_users, sd_login_failures, sd_webhook_events, sd_crm_notes, sd_b2b_billing, "
+                        "sd_b2b_clients, sd_enquiries, sd_meeting_bookings, sd_api_keys, sd_usage "
+                        "restart identity cascade;")
 
     def tearDown(self):
         (config.DURABLE_URL, config.DURABLE_KEY, config.RESEND_API_KEY, config.MAIL_FROM,
@@ -1002,6 +1093,8 @@ class Routes(Configured):
         super().setUp()
         os.environ.pop("RENDER", None)
         os.environ.pop("PUBLIC_DEPLOYMENT", None)
+        import offline_engine
+        offline_engine.load()          # astro_service importable without astropy
         import api
         self.client = TestClient(api.app)
         self.json = {"Content-Type": "application/json"}
@@ -1099,6 +1192,8 @@ class Routes(Configured):
         self.assertIn(429, codes)
 
     def test_health_shows_whether_sign_in_is_on_and_nothing_secret(self):
+        import offline_engine
+        offline_engine.load()          # astro_service importable without astropy
         import api
         text = json.dumps(api.accounts.status())
         self.assertIn('"configured": true', text)

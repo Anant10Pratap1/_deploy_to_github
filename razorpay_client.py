@@ -181,3 +181,65 @@ def list_payments(count: int = 100, skip: int = 0) -> List[Dict[str, Any]]:
                                                 "skip": max(0, int(skip))})
     items = reply.get("items")
     return [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
+
+
+# ----------------------------------------------------------------------
+# Pre-Stage-5: payments, UPI QR codes, webhooks
+# ----------------------------------------------------------------------
+
+QR_ID = re.compile(r"^qr_[A-Za-z0-9]{8,32}$")
+
+
+def valid_qr_id(value: Any) -> bool:
+    return isinstance(value, str) and bool(QR_ID.match(value))
+
+
+def fetch_payment(payment_id: str) -> Dict[str, Any]:
+    if not valid_payment_id(payment_id):
+        raise RazorpayError("bad payment id")
+    return _request("GET", f"/payments/{payment_id}")
+
+
+def create_qr(amount_paise: int, description: str, close_by: int, notes: Dict[str, str]) -> Dict[str, Any]:
+    """A single-use, fixed-amount UPI QR code (Razorpay QR Codes API). Razorpay renders the
+    image (image_url) and credits the payment to the account; the QR must be enabled for the
+    account (a 4xx here usually means it is not)."""
+    qr = _request("POST", "/payments/qr_codes", body={
+        "type": "upi_qr", "name": "Sanatan Drishti", "usage": "single_use",
+        "fixed_amount": True, "payment_amount": int(amount_paise),
+        "description": description[:100], "close_by": int(close_by), "notes": notes,
+    })
+    if not valid_qr_id(qr.get("id")):
+        raise RazorpayError("POST qr_codes: no QR id came back")
+    return qr
+
+
+def fetch_qr(qr_id: str) -> Dict[str, Any]:
+    if not valid_qr_id(qr_id):
+        raise RazorpayError("bad QR id")
+    return _request("GET", f"/payments/qr_codes/{qr_id}")
+
+
+def qr_payments(qr_id: str) -> List[Dict[str, Any]]:
+    if not valid_qr_id(qr_id):
+        raise RazorpayError("bad QR id")
+    reply = _request("GET", f"/payments/qr_codes/{qr_id}/payments")
+    items = reply.get("items")
+    return [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
+
+
+def close_qr(qr_id: str) -> Dict[str, Any]:
+    if not valid_qr_id(qr_id):
+        raise RazorpayError("bad QR id")
+    return _request("POST", f"/payments/qr_codes/{qr_id}/close")
+
+
+def verify_webhook_signature(raw_body: bytes, signature: Any, secret: Optional[str] = None) -> bool:
+    """Razorpay signs a webhook as hex HMAC-SHA256 of the RAW request body with the webhook secret
+    (set in the dashboard, not the API key secret). Constant-time; never raises."""
+    secret = secret if secret is not None else config.RAZORPAY_WEBHOOK_SECRET
+    if not (secret and isinstance(raw_body, (bytes, bytearray)) and isinstance(signature, str)
+            and SIGNATURE.match(signature)):
+        return False
+    expected = hmac.new(secret.encode("utf-8"), bytes(raw_body), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature)

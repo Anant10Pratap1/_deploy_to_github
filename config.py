@@ -156,6 +156,15 @@ CHAT_MAX_OUTPUT_TOKENS = _env_number("CHAT_MAX_OUTPUT_TOKENS", 1500, int, 64, 16
 # timeouts alone allow models x passes x timeout (about 7 minutes by default).
 LLM_TOTAL_DEADLINE_SECONDS = _env_number("LLM_TOTAL_DEADLINE_SECONDS", 150.0, float, 5.0, 900.0)
 
+# Module 15: how many times the whole model chain is walked (with exponential backoff
+# between passes: LLM_BACKOFF_SECONDS, then twice that ...). A rate-limited provider that
+# says how long to wait gets that wait instead, up to LLM_MAX_BACKOFF_SECONDS. The time
+# budget above always wins, so more passes never mean a longer request.
+API_KEY_RATE_PER_MINUTE = _env_number("SD_API_KEY_RATE_PER_MINUTE", 60, int, 1, 6000)
+LLM_PASSES = _env_number("LLM_PASSES", 3, int, 1, 5)
+LLM_BACKOFF_SECONDS = _env_number("LLM_BACKOFF_SECONDS", 2.0, float, 0.0, 30.0)
+LLM_MAX_BACKOFF_SECONDS = _env_number("LLM_MAX_BACKOFF_SECONDS", 50.0, float, 0.0, 120.0)
+
 # How long an identical report request is answered from memory instead of
 # being paid for again (double-click, refresh, retry after a dropped page).
 REPORT_CACHE_SECONDS = _env_number("REPORT_CACHE_SECONDS", 900, int, 0, 86400)
@@ -362,6 +371,10 @@ def durable_is_configured() -> bool:
 #   SD_REQUIRE_PAYMENT    1 = /api/report needs a pass (default: off)
 RAZORPAY_KEY_ID = _clean_secret(os.getenv("RAZORPAY_KEY_ID"))
 RAZORPAY_KEY_SECRET = _clean_secret(os.getenv("RAZORPAY_KEY_SECRET"))
+# The secret typed when the webhook is created in the Razorpay dashboard (Settings > Webhooks).
+# A different value from the API key secret. Without it the webhook endpoint refuses every call
+# (payments still activate through the browser's verified callback and the status check).
+RAZORPAY_WEBHOOK_SECRET = _clean_secret(os.getenv("RAZORPAY_WEBHOOK_SECRET"))
 PASS_SECRET_MIN_LENGTH = 32
 PASS_SECRET = _clean_secret(os.getenv("SD_PASS_SECRET"))
 if PASS_SECRET and len(PASS_SECRET) < PASS_SECRET_MIN_LENGTH:
@@ -420,6 +433,27 @@ BLOCKED_EMAIL_DOMAINS = frozenset(
     d.strip().lower() for d in (os.getenv("SD_BLOCKED_EMAIL_DOMAINS") or "").split(",") if d.strip()
 )
 
+# Pre-Stage-5: e-mail and password accounts.
+#
+#   BREVO_API_KEY        a second mail provider (Brevo), usable without owning a domain: the
+#                        sender is a single verified address. Either provider works; Resend wins
+#                        when both are set.
+#   SD_EMAIL_VERIFICATION  "required" (default): a new account must confirm its address with an
+#                        e-mailed code before it can generate anything. "off": accounts work as soon
+#                        as they are created - the temporary setting while no mail provider is set up
+#                        (the custom domain is deferred). Turn it back to "required" once mail works.
+#   SD_SIGNUPS_PER_NETWORK_DAY  new accounts one network (IP address) may create in 24 hours, so the
+#                        free allowance cannot be multiplied by creating accounts in a loop.
+#   SD_LOGIN_MAX_FAILURES / SD_LOGIN_LOCK_SECONDS  wrong passwords before an address is locked, and
+#                        for how long.
+BREVO_API_KEY = _clean_secret(os.getenv("BREVO_API_KEY"))
+EMAIL_VERIFICATION = (os.getenv("SD_EMAIL_VERIFICATION") or "required").strip().lower()
+if EMAIL_VERIFICATION not in ("required", "off"):
+    EMAIL_VERIFICATION = "required"
+SIGNUPS_PER_NETWORK_DAY = _env_number("SD_SIGNUPS_PER_NETWORK_DAY", 5, int, 1, 1000)
+LOGIN_MAX_FAILURES = _env_number("SD_LOGIN_MAX_FAILURES", 8, int, 3, 50)
+LOGIN_LOCK_SECONDS = _env_number("SD_LOGIN_LOCK_SECONDS", 900, int, 60, 86400)
+
 
 # Free allowance (Stage 3, Loops 4 and 5). The business rules:
 #   * everything starts with a verified e-mail account: a visitor without one is asked to
@@ -437,9 +471,20 @@ GUEST_IP_DAILY_LIMIT = _env_number("SD_GUEST_IP_DAILY", 5, int, 0, 1000)    # 0 
 USAGE_HOLD_SECONDS = _env_number("SD_USAGE_HOLD_SECONDS", 900, int, 300, 7200)
 
 
+def mail_is_configured() -> bool:
+    """True when the site can send e-mail (sign-in codes, verification, password reset)."""
+    return bool((RESEND_API_KEY or BREVO_API_KEY) and MAIL_FROM)
+
+
+def email_verification_required() -> bool:
+    return EMAIL_VERIFICATION != "off"
+
+
 def accounts_are_configured() -> bool:
-    """True when a visitor can receive a code and the account can be stored."""
-    return bool(durable_is_configured() and RESEND_API_KEY and MAIL_FROM and SESSION_SECRET)
+    """True when accounts can be created and stored: the database and the session secret, plus a
+    mail provider unless e-mail verification is switched off (SD_EMAIL_VERIFICATION=off)."""
+    return bool(durable_is_configured() and SESSION_SECRET
+                and (mail_is_configured() or not email_verification_required()))
 
 
 def accounts_are_required() -> bool:
@@ -482,3 +527,8 @@ def require_gemini_key() -> str:
             "this module (GEMINI_API_KEY=...)."
         )
     return GEMINI_API_KEY
+
+
+def razorpay_mode() -> str:
+    """'test' or 'live' for a Razorpay order (taken from the key id's prefix)."""
+    return "live" if (RAZORPAY_KEY_ID or "").startswith("rzp_live_") else "test"

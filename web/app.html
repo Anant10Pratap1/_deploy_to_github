@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sanatan Drishti — Dashboard</title>
+<meta name="robots" content="noindex">
+<link rel="canonical" href="__BASE_URL__/app">
+<meta property="og:url" content="__BASE_URL__/app">
+<link rel="stylesheet" href="/static/sd-app.css">
+</head>
+<body class="app">
+<header class="topbar">
+  <a class="brand" href="/app#dashboard"><span class="brand-mark">ॐ</span><span><span class="brand-name">Sanatan Drishti</span><span class="brand-sub">Jyotish · Calculated</span></span></a>
+  <div class="right">
+    <span id="plan-badge" class="badge badge-free">Free plan</span>
+    <span id="user-email" class="email muted" style="color:var(--gold-pale)"></span>
+    <button id="nav-toggle" class="btn btn-sm nav-toggle" type="button" aria-controls="side-nav" aria-expanded="false">☰ Menu</button>
+  </div>
+</header>
+<div class="shell">
+  <h1 class="sr-only">Sanatan Drishti dashboard</h1>
+  <main id="view" class="view" tabindex="-1">
+    <div class="loading"><span class="spinner dark"></span> Loading your dashboard…</div>
+  </main>
+  <nav id="side-nav" class="side" aria-label="Sections"></nav>
+</div>
+<script src="/static/sd-app.js"></script>
+</body>
+</html>

@@ -144,6 +144,9 @@
       <button class="adm-tab" role="tab" data-tab="feedback"     aria-selected="false">Feedback</button>
       <button class="adm-tab" role="tab" data-tab="customers"    aria-selected="false">Paid customers</button>
       <button class="adm-tab" role="tab" data-tab="keys"         aria-selected="false">API keys</button>
+      <button class="adm-tab" role="tab" data-tab="crm"          aria-selected="false">CRM leads</button>
+      <button class="adm-tab" role="tab" data-tab="clients"      aria-selected="false">B2B clients</button>
+      <button class="adm-tab" role="tab" data-tab="subs"         aria-selected="false">Subscriptions</button>
     </div>
 
     <!-- ---------------------- OVERVIEW ---------------------- -->
@@ -309,11 +312,55 @@
       <div id="key-list"></div>
     </section>
 
+    <!-- ------------------- CRM (pre-Stage-5) ------------------- -->
+    <section class="adm-panel" data-panel="crm">
+      <p class="small muted" style="margin-top:0">Every website enquiry and meeting request, stored in
+        the database. Set the status, add notes and follow-ups, and turn a lead into a B2B client.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+        <input id="crm-q" placeholder="Search name, company, e-mail, phone…" style="min-width:260px" aria-label="Search leads">
+        <select id="crm-status" aria-label="Filter by status">
+          <option value="">All statuses</option><option value="new">New</option><option value="contacted">Contacted</option>
+          <option value="interested">Interested</option><option value="converted">Converted</option><option value="closed">Closed</option>
+        </select>
+        <button class="btn btn-ghost btn-sm" type="button" id="crm-search">Search</button>
+      </div>
+      <div id="crm-leads"></div>
+    </section>
+
+    <section class="adm-panel" data-panel="clients">
+      <form id="crm-new-client" class="card" style="margin-bottom:18px" novalidate>
+        <h2 style="font-size:1.1rem;margin-top:0">Add a B2B client</h2>
+        <div class="row-2">
+          <div class="field"><label for="crm-new-name">Business name</label><input id="crm-new-name" required></div>
+          <div class="field"><label for="crm-new-contact">Contact person</label><input id="crm-new-contact"></div>
+          <div class="field"><label for="crm-new-email">E-mail</label><input id="crm-new-email" type="email"></div>
+          <div class="field"><label for="crm-new-phone">Phone</label><input id="crm-new-phone"></div>
+        </div>
+        <button class="btn btn-primary btn-sm" type="submit">Add client</button>
+      </form>
+      <div style="display:flex;gap:8px;margin-bottom:12px">
+        <input id="crm-cq" placeholder="Search clients…" aria-label="Search clients">
+        <button class="btn btn-ghost btn-sm" type="button" id="crm-csearch">Search</button>
+      </div>
+      <div id="crm-clients"></div>
+      <div id="crm-client-detail" class="card" style="margin-top:18px" hidden></div>
+    </section>
+
+    <section class="adm-panel" data-panel="subs">
+      <div style="display:flex;gap:8px;margin-bottom:12px;align-items:center">
+        <label for="crm-ostatus" class="small">Orders:</label>
+        <select id="crm-ostatus"><option value="">All</option><option value="paid">Paid</option>
+          <option value="created">Pending</option><option value="failed">Failed</option></select>
+      </div>
+      <div id="crm-orders"></div>
+    </section>
+
   </div>
 </div>
 </main>
 
 <script src="/static/app.js"></script>
+<script src="/static/crm.js"></script>
 <script>
 (function () {
   "use strict";
@@ -430,6 +477,7 @@
     loadFeedback();
     loadCustomers();
     loadKeys();
+    if (window.SDCrm) { window.SDCrm.load(h); }
   }
 
   function stat(label, value, note) {

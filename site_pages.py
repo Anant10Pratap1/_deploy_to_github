@@ -2249,15 +2249,9 @@ ACCOUNT_BODY = """
 
 AUTH_SCRIPTS = '<script src="/static/auth.js"></script>'
 
+# The login page is hand-written since pre-Stage-5 (web/login.html: e-mail and password, a
+# full-screen design) and is no longer generated here.
 PAGES += [
-    {
-        "slug": "login",
-        "title": "Sign in — Sanatan Drishti",
-        "description": "Sign in to Sanatan Drishti with a one-time code sent to your e-mail.",
-        "noindex": True,
-        "body": LOGIN_BODY,
-        "scripts": AUTH_SCRIPTS,
-    },
     {
         "slug": "account",
         "title": "Your account — Sanatan Drishti",

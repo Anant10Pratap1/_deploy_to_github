@@ -269,8 +269,8 @@ class Chain(ChainHarness):
         resp, name, check = e.best
         self.assertEqual(name, "m2")                                # 8 clean sections beats 4
         self.assertEqual(len(check.sections_found), 8)
-        self.assertEqual(len(self.calls), 6)                        # three models x two passes
-        self.assertEqual(self.sleeps, [2.0])
+        self.assertEqual(len(self.calls), 3 * P.config.LLM_PASSES)  # three models x every pass
+        self.assertEqual(self.sleeps, [P.backoff_seconds(n) for n in range(1, P.config.LLM_PASSES)])
 
     def test_nothing_usable_has_no_partial(self):
         self.script = {"m1": [Reply("")], "m2": [Reply("")], "m3": [Reply("")]}
@@ -295,7 +295,7 @@ class Chain(ChainHarness):
         with self.assertRaises(P.ModelUnavailable):
             P.invoke_active(["x"])
         self.assertEqual(self.names().count("m1"), 1)
-        self.assertEqual(self.names().count("m2"), 2)
+        self.assertEqual(self.names().count("m2"), P.config.LLM_PASSES)
 
     def test_every_model_missing_is_a_misconfiguration(self):
         self.script = {n: [RuntimeError("404 not found")] for n in ("m1", "m2", "m3")}
@@ -313,6 +313,68 @@ class Chain(ChainHarness):
         self.integrations.active_llm = lambda: None
         with self.assertRaises(P.ModelMisconfigured):
             P.invoke_active(["x"])
+
+
+FREE_TIER_429 = RuntimeError(
+    "Error calling model 'gemini-3.6-flash' (RESOURCE_EXHAUSTED): 429 RESOURCE_EXHAUSTED. "
+    "{'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and "
+    "billing details. Quota exceeded for metric: generativelanguage.googleapis.com/"
+    "generate_content_free_tier_requests, limit: 5, model: gemini-3.6-flash, description: Generate "
+    "content requests per minute limit exceeded on Free Tier. Please retry in 46.20802206s.', "
+    "'details': [{'quotaId': 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier'}, "
+    "{'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '46s'}]}}")
+
+DAILY_429 = RuntimeError(
+    "429 RESOURCE_EXHAUSTED. Quota exceeded for metric: generate_content_free_tier_requests, "
+    "quotaId: GenerateRequestsPerDayPerProjectPerModel-FreeTier, check your plan and billing details")
+
+
+class RateLimits(ChainHarness):
+    """Module 15: Google's per-minute limit is temporary, not a misconfiguration (live logs, 17 Nov 2026)."""
+
+    def test_the_live_per_minute_429_is_classified_as_rate_limited_not_permanent(self):
+        self.assertEqual(P._classify(FREE_TIER_429), "rate_limited")
+        self.assertAlmostEqual(P.retry_after(FREE_TIER_429), 46.20802206)
+
+    def test_a_per_day_quota_is_its_own_kind(self):
+        self.assertEqual(P._classify(DAILY_429), "quota_day")
+
+    def test_a_bad_key_is_still_permanent(self):
+        self.assertEqual(P._classify(RuntimeError("400 API key not valid. API_KEY_INVALID")), "permanent")
+
+    def test_a_rate_limited_model_does_not_stop_the_chain(self):
+        self.script = {"m1": [FREE_TIER_429], "m2": [Reply(reading())]}
+        _, name = P.invoke_active(["x"], validator=self.validator)
+        self.assertEqual(name, "m2")
+
+    def test_the_wait_the_provider_asks_for_is_honoured_within_the_budget(self):
+        self.script = {"m1": [FREE_TIER_429, Reply(reading())], "m2": [RuntimeError("503")], "m3": [RuntimeError("503")]}
+        _, name = P.invoke_active(["x"], validator=self.validator, deadline_seconds=150.0)
+        self.assertEqual(name, "m1")
+        self.assertEqual(len(self.sleeps), 1)
+        self.assertAlmostEqual(self.sleeps[0], 46.20802206)
+
+    def test_a_wait_longer_than_the_budget_falls_back_to_normal_backoff(self):
+        self.script = {"m1": [FREE_TIER_429, Reply(reading())], "m2": [RuntimeError("503")], "m3": [RuntimeError("503")]}
+        _, name = P.invoke_active(["x"], validator=self.validator, deadline_seconds=30.0)
+        self.assertEqual(name, "m1")
+        self.assertEqual(self.sleeps, [P.backoff_seconds(1)])
+
+    def test_backoff_grows_exponentially_and_is_capped(self):
+        self.assertEqual([P.backoff_seconds(n) for n in (1, 2, 3)], [2.0, 4.0, 8.0])
+        self.assertEqual(P.backoff_seconds(1, 500.0), P.config.LLM_MAX_BACKOFF_SECONDS)
+
+    def test_a_model_out_of_daily_quota_is_not_retried_this_request(self):
+        self.script = {"m1": [DAILY_429], "m2": [RuntimeError("503")], "m3": [RuntimeError("503")]}
+        with self.assertRaises(P.ModelUnavailable):
+            P.invoke_active(["x"])
+        self.assertEqual(self.names().count("m1"), 1)
+
+    def test_every_model_out_of_daily_quota_is_reported_as_a_misconfiguration(self):
+        self.script = {n: [DAILY_429] for n in ("m1", "m2", "m3")}
+        with self.assertRaises(P.ModelMisconfigured) as cm:
+            P.invoke_active(["x"])
+        self.assertIn("quota", str(cm.exception))
 
 
 class Deadline(ChainHarness):

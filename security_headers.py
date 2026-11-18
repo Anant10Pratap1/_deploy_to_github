@@ -80,7 +80,8 @@ def build_csp(script_hashes: Iterable[str] = ()) -> str:
         f"script-src {scripts}",
         "script-src-attr 'none'",             # no onclick= style handlers, ever
         "style-src 'self' 'unsafe-inline'",   # style attributes are used; styles cannot run code
-        "img-src 'self' data: https://cdn.razorpay.com",
+        # The UPI QR image is drawn by Razorpay (image_url on rzp.io, served from razorpay.com).
+        "img-src 'self' data: https://cdn.razorpay.com https://rzp.io https://*.razorpay.com",
         "font-src 'self' data:",
         # Razorpay's checkout (the Pay button) loads its script, shows its payment window in a
         # frame (card, netbanking, UPI ID and UPI QR code) and reports to its own servers.

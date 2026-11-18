@@ -154,11 +154,23 @@ def _request(method: str, table: str, query: str = "", body: Any = None, prefer:
 # Operations
 # ----------------------------------------------------------------------
 
+# Columns added by docs/supabase_stage4_access.sql that are READ (never written by insert(),
+# so a project that has not run that file yet keeps working).
+READ_ONLY_COLUMNS: Dict[str, List[str]] = {
+    "api_keys": ["client_id", "rate_per_minute"],
+    "enquiries": ["lead_status", "client_id"],
+    "meeting_bookings": ["lead_status", "client_id"],
+}
+
+
 def _clean_row(table: str, row: Dict[str, Any]) -> Dict[str, Any]:
     """Only the known columns, plus the id."""
     out = {"id": row.get("id")}
     for column in COLUMNS[table]:
         out[column] = row.get(column)
+    for column in READ_ONLY_COLUMNS.get(table, []):
+        if column in row:
+            out[column] = row.get(column)
     return out
 
 
@@ -289,6 +301,41 @@ RPC_FUNCTIONS = frozenset({
     "sd_report_reserve", "sd_report_commit", "sd_report_refund",
     "sd_usage_summary", "sd_report_history", "sd_usage_cleanup",
     "sd_payment_record", "sd_payment_mark_used", "sd_payment_history", "sd_payment_status",
+    # pre-Stage-5 (docs/supabase_stage4_access.sql)
+    "sd_account_info",
+    "sd_admin_orders",
+    "sd_admin_overview",
+    "sd_b2b_billing_add",
+    "sd_b2b_client_get",
+    "sd_b2b_client_save",
+    "sd_b2b_clients_list",
+    "sd_b2b_key_link",
+    "sd_crm_add_note",
+    "sd_crm_convert",
+    "sd_crm_leads",
+    "sd_crm_note_done",
+    "sd_crm_notes_for",
+    "sd_crm_set_status",
+    "sd_email_mark_verified",
+    "sd_feature_cleanup",
+    "sd_feature_commit",
+    "sd_feature_counts",
+    "sd_feature_get",
+    "sd_feature_history",
+    "sd_feature_refund",
+    "sd_feature_reserve",
+    "sd_order_create",
+    "sd_order_fail",
+    "sd_order_get",
+    "sd_order_history",
+    "sd_password_begin",
+    "sd_password_finish",
+    "sd_password_set",
+    "sd_password_signup",
+    "sd_profile_set",
+    "sd_subscription_activate",
+    "sd_subscription_status",
+    "sd_webhook_seen",
 })
 
 

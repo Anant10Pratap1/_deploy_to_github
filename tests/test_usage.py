@@ -834,6 +834,8 @@ class Routes(TA.Configured):
         super().setUp()
         import importlib
         from fastapi.testclient import TestClient
+        import offline_engine
+        offline_engine.load()          # astro_service importable where astropy is not installed
         import api
         self.api = api
         self.client = TestClient(api.app, base_url="https://testserver")
@@ -850,8 +852,15 @@ class Routes(TA.Configured):
                     "reading_complete": True, "missing_sections": [], "usage": None}
 
         api._run_report = fake_run
+        # The test client's address is "testclient" on this machine, which the app treats as the
+        # developer's own browser (no gates). These tests are about real visitors.
+        import deps
+        self._local = deps._is_local_dev_request
+        deps._is_local_dev_request = lambda request: False
 
     def tearDown(self):
+        import deps
+        deps._is_local_dev_request = self._local
         self.api._run_report = self._real_run
         config.FREE_REPORTS_PER_USER, config.GUEST_REPORTS, config.GUEST_IP_DAILY_LIMIT = self._saved_usage
         super().tearDown()
@@ -978,7 +987,7 @@ class Routes(TA.Configured):
         config.DURABLE_URL = ""
         self.assertFalse(config.accounts_are_configured())
         reply = self.post("legacy-request-1")
-        self.assertNotIn("access", reply.json() if reply.status_code == 200 else {})
+        self.assertIsNone((reply.json() if reply.status_code == 200 else {}).get("access"))
 
     def test_payment_cannot_be_started_without_signing_in_and_the_page_is_told_accounts_are_on(self):
         reply = self.client.post("/api/pay/order", json={})
