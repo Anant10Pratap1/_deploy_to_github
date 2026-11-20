@@ -289,6 +289,24 @@ class Keys(Base):
             self.assertIn(words, str(cm.exception))
         self.assertEqual(durable.key_shape_problem("sb_secret_" + "a" * 31), "")
 
+    def test_a_line_break_pasted_inside_the_key_is_removed_by_config(self):
+        import importlib
+        saved = os.environ.get("SUPABASE_SERVICE_KEY"), os.environ.get("SUPABASE_URL")
+        os.environ["SUPABASE_URL"] = "https://project.supabase.co"
+        os.environ["SUPABASE_SERVICE_KEY"] = " sb_secret_AbC12\nZZZZZZZZ_yyyy \r\n"
+        try:
+            fresh = importlib.reload(config)
+            self.assertEqual(fresh.DURABLE_KEY, "sb_secret_AbC12ZZZZZZZZ_yyyy")
+            os.environ["SUPABASE_SERVICE_KEY"] = "  \n "
+            self.assertIsNone(importlib.reload(config).DURABLE_KEY)
+        finally:
+            for name, value in zip(("SUPABASE_SERVICE_KEY", "SUPABASE_URL"), saved):
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+            importlib.reload(config)
+
     def test_key_kind(self):
         import base64 as b64, json as js
         def jwt(role):

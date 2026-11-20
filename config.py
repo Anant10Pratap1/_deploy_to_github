@@ -342,7 +342,10 @@ def public_base_url(request_base: str | None = None) -> str:
 #   SUPABASE_URL          https://<project-ref>.supabase.co
 #   SUPABASE_SERVICE_KEY  the project's service_role / secret key (server-side only)
 DURABLE_URL = (os.getenv("SUPABASE_URL") or "").strip().rstrip("/")
-DURABLE_KEY = _clean_secret(os.getenv("SUPABASE_SERVICE_KEY"))
+# A Supabase key never contains whitespace, but a copy from the dashboard (which shows the key
+# over two lines) can carry a line break into the middle of it - the live outage of 18-20 Nov 2026.
+# Every whitespace character is removed, not just the ends.
+DURABLE_KEY = _clean_secret("".join((os.getenv("SUPABASE_SERVICE_KEY") or "").split()) or None)
 if not DURABLE_URL or is_placeholder(DURABLE_URL) or not DURABLE_KEY:
     DURABLE_URL, DURABLE_KEY = "", None
 
