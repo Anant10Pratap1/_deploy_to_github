@@ -273,6 +273,22 @@ class Keys(Base):
         self.assertIn("publishable key", str(cm.exception))
         self.assertNotIn("Q" * 8, str(cm.exception))
 
+    def test_a_masked_or_broken_key_is_named_without_leaking_it(self):
+        # The second live failure of 18 Nov 2026: "unreachable: ValueError".
+        for bad, words in (("sb_secret_AbC12" + "•" * 16, "masking dots"),
+                           ("sb_secret_AbC12\nZZZZZZZZ", "line break"),
+                           ("sb_secret_AbC12é", "non-ASCII")):
+            config.DURABLE_KEY = bad
+            self.fake.requests.clear()
+            with self.assertRaises(durable.DurableError) as cm:
+                durable.select("feedback")
+            self.assertIn(words, str(cm.exception))
+            self.assertNotIn("AbC12", str(cm.exception))
+            with self.assertRaises(durable.DurableError) as cm:
+                durable.rpc(sorted(durable.RPC_FUNCTIONS)[0], {})
+            self.assertIn(words, str(cm.exception))
+        self.assertEqual(durable.key_shape_problem("sb_secret_" + "a" * 31), "")
+
     def test_key_kind(self):
         import base64 as b64, json as js
         def jwt(role):

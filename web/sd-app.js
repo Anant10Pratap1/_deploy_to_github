@@ -320,7 +320,7 @@
     view.appendChild(el("div", { cls: "stats" }, [
       el("div", { cls: "stat" }, [el("div", { cls: "label", text: "Free reports" }),
         el("div", { cls: "value", style: "font-size:1.35rem", text: freeIds.length + " Free Reports Available" }),
-        el("div", { cls: "muted", text: "Uses today: " + s.free_reports.used + "/" + s.free_reports.limit })]),
+        el("div", { cls: "muted", text: (s.free_reports.period === "day" ? "Uses today: " : "Free reports used: ") + s.free_reports.used + "/" + s.free_reports.limit })]),
       stat("Kundli Usage", s.kundli.used, s.kundli.limit, s.premium ? "Unlimited with Premium" : s.kundli.remaining + " left on your account"),
       stat("Matchmaking Usage", s.matchmaking.used, s.matchmaking.limit, s.premium ? "Unlimited with Premium" : s.matchmaking.remaining + " left on your account"),
       el("div", { cls: "stat" }, [el("div", { cls: "label", text: "Subscription" }),
@@ -405,7 +405,8 @@
       var msg = a.reason === "limit_reached"
         ? (r.counter === "kundli" ? "Your free Kundli generation limit is over. Upgrade your plan to continue."
           : r.counter === "matchmaking" ? "Your free matchmaking limit is over. Upgrade your plan to continue."
-            : "You have used today's free reports. Upgrade for unlimited reports.")
+            : r.period === "life" ? "You have used your " + a.limit + " free reports. Upgrade for the full report library - your Kundli, Panchang and charts stay free."
+              : "You have used today's free reports. Upgrade for unlimited reports.")
         : a.reason === "email_unverified" ? "Please confirm your e-mail address first."
           : "This report is part of Premium. Upgrade to unlock your complete analysis.";
       view.appendChild(el("div", { cls: "panel" }, [lockedBlock(r.name + " is locked", msg,
@@ -693,7 +694,7 @@
         qr.addEventListener("click", function () { payWithQr(plan, target, qr); });
         return el("div", { cls: "plan" + (i === 0 ? " best" : "") }, [
           el("h3", { text: plan.name }), el("div", { cls: "price", text: rupees(plan.amount_paise) }),
-          el("p", { cls: "muted", text: plan.days + " days of Premium: every report and every chart detail, unlimited Kundli and matchmaking." }),
+          el("p", { cls: "muted", text: (plan.months ? (plan.months === 12 ? "1 year" : plan.months + (plan.months === 1 ? " month" : " months")) : plan.days + " days") + " of Premium: every report and every chart detail, unlimited Kundli and matchmaking." }),
           el("div", { style: "display:flex;gap:.6em;flex-wrap:wrap" }, [checkout, qr]),
           el("p", { cls: "muted", text: "UPI ID, UPI QR, cards and netbanking through Razorpay." })]);
       })));

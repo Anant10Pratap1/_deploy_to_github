@@ -7,7 +7,7 @@ from the database (never from the browser):
 
     the account          verified e-mail? (accounts.account_info)
     the subscription     an active paid plan? (sd_subscription_status)
-    the usage counters   free reports today, Kundli and matchmaking for life (sd_feature_counts)
+    the usage counters   free reports (3 per account), Kundli and matchmaking for life (sd_feature_counts)
 
 and evaluates the catalog (catalog.REPORTS) against them in a loop.
 
@@ -163,9 +163,9 @@ def summary(state: State) -> Dict[str, Any]:
     return {
         "premium": state.premium, "plan_id": state.plan_id, "premium_until": state.premium_until,
         "verified": state.verified, "day": state.day,
-        "free_reports": {"used": state.counts.get("free_report", 0), "limit": catalog.FREE_REPORTS_PER_DAY,
-                         "remaining": max(0, catalog.FREE_REPORTS_PER_DAY - state.counts.get("free_report", 0)),
-                         "period": "day"},
+        "free_reports": {"used": state.counts.get("free_report", 0), "limit": catalog.FREE_REPORT_ALLOWANCE,
+                         "remaining": max(0, catalog.FREE_REPORT_ALLOWANCE - state.counts.get("free_report", 0)),
+                         "period": "account" if catalog.FREE_REPORT_PERIOD == "life" else "day"},
         "kundli": {"used": state.counts.get("kundli", 0), "limit": catalog.FREE_KUNDLI_LIMIT,
                    "remaining": max(0, catalog.FREE_KUNDLI_LIMIT - state.counts.get("kundli", 0)),
                    "period": "account"},
@@ -189,6 +189,9 @@ def _limit_message(report: catalog.Report) -> str:
     if report.counter == "matchmaking":
         return "Your free matchmaking limit is over. Upgrade your plan to continue."
     if report.counter == "free_report":
+        if catalog.FREE_REPORT_PERIOD == "life":
+            return (f"You have used your {catalog.FREE_REPORT_ALLOWANCE} free reports. Upgrade to Premium "
+                    "for the full report library. Your Kundli, Panchang and charts stay free.")
         return ("You have used today's free reports. They renew tomorrow, or upgrade to Premium "
                 "for unlimited reports.")
     return "You have reached today's limit. Please try again tomorrow."

@@ -1289,10 +1289,15 @@ $$;
 -- Razorpay (captured, right amount). Idempotent: the browser callback and the webhook may
 -- both arrive; the second one changes nothing. A renewal starts when the current one ends.
 -- {"status": "activated"|"exists"|"unknown_order"|"amount_mismatch", "starts_at", "ends_at"}
+-- Length: p_months calendar months (1 = Jan 31 -> Feb 28/29, computed in UTC), or p_days for
+-- older callers. Both are optional so a server on either version keeps working during a deploy.
+drop function if exists sd_subscription_activate(text, text, int, int, text);
 create or replace function sd_subscription_activate(
-  p_order_id text, p_payment_id text, p_amount_paise int, p_days int, p_method text
+  p_order_id text, p_payment_id text, p_amount_paise int, p_method text,
+  p_days int default null, p_months int default null
 ) returns jsonb
 language plpgsql
+set timezone to 'UTC'
 as $$
 declare
   o       sd_orders%rowtype;
@@ -1319,7 +1324,10 @@ begin
 
   select greatest(now(), coalesce(max(ends_at), now())) into v_start
     from sd_subscriptions where user_id = o.user_id;
-  v_end := v_start + make_interval(days => p_days);
+  v_end := v_start + case
+             when coalesce(p_months, 0) > 0 then make_interval(months => p_months)
+             else make_interval(days => greatest(coalesce(p_days, 30), 1))
+           end;
 
   insert into sd_subscriptions (user_id, plan_id, order_id, starts_at, ends_at)
   values (o.user_id, o.plan_id, o.order_id, v_start, v_end);

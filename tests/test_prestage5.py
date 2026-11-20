@@ -296,6 +296,11 @@ class Db(TA.Configured, TP.Base):
         accounts.reset_memory()
         return entitlements.load_state(user)
 
+    def gen(self, user, rid, idem=None, producer=None):
+        import secrets
+        return entitlements.run(rid, self.state(user), idem or secrets.token_hex(8), "label", dict(BIRTH),
+                                producer or fake(), check)
+
 
 class PasswordAccounts(Db):
     def test_sign_up_then_sign_in(self):
@@ -393,19 +398,36 @@ def check(result):
 
 
 class Entitlements(Db):
-    def gen(self, user, rid, idem=None, producer=None):
-        import secrets
-        return entitlements.run(rid, self.state(user), idem or secrets.token_hex(8), "label", dict(BIRTH),
-                                producer or fake(), check)
-
-    def test_five_free_reports_a_day_then_no_more(self):
+    def test_three_free_reports_per_account_then_no_more(self):
+        # Decision of 20 Nov 2026: 3 complete free reports per account, not per day.
+        self.assertEqual((catalog.FREE_REPORT_ALLOWANCE, catalog.FREE_REPORT_PERIOD), (3, "life"))
         user = self.account()
-        for i in range(catalog.FREE_REPORTS_PER_DAY):
-            self.gen(user, ["horoscope", "strength", "daily_details"][i % 3])
+        for rid in ("horoscope", "strength", "daily_details"):
+            self.gen(user, rid)
         with self.assertRaises(entitlements.AccessDenied) as caught:
             self.gen(user, "strength")
         self.assertEqual(caught.exception.reason, "limit_reached")
-        self.assertIn("free reports", caught.exception.public)
+        self.assertIn("your 3 free reports", caught.exception.public)
+        self.assertIn("stay free", caught.exception.public)
+        # Stored as lifetime spends, so a new day does not renew them.
+        self.assertEqual(self.pg.sql("select distinct period from sd_feature_ledger "
+                                     "where counter = 'free_report';"), "life")
+        summ = entitlements.summary(self.state(user))["free_reports"]
+        self.assertEqual((summ["used"], summ["limit"], summ["remaining"], summ["period"]), (3, 3, 0, "account"))
+        # The calculation-backed previews and the separate Kundli counter are untouched.
+        self.gen(user, "kundli")
+        self.assertTrue(entitlements.decide(catalog.get("nakshatra"), self.state(user))["allowed"])
+
+    def test_a_daily_allowance_can_be_switched_back_by_setting(self):
+        import importlib
+        os.environ["SD_FREE_REPORT_PERIOD"] = "day"
+        try:
+            fresh = importlib.reload(catalog)
+            self.assertEqual(fresh.FREE_REPORT_PERIOD, "day")
+            self.assertEqual(fresh.get("horoscope").period, "day")
+        finally:
+            del os.environ["SD_FREE_REPORT_PERIOD"]
+            importlib.reload(catalog)
 
     def test_five_kundli_then_the_sixth_is_refused_with_the_agreed_message(self):
         user = self.account()
@@ -644,15 +666,82 @@ class Payments(Db):
             subscriptions.create_qr(int(user["user_id"]), "premium_month")
         self.assertEqual(caught.exception.reason, "qr_unavailable")
 
+    def pay(self, user):
+        order = self.order(user)["order_id"]
+        payment = self.fake.pay(order)
+        return subscriptions.verify_checkout(int(user["user_id"]), order, payment, TP.sign(order, payment))
+
     def test_a_renewal_starts_when_the_current_period_ends(self):
         user = self.account()
         for _ in range(2):
-            order = self.order(user)["order_id"]
-            payment = self.fake.pay(order)
-            subscriptions.verify_checkout(int(user["user_id"]), order, payment, TP.sign(order, payment))
-        days = self.pg.sql("select round(extract(epoch from (max(ends_at) - min(starts_at))) / 86400) "
-                           "from sd_subscriptions;")
-        self.assertEqual(days, "60")
+            self.pay(user)
+        # Two calendar months end to end (not 2 x 30 days), computed in UTC.
+        self.assertEqual(self.pg.sql(
+            "select (max(ends_at) = (min(starts_at) at time zone 'UTC' + interval '2 months') at time zone 'UTC') "
+            "from sd_subscriptions;"), "t")
+
+    def test_one_month_is_a_calendar_month_in_utc(self):
+        user = self.account()
+        self.pay(user)
+        self.assertEqual(self.pg.sql(
+            "select (ends_at = (starts_at at time zone 'UTC' + interval '1 month') at time zone 'UTC') "
+            "from sd_subscriptions;"), "t")
+
+    def test_a_month_starting_on_the_31st_ends_on_the_last_day_of_the_next_month(self):
+        user = self.account()
+        self.pay(user)
+        # Controlled clock: pretend the current period ends on 31 Jan 2099, 10:00 UTC.
+        self.pg.sql("update sd_subscriptions set starts_at = '2099-01-01 10:00+00', ends_at = '2099-01-31 10:00+00';")
+        self.pay(user)                                            # renewal starts when that one ends
+        self.assertEqual(self.pg.sql(
+            "select to_char(max(ends_at) at time zone 'UTC', 'YYYY-MM-DD HH24:MI') from sd_subscriptions;"),
+            "2099-02-28 10:00")
+
+    def test_expiry_relocks_premium_keeps_free_and_keeps_history(self):
+        user = self.account()
+        self.pay(user)
+        free_before = entitlements.decide(catalog.get("horoscope"), self.state(user))["allowed"]
+        # Controlled clock: the period ended one second ago.
+        self.pg.sql("update sd_subscriptions set starts_at = now() - interval '1 month', "
+                    "ends_at = now() - interval '1 second';")
+        accounts.reset_memory()
+        st = self.state(user)
+        self.assertFalse(subscriptions.subscription_status(int(user["user_id"]))["active"])
+        self.assertFalse(st.premium)
+        locked = entitlements.decide(catalog.get("dasha"), st)
+        self.assertEqual((locked["allowed"], locked["blur"]), (False, True))
+        with self.assertRaises(entitlements.AccessDenied) as caught:
+            self.gen(user, "dasha")
+        self.assertEqual(caught.exception.reason, "premium_required")
+        self.assertEqual(entitlements.decide(catalog.get("horoscope"), st)["allowed"], free_before)
+        self.assertTrue(free_before)
+        self.assertEqual(self.pg.sql("select count(*) from sd_payments;"), "1")       # history kept
+        self.assertEqual(subscriptions.history(int(user["user_id"]))[0]["status"], "paid")
+
+    def test_a_renewal_after_expiry_restores_premium_from_now(self):
+        user = self.account()
+        self.pay(user)
+        self.pg.sql("update sd_subscriptions set starts_at = now() - interval '2 months', "
+                    "ends_at = now() - interval '1 month';")
+        accounts.reset_memory()
+        self.assertFalse(self.state(user).premium)
+        self.pay(user)
+        accounts.reset_memory()
+        self.assertTrue(self.state(user).premium)
+        self.assertEqual(self.pg.sql(
+            "select (max(starts_at) > now() - interval '1 minute') from sd_subscriptions;"), "t")
+
+    def test_an_older_server_passing_days_still_activates(self):
+        # During a deploy the previous server version may still call with p_days.
+        user = self.account()
+        order = self.order(user)["order_id"]
+        out = durable.rpc("sd_subscription_activate", {
+            "p_order_id": order, "p_payment_id": "pay_OLDSERVER0001",
+            "p_amount_paise": catalog.subscription_plan("premium_month").amount_paise,
+            "p_days": 30, "p_method": "upi"})
+        self.assertEqual(out["status"], "activated")
+        self.assertEqual(self.pg.sql(
+            "select round(extract(epoch from (ends_at - starts_at)) / 86400) from sd_subscriptions;"), "30")
 
 
 class Crm(Db):

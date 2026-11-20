@@ -1276,6 +1276,11 @@ app.include_router(app_routes.router)
 app.include_router(app_routes.webhook_router)
 app.include_router(crm_routes.router)
 
+# Stage 5 (20 Nov 2026): public calculation endpoints for the landing page (no account).
+import public_routes  # noqa: E402
+
+app.include_router(public_routes.router)
+
 
 # ======================================================================
 # THE AGENT
@@ -2062,14 +2067,14 @@ if WEB_DIR.is_dir():
 
     @app.get("/", include_in_schema=False)
     def index(request: Request):
-        """Module 1: a visitor who is not signed in meets the login page first; a signed-in one goes
-        to the dashboard. The marketing home page lives on at /home."""
+        """Stage 5 (20 Nov 2026): a visitor meets the public landing page (live sky, free Kundli,
+        report library, plans) - value before signup. A signed-in account goes to its dashboard.
+        Sign-in lives at /login."""
         if config.accounts_are_configured():
             import accounts as _accounts
             from fastapi.responses import RedirectResponse
             if _accounts.user_from_request(request):
                 return RedirectResponse("/app", status_code=303)
-            return _html("login", request)
         return _html("index", request)
 
     def _page(name: str):

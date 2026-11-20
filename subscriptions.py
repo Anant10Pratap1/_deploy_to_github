@@ -131,11 +131,12 @@ def _owned(user_id: int, order_id: Any) -> Dict[str, Any]:
     return row
 
 
-def _plan_days(plan_id: str) -> int:
+def _plan_months(plan_id: str) -> int:
+    """A plan's length in calendar months (1 month = same day next month, in UTC)."""
     plan = catalog.subscription_plan(plan_id)
-    if plan:
-        return plan.days
-    return 365 if "year" in (plan_id or "") else 30
+    if plan and plan.months:
+        return plan.months
+    return 12 if "year" in (plan_id or "") else 1
 
 
 def _public(row: Dict[str, Any], extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -171,7 +172,7 @@ def confirm(row: Dict[str, Any]) -> Dict[str, Any]:
         payment = captured[0]
         result = _rpc("sd_subscription_activate", {
             "p_order_id": order_id, "p_payment_id": str(payment.get("id")), "p_amount_paise": amount,
-            "p_days": _plan_days(row.get("plan_id")), "p_method": str(payment.get("method") or "")[:20]})
+            "p_months": _plan_months(row.get("plan_id")), "p_method": str(payment.get("method") or "")[:20]})
         state = (result or {}).get("status")
         if state in ("activated", "exists"):
             if state == "activated":

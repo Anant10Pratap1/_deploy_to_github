@@ -111,9 +111,49 @@ def run(page, base, fake, errors):
             if SHOTS:
                 page.screenshot(path=os.path.join(SHOTS, name + ".png"), full_page=False)
 
-        # ---- the root shows the login page to a visitor ----
+        # ---- Stage 5: the root is the public landing page (value before signup) ----
         page.goto(base + "/")
-        ok("root shows the login page", page.locator("#form-in").is_visible())
+        ok("root shows the public landing page", "Ancient Vedic wisdom" in page.inner_text("h1"))
+        page.wait_for_selector("#sky-table tbody tr td.lp-graha", timeout=20000)
+        ok("live sky lists the nine grahas from the engine", page.locator("#sky-table tbody tr").count() == 9)
+        ok("only five rows show until expanded", page.locator("#sky-table tbody tr.lp-extra").first.is_hidden())
+        page.click("#sky-more")
+        ok("'show all' reveals the other four", page.locator("#sky-table tbody tr.lp-extra").first.is_visible())
+        ok("the wheel draws every graha", page.locator("#wheel svg g.lp-planet").count() == 9)
+        ok("lagna, moon nakshatra, tithi and ayanamsa chips are filled",
+           all(page.inner_text(f'#sky-chips [data-k="{k}"]').strip() not in ("", "…", "–")
+               for k in ("lagna", "moon", "tithi", "ayanamsa")))
+        page.wait_for_selector("#report-grid .lp-report", timeout=10000)
+        import catalog as _catalog
+        ok("the report library is the server's catalogue", page.locator("#report-grid .lp-report").count() == len(_catalog.REPORTS))
+        ok("the free allowance shown is the server's", page.inner_text('[data-free="reports"]').strip() == str(_catalog.FREE_REPORT_ALLOWANCE))
+        shot("00-landing")
+        page.fill("#k-date", "1990-05-15")
+        page.fill("#k-time", "10:00")
+        page.fill("#k-place", "Lucknow, India")
+        page.click("#k-submit")
+        page.wait_for_selector("#kundli-out .lp-result", timeout=20000)
+        ok("a visitor casts a Kundli without an account",
+           page.locator("#kundli-out .lp-result tbody tr").count() == 9 and page.locator("#kundli-out img.lp-chart-img").count() == 1)
+        ok("the Kundli shows its time zone and UTC conversion", "UTC time" in page.inner_text("#kundli-out"))
+        page.fill("#k-place", "Atlantis")
+        page.click("#k-submit")
+        page.wait_for_selector("#k-error:not([hidden])", timeout=10000)
+        ok("an unknown place is explained, not crashed", page.locator("#k-error").is_visible())
+        shot("00b-kundli")
+        page.set_viewport_size({"width": 375, "height": 800})
+        page.goto(base + "/")
+        page.wait_for_selector("#sky-table tbody tr td.lp-graha", timeout=20000)
+        ok("landing: no sideways scrolling on a phone",
+           page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"))
+        page.click(".lp-toggle")
+        ok("landing: the phone menu opens", page.locator("#lp-menu").is_visible())
+        page.set_viewport_size({"width": 1280, "height": 900})
+        ok("no JavaScript errors on the landing page", not errors, "; ".join(errors[:3]))
+
+        # ---- sign-in lives at /login ----
+        page.goto(base + "/login")
+        ok("/login shows the login page", page.locator("#form-in").is_visible())
         shot("01-login")
 
         # ---- sign up ----

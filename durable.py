@@ -128,10 +128,39 @@ def key_kind(key: Optional[str] = None) -> str:
     return "unknown"
 
 
+def key_shape_problem(key: Optional[str] = None) -> str:
+    """
+    Why the configured key cannot even be sent, or "" if it can. A key copied
+    from a masked dashboard field carries the bullet characters (••••), and a
+    paste can carry a line break; either makes every request fail before it
+    leaves the server (urllib raises ValueError). Never returns any of the key.
+    """
+    key = config.DURABLE_KEY if key is None else key
+    key = key or ""
+    if not key:
+        return ""
+    if any(ch in key for ch in "•●*"):
+        return ("SUPABASE_SERVICE_KEY contains masking dots: the hidden placeholder was"
+                " copied instead of the key; reveal the key and use its copy button")
+    if not key.isascii():
+        return "SUPABASE_SERVICE_KEY contains non-ASCII characters; paste the key again"
+    if any(ch.isspace() for ch in key):
+        return "SUPABASE_SERVICE_KEY contains a space or line break; paste the key again"
+    return ""
+
+
+def _unreachable(prefix: str, error: BaseException) -> "DurableError":
+    shape = key_shape_problem() if isinstance(error, ValueError) else ""
+    return DurableError(f"{prefix} unreachable: {type(error).__name__}" + (f" ({shape})" if shape else ""))
+
+
 def _key_hint(code: int) -> str:
     """A pointer to the usual cause of a 401/403, without any of the key."""
     if code not in (401, 403):
         return ""
+    shape = key_shape_problem()
+    if shape:
+        return f" ({shape})"
     kind = key_kind()
     if kind in ("publishable", "anon"):
         return (f" (SUPABASE_SERVICE_KEY is the {kind} key; the server needs the"
@@ -178,7 +207,9 @@ def _request(method: str, table: str, query: str = "", body: Any = None, prefer:
             last = DurableError(f"{method} {PREFIX}{table} failed: HTTP {code}")
 
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
-            last = DurableError(f"{method} {PREFIX}{table} unreachable: {type(error).__name__}")
+            last = _unreachable(f"{method} {PREFIX}{table}", error)
+            if key_shape_problem():
+                break                              # a malformed key will not get better on retry
 
         if attempt == 0:
             time.sleep(0.5)
@@ -406,7 +437,7 @@ def rpc(function: str, arguments: Dict[str, Any]) -> Any:
         raise DurableError(f"{function} failed: HTTP {code}{_key_hint(code)}") from None
 
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
-        raise DurableError(f"{function} unreachable: {type(error).__name__}") from None
+        raise _unreachable(function, error) from None
 
 
 def feedback_average() -> Optional[float]:

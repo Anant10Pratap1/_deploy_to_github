@@ -640,6 +640,101 @@ def compute_chart(
 
 
 # ======================================================================
+# THE SKY NOW (public landing page)
+# ======================================================================
+
+# Ujjain: the meridian of classical Indian astronomy (Surya Siddhanta). Used as the
+# default observer for the public "sky now" panel; any lat/lon can be passed.
+SKY_DEFAULT_OBSERVER = {"name": "Ujjain, India", "latitude": 23.1765, "longitude": 75.7885}
+
+
+def _dms(value: float) -> str:
+    """12.5 -> 12°30′00″ (degrees within the sign)."""
+    total = int(round(float(value) * 3600))
+    d, rem = divmod(total, 3600)
+    m, s = divmod(rem, 60)
+    return f"{d}°{m:02d}′{s:02d}″"
+
+
+def compute_sky(when_utc: datetime | None = None, latitude: float | None = None,
+                longitude: float | None = None, place_name: str | None = None) -> Dict[str, Any]:
+    """
+    Where the grahas are at one instant, for one observer: the same steps and the same
+    functions compute_chart() uses for a birth chart (astropy builtin ephemeris, true
+    Lahiri ayanamsa, IAU 2006 apparent sidereal time for the Lagna, mean nodes), so a
+    chart cast for that instant and place shows exactly these numbers. No birth data,
+    no geocoding, no language model.
+    """
+
+    when = (when_utc or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(microsecond=0)
+    if latitude is None or longitude is None:
+        latitude, longitude = SKY_DEFAULT_OBSERVER["latitude"], SKY_DEFAULT_OBSERVER["longitude"]
+        place_name = place_name or SKY_DEFAULT_OBSERVER["name"]
+    latitude, longitude = float(latitude), float(longitude)
+    if not (-66.0 <= latitude <= 66.0) or not (-180.0 <= longitude <= 180.0):
+        # Above the polar circles the Lagna is undefined for part of the day.
+        raise ChartError("Latitude must be between -66 and 66 and longitude between -180 and 180.")
+
+    astropy_time = Time(when.replace(tzinfo=None).isoformat(), scale="utc")
+    julian_day = float(astropy_time.jd)
+    julian_day_tt = float(astropy_time.tt.jd)
+    earth_location = EarthLocation.from_geodetic(lon=longitude * u.deg, lat=latitude * u.deg, height=0 * u.m)
+    ayanamsa = astro.calculate_lahiri_ayanamsa(julian_day_tt)
+
+    bodies: Dict[str, Dict[str, Any]] = {}
+    for planet in astro.PLANETS:
+        bodies[planet] = astro.calculate_planet(planet, astropy_time, earth_location, ayanamsa)
+    rahu = astro.normalize_degree(astro.calculate_rahu(julian_day_tt) - ayanamsa)
+    bodies["rahu"] = _node_body("Rahu", rahu)
+    bodies["ketu"] = _node_body("Ketu", rahu + 180.0)
+
+    gmst, obliquity, _precise = angles_module.apparent_sidereal_and_obliquity(julian_day, julian_day_tt)
+    lagna = astro.normalize_degree(
+        angles_module.ascendant_tropical(angles_module.norm360(gmst + longitude), latitude, obliquity) - ayanamsa)
+    lagna_sign, lagna_degree = astro.longitude_to_sign(lagna)
+
+    planets = []
+    for key in ("sun", "moon", "mars", "mercury", "jupiter", "venus", "saturn", "rahu", "ketu"):
+        body = bodies[key]
+        nak = body.get("nakshatra") or astro.longitude_to_nakshatra(body["sidereal"])
+        planets.append({
+            "key": key, "name": body.get("name", key.title()),
+            "sidereal_longitude": round(float(body["sidereal"]), 4),
+            "sign": body["sign"], "degree": round(float(body["degree"]), 4), "dms": _dms(body["degree"]),
+            "nakshatra": nak["name"], "pada": nak["pada"], "nakshatra_lord": nak.get("lord"),
+            "retrograde": bool(body.get("retrograde")),
+            "daily_motion": round(float(body.get("daily_motion") or 0.0), 4),
+            "house_from_lagna": astro.calculate_house(body["sidereal"], lagna),
+        })
+
+    import report_producers  # pure functions only; no model, no database
+    panchang = report_producers.panchang_from(bodies["sun"]["sidereal"], bodies["moon"]["sidereal"], when)
+
+    return {
+        "computed_at": when.isoformat().replace("+00:00", "Z"),
+        "observer": {"name": place_name or f"{latitude:.4f}, {longitude:.4f}",
+                     "latitude": round(latitude, 4), "longitude": round(longitude, 4)},
+        "julian_day_ut": round(julian_day, 6),
+        "ayanamsa": {"system": "Lahiri (true: mean + nutation)", "degrees": round(float(ayanamsa), 6),
+                     "dms": _dms(ayanamsa)},
+        "lagna": {"sign": lagna_sign, "degree": round(float(lagna_degree), 4), "dms": _dms(lagna_degree),
+                  "sidereal_longitude": round(float(lagna), 4)},
+        "planets": planets,
+        "moon": {"rashi": bodies["moon"]["sign"], "nakshatra": planets[1]["nakshatra"], "pada": planets[1]["pada"]},
+        "retrograde_now": [p["name"] for p in planets if p["retrograde"] and p["key"] not in ("rahu", "ketu")],
+        "panchang": panchang,
+        "method": {
+            "ephemeris": "astropy builtin solar-system ephemeris (geocentric, apparent, true equinox of date)",
+            "zodiac": "sidereal; tropical longitude minus the true Lahiri ayanamsa",
+            "lagna": "IAU 2006 apparent sidereal time and true obliquity at the observer",
+            "nodes": "mean lunar node (Rahu); Ketu opposite",
+            "houses": "whole sign from the Lagna",
+            "panchang": "from the Sun's and Moon's sidereal longitudes at this instant",
+        },
+    }
+
+
+# ======================================================================
 # SMALL CLI SELF-TEST
 # ======================================================================
 

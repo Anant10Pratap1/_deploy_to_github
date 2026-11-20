@@ -15,7 +15,7 @@ place, and the website, the API and the checks cannot disagree.
 Access types
 ------------
   free     generated in full for every verified account; counts against the shared
-           free-report allowance (FREE_REPORTS_PER_DAY a day). The free reports are the Daily
+           free-report allowance (FREE_REPORT_ALLOWANCE per account). The free reports are the Daily
            Horoscope, the Strength Analysis and Today's Panchang (the "minor daily details"),
            as in Module 16's REPORT_CONFIG and the master summary. Compatibility is premium
            there; Modules 3/7 had it free - one line below changes it back.
@@ -43,9 +43,13 @@ def _int(name: str, default: int, low: int, high: int) -> int:
     return min(max(value, low), high)
 
 
-# The limits (Module 16): free reports per day, Kundli and matchmaking per account, and the
-# details of a preview a free account sees.
-FREE_REPORTS_PER_DAY = _int("SD_FREE_REPORTS_PER_DAY", 5, 1, 100)
+# The limits: free reports, Kundli and matchmaking per account, and the details of a preview a
+# free account sees. Free reports (decision of 20 Nov 2026, "hybrid A+C"): 3 complete reports per
+# account in total, not per day - the calculation tools stay free, the written reports are a taste.
+# SD_FREE_REPORT_PERIOD=day brings back a daily allowance (SD_FREE_REPORTS a day) without a deploy.
+FREE_REPORT_ALLOWANCE = _int("SD_FREE_REPORTS", 3, 1, 100)
+FREE_REPORT_PERIOD = "day" if os.getenv("SD_FREE_REPORT_PERIOD", "").strip().lower() == "day" else "life"
+FREE_REPORTS_PER_DAY = FREE_REPORT_ALLOWANCE      # older name, kept for callers and tests
 FREE_KUNDLI_LIMIT = _int("SD_FREE_KUNDLI_LIMIT", 5, 0, 100)
 FREE_MATCHMAKING_LIMIT = _int("SD_FREE_MATCHMAKING_LIMIT", 5, 0, 100)
 FREE_DETAIL_LIMIT = _int("SD_FREE_DETAIL_LIMIT", 3, 0, 20)
@@ -85,17 +89,17 @@ class Report:
 
 
 REPORTS: List[Report] = [
-    # ---- the three designated free reports (shared daily allowance) ----
+    # ---- the three designated free reports (one shared allowance: 3 per account) ----
     Report("horoscope", "Daily Horoscope", "daily", "free",
            "Today's reading from the planets' actual transits over your Moon sign.",
-           "☀", "birth", counter="free_report", period="day", allowance=FREE_REPORTS_PER_DAY,
+           "☀", "birth", counter="free_report", period=FREE_REPORT_PERIOD, allowance=FREE_REPORT_ALLOWANCE,
            uses_model=True),
     Report("strength", "Strength Analysis", "daily", "free",
            "Each planet's natal strength and how today's transits support or test it.",
-           "⚖", "birth", counter="free_report", period="day", allowance=FREE_REPORTS_PER_DAY),
+           "⚖", "birth", counter="free_report", period=FREE_REPORT_PERIOD, allowance=FREE_REPORT_ALLOWANCE),
     Report("daily_details", "Today's Panchang", "daily", "free",
            "Tithi, nakshatra, yoga, karana and weekday for today - the minor daily details.",
-           "✺", "birth", counter="free_report", period="day", allowance=FREE_REPORTS_PER_DAY),
+           "✺", "birth", counter="free_report", period=FREE_REPORT_PERIOD, allowance=FREE_REPORT_ALLOWANCE),
 
     # ---- separately limited (own lifetime counters) ----
     Report("kundli", "Kundli Generation", "kundli", "limited",
@@ -190,16 +194,17 @@ def filter_details(details: List, is_premium: bool, visible_limit: int = FREE_DE
 class SubscriptionPlan:
     id: str
     name: str
-    days: int
+    days: int            # approximate length, for display only
     price_inr: int
+    months: int = 0      # the real length: calendar months, added in UTC by the database
 
     @property
     def amount_paise(self) -> int:
         return self.price_inr * 100
 
     def as_dict(self) -> Dict:
-        return {"id": self.id, "name": self.name, "days": self.days, "price_inr": self.price_inr,
-                "amount_paise": self.amount_paise}
+        return {"id": self.id, "name": self.name, "days": self.days, "months": self.months,
+                "price_inr": self.price_inr, "amount_paise": self.amount_paise}
 
 
 def subscription_plans() -> List[SubscriptionPlan]:
@@ -207,9 +212,9 @@ def subscription_plans() -> List[SubscriptionPlan]:
     year = _int("SD_PREMIUM_YEAR_INR", 0, 0, 10_000_000)
     plans = []
     if month:
-        plans.append(SubscriptionPlan("premium_month", "Premium - 1 month", 30, month))
+        plans.append(SubscriptionPlan("premium_month", "Premium - 1 month", 30, month, months=1))
     if year:
-        plans.append(SubscriptionPlan("premium_year", "Premium - 1 year", 365, year))
+        plans.append(SubscriptionPlan("premium_year", "Premium - 1 year", 365, year, months=12))
     return plans
 
 
