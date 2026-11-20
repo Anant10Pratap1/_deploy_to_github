@@ -74,6 +74,28 @@ class SkyEngine(unittest.TestCase):
         with self.assertRaises(self.service.ChartError):
             self.sky(datetime(2026, 11, 20, tzinfo=timezone.utc), 70.0, 20.0)
 
+    def test_rashifal_counts_houses_and_uses_the_members_table(self):
+        import rashifal
+        import horoscope
+        fallback = {"sun": {3, 6, 10, 11}, "mars": {3, 6, 10, 11}, "mercury": {2, 4, 6, 8, 10, 11},
+                    "jupiter": {2, 5, 7, 9, 11}, "venus": {1, 2, 3, 4, 5, 8, 9, 11, 12},
+                    "saturn": {3, 6, 11}, "rahu": {3, 6, 11}, "ketu": {3, 6, 10, 11}}
+        self.assertEqual(horoscope.FAVORABLE_HOUSES_FROM_MOON, fallback)    # the copy in rashifal stays in step
+        planets = [{"key": k, "name": k.title(), "sign": s, "retrograde": False} for k, s in (
+            ("sun", "Scorpio"), ("moon", "Pisces"), ("mars", "Leo"), ("mercury", "Libra"), ("jupiter", "Leo"),
+            ("venus", "Libra"), ("saturn", "Pisces"), ("rahu", "Aquarius"), ("ketu", "Leo"))]
+        aries = rashifal.for_sign("Aries", planets)
+        h = {t["key"]: t for t in aries["transits"]}
+        self.assertEqual(h["sun"]["house"], 8)          # Aries -> Scorpio
+        self.assertFalse(h["sun"]["favourable"])
+        self.assertEqual(h["jupiter"]["house"], 5)
+        self.assertTrue(h["jupiter"]["favourable"])
+        self.assertEqual(h["moon"]["house"], 12)
+        self.assertIsNone(h["moon"]["favourable"])
+        leo = rashifal.for_sign("Leo", planets)
+        self.assertTrue(leo["chandrashtama"])            # Pisces is the 8th from Leo
+        self.assertEqual(aries["rashi"], "Mesha")
+
     def test_dms(self):
         self.assertEqual(self.service._dms(12.5), "12°30′00″")
         self.assertEqual(self.service._dms(0.0001), "0°00′00″")
@@ -155,6 +177,65 @@ class PublicRoutes(unittest.TestCase):
             if saved_call:
                 llm_provider.generate = saved_call
         self.assertEqual(calls, [])
+
+    def test_todays_timings_default_place(self):
+        reply = self.client.get("/api/public/panchang")
+        self.assertEqual(reply.status_code, 200, reply.text)
+        p = reply.json()
+        for key in ("sunrise", "sunset", "rahu_kaal", "yamaganda", "gulika_kaal", "abhijit_muhurta",
+                    "brahma_muhurta", "choghadiya", "hora", "good_windows", "now", "vara", "method"):
+            self.assertIn(key, p)
+        self.assertEqual(p["observer"]["name"], "Ujjain, India")
+        self.assertEqual(p["time_zone"], "Asia/Kolkata")
+        self.assertTrue(p["sunrise"].endswith("+05:30"))
+        self.assertEqual(len(p["choghadiya"]["day"]), 8)
+        self.assertEqual(len(p["hora"]), 24)
+        self.assertIn("rahu_kaal_now", p["now"])
+        # The Vedic day: the request instant lies between that day's sunrise and the next sunrise.
+        from datetime import datetime as dt
+        now = dt.fromisoformat(p["computed_at"].replace("Z", "+00:00"))
+        self.assertTrue(dt.fromisoformat(p["sunrise"]) <= now < dt.fromisoformat(p["next_sunrise"]))
+
+    def test_todays_timings_custom_place_and_validation(self):
+        saved = self.pr._time_zone_for
+        self.pr._time_zone_for = lambda lat, lon: "Europe/London"
+        try:
+            p = self.client.get("/api/public/panchang", params={"lat": 51.507, "lon": -0.128}).json()
+        finally:
+            self.pr._time_zone_for = saved
+        self.assertEqual(p["time_zone"], "Europe/London")
+        self.assertEqual(p["observer"]["latitude"], 51.51)
+        self.assertEqual(self.client.get("/api/public/panchang", params={"lat": 70, "lon": 10}).status_code, 422)
+        self.assertEqual(self.client.get("/api/public/panchang", params={"lon": 10}).status_code, 422)
+
+    def test_rashifal_for_all_twelve_signs(self):
+        reply = self.client.get("/api/public/rashifal")
+        self.assertEqual(reply.status_code, 200, reply.text)
+        r = reply.json()
+        self.assertEqual(len(r["signs"]), 12)
+        sky = self.client.get("/api/public/sky").json()
+        self.assertEqual(r["computed_at"], sky["computed_at"])           # same calculation, from the cache
+        moon_sign = next(p["sign"] for p in sky["planets"] if p["key"] == "moon")
+        own = next(s for s in r["signs"] if s["moon_sign"] == moon_sign)
+        self.assertEqual(own["moon_house"], 1)                            # Moon over its own sign = 1st
+        for s in r["signs"]:
+            self.assertEqual(len(s["transits"]), 9)
+            self.assertEqual(s["chandrashtama"], s["moon_house"] == 8)
+            houses = {t["key"]: t["house"] for t in s["transits"]}
+            self.assertEqual((houses["ketu"] - houses["rahu"]) % 12, 6)    # nodes are 7 houses apart
+
+    def test_health_keeps_the_sky_warm(self):
+        import time as _time
+        self.pr._sky_cache.clear()
+        self.assertEqual(self.client.get("/api/health").status_code, 200)
+        for _ in range(50):                                     # the warm-up runs in a thread
+            if (None, None) in self.pr._sky_cache:
+                break
+            _time.sleep(0.1)
+        self.assertIn((None, None), self.pr._sky_cache)
+        self.assertFalse(self.pr.warm_sky())                    # fresh: nothing to do
+        first = self.client.get("/api/public/sky").json()
+        self.assertEqual(first["computed_at"], self.pr._sky_cache[(None, None)][1]["computed_at"])
 
 
 if __name__ == "__main__":

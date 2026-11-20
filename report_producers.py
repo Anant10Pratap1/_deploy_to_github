@@ -169,7 +169,7 @@ def horoscope(inputs: Dict[str, Any], period: str = "daily") -> Dict[str, Any]:
                            "rows": rows})
     return _result(titles.get(period, "Horoscope"), _who(chart) if chart else birth["name"], blocks,
                    "calculated transits, written by the language model", chart,
-                   model=out.get("model"), period=period)
+                   model=out.get("model"), period=period, usage=out.get("usage"))
 
 
 def strength(inputs: Dict[str, Any]) -> Dict[str, Any]:
@@ -249,17 +249,61 @@ def panchang(inputs: Dict[str, Any]) -> Dict[str, Any]:
             ["Moon's sign today", transit_moon_sign or "-"]]
     if chandra:
         rows.append(["Moon today, counted from your Moon", chandra])
-    blocks = [
-        {"type": "kv", "heading": "Today's Panchang", "rows": rows},
+    blocks = [{"type": "kv", "heading": "Today's Panchang", "rows": rows}]
+    timings = _day_timings_block(bp, now)
+    if timings:
+        blocks.extend(timings)
+    blocks += [
         {"type": "text", "heading": "How this is calculated",
          "text": ("From the Sun's and Moon's sidereal (Lahiri) longitudes at "
                   f"{now.strftime('%H:%M')} UTC: tithi = Moon minus Sun in 12° steps; nitya yoga = Sun "
                   "plus Moon in 13°20′ steps; karana = half-tithis (6° steps); nakshatra = Moon in "
                   "13°20′ steps. The weekday is the civil weekday in India; a traditional Panchang "
                   "counts the day from sunrise, so in the hours before sunrise it may show the "
-                  "previous day.")},
+                  "previous day. The timings use sunrise and sunset at your birth place (Sun's upper "
+                  "limb with standard refraction): Rahu Kaal, Yamaganda and Gulika are eighths of the "
+                  "daytime by weekday, Choghadiya eighths of the day and night, muhurta fifteenths.")},
     ]
     return _result("Today's Panchang", _who(chart), blocks, "calculated", chart, panchang=details)
+
+
+def _day_timings_block(bp: Dict[str, Any], now: datetime) -> Optional[List[Dict[str, Any]]]:
+    """Sunrise, sunset, Rahu Kaal, Yamaganda, Gulika, Abhijit, Brahma muhurta and the day's good
+    windows for the account's own place (its birth place), from muhurta.py. None if the place has
+    no usable coordinates or time zone, or the Sun does not rise there that day."""
+    try:
+        import muhurta
+        from datetime import timedelta
+        from zoneinfo import ZoneInfo
+        lat, lon, tz_name = float(bp["latitude"]), float(bp["longitude"]), str(bp["timezone"])
+        day = now.astimezone(ZoneInfo(tz_name)).date()
+        if now < muhurta.sun_times(day, lat, lon)["sunrise"]:
+            day -= timedelta(days=1)
+        t = muhurta.day_timings(day, lat, lon, tz_name, now=now.astimezone(ZoneInfo(tz_name)))
+    except Exception:
+        return None
+
+    def hm(iso: str) -> str:
+        return iso[11:16]
+
+    def span(s: Dict[str, str]) -> str:
+        return f"{hm(s['start'])}-{hm(s['end'])}"
+
+    place = bp.get("resolved_place") or bp.get("birth_place_entered") or "your place"
+    rows = [["Sunrise / sunset", f"{hm(t['sunrise'])} / {hm(t['sunset'])}"],
+            ["Rahu Kaal", span(t["rahu_kaal"])], ["Yamaganda", span(t["yamaganda"])],
+            ["Gulika Kaal", span(t["gulika_kaal"])],
+            ["Abhijit muhurta", span(t["abhijit_muhurta"]) + (" - " + t["abhijit_muhurta"]["note"]
+                                                              if t["abhijit_muhurta"]["note"] else "")],
+            ["Brahma muhurta (before tomorrow's sunrise)", span(t["brahma_muhurta"])]]
+    windows = muhurta.good_windows(t)
+    if windows:
+        rows.append(["Good windows today", ", ".join(f"{hm(w['start'])}-{hm(w['end'])} ({w['source']})"
+                                                     for w in windows)])
+    chog = [[span(c), c["name"], c["nature"]] for c in t["choghadiya"]["day"] + t["choghadiya"]["night"]]
+    return [{"type": "kv", "heading": f"Today's timings for {place} ({t['time_zone']})", "rows": rows},
+            {"type": "table", "heading": "Choghadiya (8 by day, 8 by night)",
+             "columns": ["Time", "Choghadiya", "Nature"], "rows": chog}]
 
 
 def panchang_from(sun: float, moon: float, when: datetime) -> Dict[str, Any]:
@@ -503,7 +547,7 @@ def full_reading(inputs: Dict[str, Any]) -> Dict[str, Any]:
                    [{"type": "markdown", "heading": "Your reading", "markdown": out.get("report_markdown") or ""}],
                    "calculated chart, written by the language model", chart,
                    model=out.get("model"), reading_complete=bool(out.get("reading_complete")),
-                   missing_sections=out.get("missing_sections") or [])
+                   missing_sections=out.get("missing_sections") or [], usage=out.get("usage"))
 
 
 def dasha(inputs: Dict[str, Any]) -> Dict[str, Any]:

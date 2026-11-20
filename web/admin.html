@@ -147,6 +147,8 @@
       <button class="adm-tab" role="tab" data-tab="crm"          aria-selected="false">CRM leads</button>
       <button class="adm-tab" role="tab" data-tab="clients"      aria-selected="false">B2B clients</button>
       <button class="adm-tab" role="tab" data-tab="subs"         aria-selected="false">Subscriptions</button>
+      <button class="adm-tab" role="tab" data-tab="accounts"     aria-selected="false">Accounts</button>
+      <button class="adm-tab" role="tab" data-tab="business"     aria-selected="false">Business</button>
     </div>
 
     <!-- ---------------------- OVERVIEW ---------------------- -->
@@ -353,6 +355,27 @@
           <option value="created">Pending</option><option value="failed">Failed</option></select>
       </div>
       <div id="crm-orders"></div>
+    </section>
+
+    <section class="adm-panel" data-panel="accounts">
+      <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+        <input id="crm-uq" placeholder="Search e-mail or account number…" style="min-width:260px" aria-label="Search accounts">
+        <button class="btn btn-ghost btn-sm" type="button" id="crm-usearch">Search</button>
+      </div>
+      <p class="small muted">Suspending an account signs it out everywhere at once and blocks sign-in. Its reports and payments are kept; reactivate to restore access.</p>
+      <div id="crm-users"></div>
+    </section>
+
+    <section class="adm-panel" data-panel="business">
+      <div style="display:flex;gap:8px;margin-bottom:12px;align-items:center">
+        <label for="crm-bdays" class="small">Period:</label>
+        <select id="crm-bdays"><option value="1">Today (24 h)</option><option value="7">7 days</option>
+          <option value="30" selected>30 days</option><option value="90">90 days</option><option value="365">1 year</option></select>
+      </div>
+      <div id="crm-business"></div>
+      <h3 style="margin-top:22px">Latest failed generations</h3>
+      <p class="small muted">The customer's allowance was given back each time. A run of these points to the model or the database.</p>
+      <div id="crm-failures"></div>
     </section>
 
   </div>

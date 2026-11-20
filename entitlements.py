@@ -270,7 +270,16 @@ def run(report_id: str, state: State, idem: str, label: str, inputs: Dict[str, A
         raise GenerationFailed("The report could not be completed this time, so nothing was used from "
                                "your allowance. Please try again in a minute.", problems)
 
+    # The model's token counts go to the admin's cost view only, not to the customer's copy.
+    usage = result.pop("usage", None) if isinstance(result, dict) else None
     summary_row = {"title": result.get("title"), "report": report.id}
+    if result.get("model"):
+        summary_row["model"] = str(result.get("model"))[:80]
+    if isinstance(usage, dict):
+        for key in ("input_tokens", "output_tokens"):
+            value = usage.get(key)
+            if isinstance(value, int) and value >= 0:
+                summary_row[key] = value
     spent = True
     for attempt in (1, 2):
         try:

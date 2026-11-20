@@ -266,3 +266,63 @@ def crm_orders(status: Optional[str] = None, limit: int = 200):
     if status and status not in ("created", "paid", "failed"):
         raise HTTPException(status_code=400, detail="Unknown status.")
     return {"orders": _rpc("sd_admin_orders", {"p_status": status, "p_limit": max(1, min(limit, 500))}) or []}
+
+
+# ---------------------------------------------------------------------------------------------
+# Stage 5: accounts, suspension, the business view and failed generations
+# (docs/supabase_stage5_admin.sql)
+# ---------------------------------------------------------------------------------------------
+
+class AccountStatus(BaseModel):
+    status: str = Field(..., pattern="^(active|suspended)$")
+
+
+@router.get("/admin/crm/users", tags=["admin"])
+def crm_users(q: Optional[str] = None, limit: int = 100):
+    """Accounts with their e-mail, status, last seen, premium end and reports generated."""
+    q = (q or "").strip()[:120] or None
+    return {"users": _rpc("sd_admin_users", {"p_q": q, "p_limit": max(1, min(limit, 500))}) or []}
+
+
+@router.post("/admin/crm/users/{user_id}/status", tags=["admin"])
+def crm_user_status(user_id: int, body: AccountStatus):
+    """Suspend (signs the account out everywhere at once) or reactivate an account."""
+    out = _rpc("sd_admin_user_set_status", {"p_user_id": user_id, "p_status": body.status}) or {}
+    if out.get("status") == "not_found":
+        raise HTTPException(status_code=404, detail="No such account.")
+    if out.get("status") != "ok":
+        raise HTTPException(status_code=400, detail="The status could not be changed.")
+    try:
+        import accounts
+        accounts.reset_memory()          # cached sessions stop working now, not in a few seconds
+    except Exception:
+        logger.exception("session cache could not be cleared")
+    logger.info("account %s status %s -> %s", user_id, out.get("from"), out.get("to"))
+    return out
+
+
+def _model_prices() -> Dict[str, float]:
+    import config
+    return {"input_usd_per_million": config.MODEL_INPUT_USD_PER_M,
+            "output_usd_per_million": config.MODEL_OUTPUT_USD_PER_M}
+
+
+@router.get("/admin/crm/business", tags=["admin"])
+def crm_business(days: int = 30):
+    """Revenue, subscriptions, reports generated and failed, model calls, tokens and their cost."""
+    data = _rpc("sd_admin_business", {"p_days": max(1, min(days, 3650))}) or {}
+    model = data.get("model") or {}
+    prices = _model_prices()
+    tokens_in = int(model.get("input_tokens") or 0) + int(model.get("api_key_input_tokens") or 0)
+    tokens_out = int(model.get("output_tokens") or 0) + int(model.get("api_key_output_tokens") or 0)
+    model["estimated_cost_usd"] = round(tokens_in / 1e6 * prices["input_usd_per_million"]
+                                        + tokens_out / 1e6 * prices["output_usd_per_million"], 4)
+    model["prices"] = prices
+    data["model"] = model
+    return data
+
+
+@router.get("/admin/crm/failures", tags=["admin"])
+def crm_failures(limit: int = 30):
+    """The latest report generations that failed (the customer's allowance was given back)."""
+    return {"failures": _rpc("sd_admin_failures", {"p_limit": max(1, min(limit, 200))}) or []}

@@ -80,6 +80,116 @@ def sky_now(lat: Optional[float] = Query(None, ge=-66, le=66),
     return data
 
 
+def _default_key():
+    return (None, None)
+
+
+_warming = threading.Lock()
+
+
+def warm_sky() -> bool:
+    """
+    Keep the default sky fresh in the background (called from /api/health, which the host and
+    the keep-warm job hit every few seconds/minutes), so a visitor never waits for the first
+    astropy run after a restart. At most one refresh at a time; never raises.
+    """
+    with _sky_lock:
+        hit = _sky_cache.get(_default_key())
+        if hit and time.time() - hit[0] < SKY_CACHE_SECONDS - 10:
+            return False
+    if not _warming.acquire(blocking=False):
+        return False
+
+    def run():
+        try:
+            import astro_service
+            data = astro_service.compute_sky()
+            data["cache_seconds"] = SKY_CACHE_SECONDS
+            with _sky_lock:
+                _sky_cache[_default_key()] = (time.time(), data)
+        except Exception as error:                           # a warm-up must never hurt the health check
+            logger.warning("sky warm-up failed: %s", error)
+        finally:
+            _warming.release()
+
+    threading.Thread(target=run, name="sky-warm", daemon=True).start()
+    return True
+
+
+# ---------------- daily timings (Rahu Kaal, Choghadiya, Hora, Abhijit) ----------------
+
+limit_panchang = deps.rate_limit("panchang", 60, 60)
+_timing_cache: Dict[Tuple[Any, ...], Tuple[float, Dict[str, Any]]] = {}
+DEFAULT_TZ = "Asia/Kolkata"
+
+
+def _time_zone_for(lat: float, lon: float) -> str:
+    try:
+        from timezonefinder import TimezoneFinder
+        name = TimezoneFinder().timezone_at(lng=lon, lat=lat)
+        if name:
+            return name
+    except Exception as error:
+        logger.warning("time zone lookup failed: %s", error)
+    raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "The time zone for that place could not be found.")
+
+
+@router.get("/api/public/panchang", dependencies=[Depends(limit_panchang)])
+def panchang_today(lat: Optional[float] = Query(None, ge=-66, le=66),
+                   lon: Optional[float] = Query(None, ge=-180, le=180)) -> Dict[str, Any]:
+    """Today's sunrise, sunset, Rahu Kaal, Yamaganda, Gulika, Abhijit and Brahma muhurta, the
+    Choghadiya and Hora tables, the period running now, and the day's usual good windows."""
+    from datetime import datetime as _dt, timezone as _tz
+    from zoneinfo import ZoneInfo
+    import muhurta
+    import astro_service
+
+    if (lat is None) != (lon is None):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Give both lat and lon, or neither.")
+    if lat is None:
+        obs = astro_service.SKY_DEFAULT_OBSERVER
+        lat, lon, name, tz_name = obs["latitude"], obs["longitude"], obs["name"], DEFAULT_TZ
+    else:
+        lat, lon = round(lat, 2), round(lon, 2)
+        name, tz_name = f"{lat:.2f}, {lon:.2f}", _time_zone_for(lat, lon)
+
+    now = _dt.now(_tz.utc)
+    local = now.astimezone(ZoneInfo(tz_name))
+    day = local.date()
+    try:
+        # Before today's sunrise the Vedic day is still yesterday's.
+        if now < muhurta.sun_times(day, lat, lon)["sunrise"]:
+            from datetime import timedelta as _td
+            day = day - _td(days=1)
+        key = (lat, lon, day.isoformat())
+        with _sky_lock:
+            hit = _timing_cache.get(key)
+        if hit:
+            data = dict(hit[1])
+        else:
+            data = muhurta.day_timings(day, lat, lon, tz_name)
+            data["good_windows"] = muhurta.good_windows(data)
+            with _sky_lock:
+                if len(_timing_cache) > 500:
+                    _timing_cache.clear()
+                _timing_cache[key] = (time.time(), data)
+            data = dict(data)
+    except muhurta.TimingError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(error))
+    data["observer"] = {"name": name, "latitude": lat, "longitude": lon}
+    data["now"] = muhurta.current(data, now.astimezone(ZoneInfo(tz_name)))
+    data["computed_at"] = now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return data
+
+
+@router.get("/api/public/rashifal", dependencies=[Depends(limit_sky)])
+def rashifal_today() -> Dict[str, Any]:
+    """Today's Gochara for all 12 Moon signs, from the (cached) live sky. Calculation only."""
+    import rashifal
+    sky = sky_now(lat=None, lon=None)
+    return rashifal.all_signs(sky)
+
+
 @router.get("/api/public/catalog")
 def public_catalog() -> Dict[str, Any]:
     """The report library and the plans, as sold: names, what each contains, free or premium,

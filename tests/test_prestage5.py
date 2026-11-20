@@ -459,6 +459,33 @@ class Entitlements(Db):
         self.assertEqual(entitlements.summary(self.state(user))["kundli"]["used"], 0)
         self.assertEqual(self.pg.sql("select count(*) from sd_feature_ledger where state = 'refunded';"), "2")
 
+    def test_model_tokens_are_recorded_for_the_admin_but_not_shown_to_the_customer(self):
+        user = self.account()
+
+        def written(_inputs):
+            r = fake("Written")(_inputs)
+            r.update(model="gemini-3.6-flash", usage={"input_tokens": 6000, "output_tokens": 4000, "total_tokens": 10000})
+            return r
+
+        out = self.gen(user, "strength", producer=written)
+        self.assertNotIn("usage", out["result"])                                # the customer's copy
+        row = entitlements.stored_report(self.state(user), out["ref"])
+        self.assertNotIn("usage", row["result"])
+        biz = durable.rpc("sd_admin_business", {"p_days": 30})
+        self.assertEqual((biz["model"]["calls"], biz["model"]["input_tokens"], biz["model"]["output_tokens"]),
+                         (1, 6000, 4000))
+        self.assertEqual(biz["model"]["by_model"][0]["model"], "gemini-3.6-flash")
+        self.assertEqual(biz["reports"]["by_type"][0], {"report_type": "strength", "generated": 1, "failed": 0})
+
+    def test_a_failed_generation_shows_in_the_admin_failures(self):
+        user = self.account()
+        with self.assertRaises(entitlements.GenerationFailed):
+            self.gen(user, "strength", producer=lambda _i: {"title": "x", "blocks": []})
+        fails = durable.rpc("sd_admin_failures", {"p_limit": 10})
+        self.assertEqual(len(fails), 1)
+        self.assertEqual(fails[0]["report_type"], "strength")
+        self.assertNotIn("input", fails[0])                                     # no birth details in the list
+
     def test_the_same_retry_key_never_spends_twice(self):
         user = self.account()
         self.gen(user, "kundli", idem="retry-key-0001")
@@ -901,6 +928,39 @@ class Routes(Db):
             "Content-Type": "application/json", "X-Razorpay-Signature": webhook_sign(raw),
             "X-Razorpay-Event-Id": "evt_route"})
         self.assertEqual((good.status_code, good.json()["status"]), (200, "paid"))
+
+    def test_admin_accounts_suspension_and_business_view(self):
+        for path in ("/admin/crm/users", "/admin/crm/business", "/admin/crm/failures"):
+            self.assertEqual(self.client.get(path).status_code, 401, path)       # admin token required
+        self.signup()
+        self.assertEqual(self.generate("strength").status_code, 200)
+        users = self.client.get("/admin/crm/users", headers=self.admin()).json()["users"]
+        self.assertEqual(len(users), 1)
+        user = users[0]
+        self.assertEqual((user["email"], user["status"], user["reports"]), ("member@example.test", "active", 1))
+        self.assertEqual(len(self.client.get("/admin/crm/users?q=member@", headers=self.admin()).json()["users"]), 1)
+        self.assertEqual(self.client.get("/admin/crm/users?q=nobody", headers=self.admin()).json()["users"], [])
+        biz = self.client.get("/admin/crm/business?days=30", headers=self.admin()).json()
+        self.assertEqual((biz["accounts"]["total"], biz["accounts"]["new"], biz["reports"]["generated"]), (1, 1, 1))
+        self.assertIn("estimated_cost_usd", biz["model"])
+        # Suspend: the open session stops working at once, and signing in again is refused.
+        self.assertTrue(self.client.get("/api/app/state").json()["authenticated"])
+        done = self.client.post(f"/admin/crm/users/{user['id']}/status", json={"status": "suspended"}, headers=self.admin())
+        self.assertEqual(done.status_code, 200, done.text)
+        self.assertFalse(self.client.get("/api/app/state").json()["authenticated"])   # signed out at once
+        self.assertEqual(self.generate("horoscope").status_code, 401)
+        again = self.client.post("/api/auth/login", json={"email": "member@example.test", "password": PASSWORD})
+        self.assertNotEqual(again.status_code, 200)
+        self.assertEqual(self.client.get("/admin/crm/business", headers=self.admin()).json()["accounts"]["suspended"], 1)
+        # Reactivate: signing in works again; reports are kept.
+        self.client.post(f"/admin/crm/users/{user['id']}/status", json={"status": "active"}, headers=self.admin())
+        back = self.client.post("/api/auth/login", json={"email": "member@example.test", "password": PASSWORD})
+        self.assertEqual(back.status_code, 200, back.text)
+        self.assertEqual(self.client.get("/admin/crm/users", headers=self.admin()).json()["users"][0]["reports"], 1)
+        self.assertEqual(self.client.post("/admin/crm/users/99999/status", json={"status": "suspended"},
+                                          headers=self.admin()).status_code, 404)
+        self.assertEqual(self.client.post(f"/admin/crm/users/{user['id']}/status", json={"status": "deleted"},
+                                          headers=self.admin()).status_code, 422)
 
     def test_admin_crm_and_b2b_api_keys(self):
         self.assertEqual(self.client.get("/admin/crm/leads").status_code, 401)

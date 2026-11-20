@@ -177,3 +177,23 @@ table.data th { text-align: left; background: var(--ivory-warm); padding: .55em 
   .topbar .email { display: none; }
 }
 .report-head .tag { position: static; display: inline-block; font-size: .78rem; font-weight: 700; padding: .3em .8em; border-radius: 999px; }
+
+/* Save as PDF (print one report) */
+.print-only { display: none; }
+@media print {
+  @page { margin: 14mm 12mm; }
+  body.is-printing { background: #fff; }
+  body.is-printing * { visibility: hidden; }
+  body.is-printing .print-target, body.is-printing .print-target * { visibility: visible; }
+  body.is-printing .print-target { position: absolute; left: 0; top: 0; width: 100%; box-shadow: none; border: 0; padding: 0; margin: 0; }
+  body.is-printing .print-target .print-only { display: block; }
+  body.is-printing .print-target .no-print { display: none !important; }
+  .print-brand { font-family: Georgia, serif; color: #4a0f1f; border-bottom: 2px solid #c8952b; padding-bottom: 6px; margin-bottom: 12px; font-size: 14pt; }
+  .print-brand span { color: #8f6112; font-size: 10pt; }
+  .print-foot { margin-top: 16px; padding-top: 8px; border-top: 1px solid #ccc; font-size: 8pt; color: #555; }
+  .print-target table { border-collapse: collapse; width: 100%; font-size: 9.5pt; }
+  .print-target th, .print-target td { border: 1px solid #ddd; padding: 4px 6px; }
+  .print-target tr, .print-target svg, .print-target .svg-row > * { break-inside: avoid; page-break-inside: avoid; }
+  .print-target h2, .print-target h3 { break-after: avoid; }
+  .print-target .locked-wrap, .print-target .locked-fake { display: none !important; }
+}

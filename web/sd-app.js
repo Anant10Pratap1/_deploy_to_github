@@ -556,17 +556,42 @@
   function renderResult(target, result, ref) {
     clear(target);
     if (!result) { target.appendChild(note("bad", "The report is empty.")); return; }
+    var pdf = el("button", { cls: "btn btn-ghost btn-sm no-print", type: "button", text: "Save as PDF" });
     var panel = el("article", { cls: "panel" }, [
+      el("div", { cls: "print-only print-brand" }, [el("strong", { text: "Sanatan Drishti" }), el("span", { text: " · Jyotish, calculated" })]),
       el("div", { cls: "report-head" }, [el("div", null, [el("h2", { text: result.title }), el("p", { cls: "muted", text: result.subtitle || "" })]),
-        el("span", { cls: "muted", text: "Basis: " + (result.basis || "calculated") })])
+        el("div", { style: "display:flex;gap:.6em;align-items:center;flex-wrap:wrap" }, [
+          el("span", { cls: "muted", text: "Basis: " + (result.basis || "calculated") }), pdf])])
     ]);
+    pdf.addEventListener("click", function () { printReport(panel); });
     var svgs = (result.blocks || []).filter(function (b) { return b.type === "svg"; });
     var rest = (result.blocks || []).filter(function (b) { return b.type !== "svg"; });
     if (rest.length) { panel.appendChild(renderBlock(rest[0])); }
     if (svgs.length) { panel.appendChild(el("div", { cls: "svg-row" }, svgs.map(renderBlock))); }
     rest.slice(1).forEach(function (b) { panel.appendChild(renderBlock(b)); });
-    if (ref) { panel.appendChild(el("p", { cls: "muted", text: "Saved to My Reports." })); }
+    if (ref) { panel.appendChild(el("p", { cls: "muted no-print", text: "Saved to My Reports." })); }
+    var when = result.generated_at ? new Date(result.generated_at) : new Date();
+    panel.appendChild(el("p", { cls: "print-only print-foot", text: "Generated " + when.toLocaleString() +
+      " · Planetary positions are astronomical calculations (sidereal, Lahiri). Rashi, nakshatra, house, dasha and remedial content are traditional Jyotish conventions, not scientific claims. · " + location.host }));
     target.appendChild(panel);
+  }
+
+  // "Save as PDF": the browser's own print-to-PDF, limited to this one report by the print stylesheet.
+  function printReport(panel) {
+    var title = document.title;
+    var h = panel.querySelector("h2");
+    document.title = "Sanatan Drishti - " + (h ? h.textContent : "Report");
+    panel.classList.add("print-target");
+    document.body.classList.add("is-printing");
+    function done() {
+      panel.classList.remove("print-target");
+      document.body.classList.remove("is-printing");
+      document.title = title;
+      window.removeEventListener("afterprint", done);
+    }
+    window.addEventListener("afterprint", done);
+    window.print();
+    setTimeout(function () { if (document.body.classList.contains("is-printing") && !window.matchMedia("print").matches) { done(); } }, 1500);
   }
 
   function myReports() {

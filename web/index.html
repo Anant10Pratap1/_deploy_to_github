@@ -38,7 +38,8 @@
       <a href="#sky">Sky now</a>
       <a href="#kundli">Free Kundli</a>
       <a href="#reports">Reports</a>
-      <a href="#sky-panchang">Panchang</a>
+      <a href="#panchang">Panchang</a>
+      <a href="#rashifal">Rashifal</a>
       <a href="#features">Numerology</a>
       <a href="/how-it-works">About</a>
       <a href="/business">For business</a>
@@ -122,6 +123,59 @@
   </div>
 </section>
 
+<!-- ====================== PANCHANG TIMINGS ====================== -->
+<section class="lp-section lp-panchang" id="panchang" aria-labelledby="pan-h">
+  <div class="lp-wrap">
+    <div class="lp-section-head">
+      <p class="lp-eyebrow lp-eyebrow-dark">Free daily Panchang</p>
+      <h2 id="pan-h">Today's timings</h2>
+      <p class="lp-sub">For <strong id="pan-place">Ujjain</strong> · <span id="pan-day">&hellip;</span>. Times are local to that place, from sunrise and sunset calculated for its coordinates.</p>
+    </div>
+
+    <div class="lp-now" id="pan-now" aria-live="polite"><p class="lp-muted">Loading today's timings&hellip;</p></div>
+
+    <div class="lp-timings" id="pan-grid">
+      <div class="lp-timing"><span>Sunrise</span><b data-t="sunrise">&hellip;</b></div>
+      <div class="lp-timing"><span>Sunset</span><b data-t="sunset">&hellip;</b></div>
+      <div class="lp-timing lp-timing-bad"><span>Rahu Kaal</span><b data-t="rahu_kaal">&hellip;</b></div>
+      <div class="lp-timing lp-timing-bad"><span>Yamaganda</span><b data-t="yamaganda">&hellip;</b></div>
+      <div class="lp-timing lp-timing-bad"><span>Gulika Kaal</span><b data-t="gulika_kaal">&hellip;</b></div>
+      <div class="lp-timing lp-timing-good"><span>Abhijit muhurta</span><b data-t="abhijit_muhurta">&hellip;</b></div>
+      <div class="lp-timing lp-timing-good"><span>Brahma muhurta</span><b data-t="brahma_muhurta">&hellip;</b></div>
+    </div>
+
+    <div class="lp-windows">
+      <h3>Good windows today</h3>
+      <p class="lp-fine">Amrit, Shubh and Labh choghadiyas and Abhijit, with Rahu Kaal, Yamaganda and Gulika taken out. A general daily guide: a muhurta for a wedding or griha pravesh also needs the tithi, nakshatra and lagna rules.</p>
+      <ul id="pan-windows"><li class="lp-muted">&hellip;</li></ul>
+    </div>
+
+    <details class="lp-method">
+      <summary>Choghadiya and Hora for today</summary>
+      <div class="lp-chog-grid">
+        <div><h4>Day choghadiya</h4><ol class="lp-chog" id="chog-day"></ol></div>
+        <div><h4>Night choghadiya</h4><ol class="lp-chog" id="chog-night"></ol></div>
+        <div><h4>Hora</h4><ol class="lp-chog" id="hora-list"></ol></div>
+      </div>
+      <p class="lp-fine" id="pan-method"></p>
+    </details>
+  </div>
+</section>
+
+<!-- =========================== RASHIFAL ========================= -->
+<section class="lp-section lp-rashifal" id="rashifal" aria-labelledby="rashi-h">
+  <div class="lp-wrap">
+    <div class="lp-section-head">
+      <p class="lp-eyebrow lp-eyebrow-dark">Free daily Rashifal</p>
+      <h2 id="rashi-h">Today for your Moon sign</h2>
+      <p class="lp-sub">Pick your Moon sign (rashi) to see where each graha is transiting from it today, with the classical verdict for that house. Don't know your Moon sign? <a href="#kundli">Generate your free Kundli</a>: it shows it.</p>
+    </div>
+    <div class="lp-rashi-picker" id="rashi-picker" role="group" aria-label="Choose your Moon sign"></div>
+    <div id="rashi-out" class="lp-rashi-out" aria-live="polite"></div>
+    <p class="lp-fine" id="rashi-method"></p>
+  </div>
+</section>
+
 <!-- ======================= HOW IT WORKS ======================== -->
 <section class="lp-section lp-how" aria-labelledby="how-h">
   <div class="lp-wrap">
@@ -188,7 +242,7 @@
       <li><b>Numerology</b><span>Moolank, Bhagyank and name number, alongside your chart.</span></li>
       <li><b>Kundli matching</b><span>36-point Ashtakoot Guna Milan with every koota explained.</span></li>
       <li><b>Transits</b><span>Today's sky over your Moon sign; monthly and yearly slow-planet transits.</span></li>
-      <li class="lp-soon"><b>Muhurat and Rahu Kaal</b><span>Coming next.</span></li>
+      <li><b>Muhurta and Rahu Kaal</b><span>Sunrise, sunset, Rahu Kaal, Yamaganda, Gulika, Abhijit, Choghadiya and Hora for any place.</span></li>
     </ul>
   </div>
 </section>
@@ -252,7 +306,7 @@
     <details><summary>Does the AI make up the chart?</summary>
       <p>No. The engine calculates every position, house and dasha date first. The language model receives those values and only writes the interpretation. A report that leaves out a required section is repaired or refused, never padded.</p></details>
     <details><summary>What is free?</summary>
-      <p>The Kundli, the planetary table, the live sky and the Panchang are free without an account. With a free account you can save charts and read 3 complete written reports.</p></details>
+      <p>The Kundli, the planetary table, the live sky, the Panchang and the daily timings (Rahu Kaal, Choghadiya, Hora) are free without an account. With a free account you can save charts and read 3 complete written reports.</p></details>
     <details><summary>What happens to my birth details?</summary>
       <p>A Kundli cast on this page is calculated and returned, not stored. If you create an account, your saved charts and reports are kept in your account, visible only to you when signed in.</p></details>
     <details><summary>How does Premium billing work?</summary>

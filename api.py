@@ -544,6 +544,15 @@ def health():
     # a clock check unless hours have passed, and the work runs in a background thread.
     durable.keepalive()
 
+    # Keeps the landing page's live sky computed in the background, so no visitor waits for
+    # the first astropy run after a restart (the free instance restarts several times a day).
+    if engine_ok:
+        try:
+            import public_routes as _public
+            _public.warm_sky()
+        except Exception:
+            logger.exception("sky warm-up could not start")
+
     body = {
         "app": config.APP_NAME,
         "version": config.APP_VERSION,

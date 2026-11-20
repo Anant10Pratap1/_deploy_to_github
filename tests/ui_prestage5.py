@@ -9,6 +9,7 @@ Needs: PostgreSQL binaries, FastAPI + uvicorn, Playwright with Chromium. Prints 
 check and exits non-zero on the first failure. Not part of run_all_tests (it starts a browser).
 """
 import os
+from shutil import which as shutil_which
 import socket
 import sys
 import threading
@@ -123,6 +124,15 @@ def run(page, base, fake, errors):
         ok("lagna, moon nakshatra, tithi and ayanamsa chips are filled",
            all(page.inner_text(f'#sky-chips [data-k="{k}"]').strip() not in ("", "…", "–")
                for k in ("lagna", "moon", "tithi", "ayanamsa")))
+        page.wait_for_selector("#pan-now .lp-now-card", timeout=15000)
+        ok("today's timings: sunrise, Rahu Kaal and Abhijit are filled",
+           all(":" in page.inner_text(f'#pan-grid [data-t="{k}"]') for k in ("sunrise", "rahu_kaal", "abhijit_muhurta")))
+        ok("today's timings: 8 day choghadiyas and 24 horas",
+           page.locator("#chog-day li").count() == 8 and page.locator("#hora-list li").count() == 24)
+        page.click('.lp-rashi-btn[data-sign="Leo"]')
+        page.wait_for_selector("#rashi-out .lp-rashi-card", timeout=10000)
+        ok("rashifal: a visitor picks Simha and sees nine transits",
+           page.locator("#rashi-out tbody tr").count() == 9 and "Simha" in page.inner_text("#rashi-out h3"))
         page.wait_for_selector("#report-grid .lp-report", timeout=10000)
         import catalog as _catalog
         ok("the report library is the server's catalogue", page.locator("#report-grid .lp-report").count() == len(_catalog.REPORTS))
@@ -206,6 +216,25 @@ def run(page, base, fake, errors):
         page.wait_for_selector("#report-out svg", timeout=30000)
         ok("Kundli shows the North and South Indian charts", page.locator("#report-out svg").count() >= 2)
         shot("05-kundli")
+        # ---- Save as PDF: the print stylesheet keeps only this report ----
+        ok("every report has a Save as PDF button", page.locator("#report-out button:has-text('Save as PDF')").count() == 1)
+        import subprocess, tempfile
+        page.evaluate("document.querySelector('#report-out article').classList.add('print-target');"
+                      "document.body.classList.add('is-printing')")
+        page.emulate_media(media="print")
+        pdf_path = os.path.join(tempfile.mkdtemp(), "kundli.pdf")
+        page.pdf(path=pdf_path, format="A4", print_background=True)
+        page.emulate_media(media="screen")
+        page.evaluate("document.querySelector('#report-out article').classList.remove('print-target');"
+                      "document.body.classList.remove('is-printing')")
+        with open(pdf_path, "rb") as fh:
+            head = fh.read(5)
+        text = subprocess.run(["pdftotext", "-layout", pdf_path, "-"], capture_output=True, text=True).stdout \
+            if shutil_which("pdftotext") else ""
+        ok("the PDF is a real PDF with the report and its branding", head == b"%PDF-"
+           and (not text or ("Sanatan Drishti" in text and "Generated" in text)), text[:200])
+        ok("the PDF leaves out the app's menu and buttons",
+           not text or ("Subscription and Payments" not in text and "Save as PDF" not in text), text[:300])
         page.goto(base + "/app#nakshatra")
         page.wait_for_selector("#kundli-ref option", state="attached")
         page.click("form.panel button[type=submit]")
@@ -299,6 +328,15 @@ def run(page, base, fake, errors):
         page.wait_for_selector("#crm-orders table")
         ok("the paid subscription is in the admin orders", "paid" in page.inner_text("#crm-orders"))
         shot("11-admin-crm")
+        page.click('[data-tab="accounts"]')
+        page.wait_for_selector("#crm-users table", timeout=10000)
+        ok("admin Accounts lists the member with Premium and a Suspend button",
+           "member@example.test" in page.inner_text("#crm-users") and page.locator("#crm-users button:has-text('Suspend')").count() >= 1)
+        page.click('[data-tab="business"]')
+        page.wait_for_selector("#crm-business .adm-stats", timeout=10000)
+        biz = page.inner_text("#crm-business").lower()
+        ok("admin Business shows revenue, reports and model cost", "revenue in period" in biz and "estimated cost" in biz and "generated" in biz, biz[:400])
+        shot("12-admin-business")
 
         # ---- phone size ----
         page.set_viewport_size({"width": 390, "height": 844})

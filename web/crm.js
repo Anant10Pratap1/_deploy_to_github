@@ -260,6 +260,88 @@
     }).catch(function (e) { clear(box).appendChild(msg("bad", e.message)); });
   }
 
+  // ---------------- accounts (Stage 5) ----------------
+
+  function loadUsers() {
+    var box = document.getElementById("crm-users");
+    if (!box) { return; }
+    var q = ((document.getElementById("crm-uq") || {}).value || "").trim();
+    clear(box).appendChild(el("p", { cls: "small muted", text: "Loading…" }));
+    call("GET", "/admin/crm/users" + (q ? "?q=" + encodeURIComponent(q) : "")).then(function (d) {
+      clear(box);
+      if (!d.users.length) { box.appendChild(msg("info", q ? "No account matches." : "No accounts yet.")); return; }
+      var t = el("table", { cls: "adm-table" }, [el("tr", null, ["#", "E-mail", "Status", "Joined", "Last seen", "Premium until", "Reports", "Paid (live)", ""].map(function (x) { return el("th", { text: x }); }))]);
+      d.users.forEach(function (u) {
+        var suspended = u.status === "suspended";
+        var btn = el("button", { cls: "btn btn-sm btn-ghost", type: "button", style: suspended ? null : "color:#9b1c1c;border-color:#9b1c1c", text: suspended ? "Reactivate" : "Suspend" });
+        btn.addEventListener("click", function () {
+          var to = suspended ? "active" : "suspended";
+          if (!confirmText((suspended ? "Reactivate " : "Suspend ") + (u.email || ("account #" + u.id)) + "?" +
+            (suspended ? "" : " They are signed out everywhere immediately and cannot sign in until reactivated."))) { return; }
+          btn.disabled = true;
+          call("POST", "/admin/crm/users/" + u.id + "/status", { status: to }).then(loadUsers)
+            .catch(function (e) { btn.disabled = false; alert(e.message); });
+        });
+        t.appendChild(el("tr", suspended ? { style: "opacity:.7" } : null, [
+          el("td", { text: String(u.id) }), el("td", { text: u.email || "—" }),
+          el("td", { text: suspended ? "Suspended" : "Active" }), el("td", { text: when(u.created_at) }),
+          el("td", { text: when(u.last_seen_at) }), el("td", { text: u.premium_until ? when(u.premium_until) : "Free" }),
+          el("td", { text: String(u.reports) }), el("td", { text: "₹" + (u.paid_paise / 100) }), el("td", null, [btn])]));
+      });
+      box.appendChild(el("div", { style: "overflow-x:auto" }, [t]));
+    }).catch(function (e) { clear(box).appendChild(msg("bad", e.message)); });
+  }
+
+  // ---------------- business view (Stage 5) ----------------
+
+  function num(n) { return Number(n || 0).toLocaleString("en-IN"); }
+  function stat(label, value) { return el("div", { cls: "adm-stat" }, [el("span", { text: label }), el("b", { text: String(value) })]); }
+
+  function loadBusiness() {
+    var box = document.getElementById("crm-business"), fails = document.getElementById("crm-failures");
+    if (!box) { return; }
+    var days = (document.getElementById("crm-bdays") || {}).value || "30";
+    clear(box).appendChild(el("p", { cls: "small muted", text: "Loading…" }));
+    call("GET", "/admin/crm/business?days=" + days).then(function (b) {
+      clear(box);
+      var a = b.accounts, r = b.revenue, rep = b.reports, m = b.model;
+      box.appendChild(el("h3", { text: "Customers and revenue" }));
+      box.appendChild(el("div", { cls: "adm-stats" }, [
+        stat("Accounts", num(a.total)), stat("New in period", num(a.new)), stat("Active Premium", num(a.active_subscriptions)),
+        stat("Suspended", num(a.suspended)), stat("Revenue in period (live)", "₹" + num(r.live_paise_period / 100)),
+        stat("Live payments in period", num(r.live_payments_period)), stat("Revenue all time (live)", "₹" + num(r.live_paise_all / 100)),
+        stat("Test payments in period", "₹" + num(r.test_paise_period / 100)), stat("Failed orders in period", num(r.failed_orders_period))]));
+      box.appendChild(el("h3", { text: "Reports" }));
+      box.appendChild(el("div", { cls: "adm-stats" }, [stat("Generated", num(rep.generated)), stat("Failed (refunded)", num(rep.failed)),
+        stat("Failure rate", rep.generated + rep.failed ? Math.round(100 * rep.failed / (rep.generated + rep.failed)) + "%" : "—")]));
+      if (rep.by_type.length) {
+        var t = el("table", { cls: "adm-table" }, [el("tr", null, ["Report", "Generated", "Failed"].map(function (x) { return el("th", { text: x }); }))]);
+        rep.by_type.forEach(function (x) { t.appendChild(el("tr", null, [el("td", { text: x.report_type }), el("td", { text: num(x.generated) }), el("td", { text: num(x.failed) })])); });
+        box.appendChild(el("div", { style: "overflow-x:auto" }, [t]));
+      }
+      box.appendChild(el("h3", { text: "AI model usage and cost" }));
+      box.appendChild(el("div", { cls: "adm-stats" }, [stat("Model-written reports", num(m.calls)),
+        stat("Input tokens", num(m.input_tokens + m.api_key_input_tokens)), stat("Output tokens", num(m.output_tokens + m.api_key_output_tokens)),
+        stat("Business API calls", num(m.api_key_calls)), stat("Estimated cost", "$" + Number(m.estimated_cost_usd).toFixed(2))]));
+      box.appendChild(el("p", { cls: "small muted", text: "Estimate at $" + m.prices.input_usd_per_million + " per million input and $" +
+        m.prices.output_usd_per_million + " per million output tokens (settings SD_MODEL_INPUT_USD_PER_M / SD_MODEL_OUTPUT_USD_PER_M). Token counts are recorded from 21 Nov 2026." }));
+      if (m.by_model.length) {
+        var mt = el("table", { cls: "adm-table" }, [el("tr", null, ["Model", "Reports", "Input tokens", "Output tokens"].map(function (x) { return el("th", { text: x }); }))]);
+        m.by_model.forEach(function (x) { mt.appendChild(el("tr", null, [el("td", { text: x.model }), el("td", { text: num(x.calls) }), el("td", { text: num(x.input_tokens) }), el("td", { text: num(x.output_tokens) })])); });
+        box.appendChild(el("div", { style: "overflow-x:auto" }, [mt]));
+      }
+    }).catch(function (e) { clear(box).appendChild(msg("bad", e.message)); });
+    if (fails) {
+      call("GET", "/admin/crm/failures").then(function (f) {
+        clear(fails);
+        if (!f.failures.length) { fails.appendChild(msg("info", "No failed generations.")); return; }
+        var t = el("table", { cls: "adm-table" }, [el("tr", null, ["When", "Report", "Account"].map(function (x) { return el("th", { text: x }); }))]);
+        f.failures.forEach(function (x) { t.appendChild(el("tr", null, [el("td", { text: when(x.created_at) }), el("td", { text: x.report_type }), el("td", { text: "#" + x.user_id })])); });
+        fails.appendChild(el("div", { style: "overflow-x:auto" }, [t]));
+      }).catch(function (e) { clear(fails).appendChild(msg("bad", e.message)); });
+    }
+  }
+
   function wire() {
     var bind = function (id, ev, fn) { var n = document.getElementById(id); if (n && !n.dataset.wired) { n.dataset.wired = "1"; n.addEventListener(ev, fn); } };
     bind("crm-search", "click", loadLeads);
@@ -267,6 +349,9 @@
     bind("crm-q", "keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); loadLeads(); } });
     bind("crm-csearch", "click", loadClients);
     bind("crm-ostatus", "change", loadOrders);
+    bind("crm-usearch", "click", loadUsers);
+    bind("crm-uq", "keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); loadUsers(); } });
+    bind("crm-bdays", "change", loadBusiness);
     bind("crm-new-client", "submit", function (e) {
       e.preventDefault();
       var name = document.getElementById("crm-new-name").value.trim();
@@ -284,6 +369,8 @@
       loadLeads();
       loadClients();
       loadOrders();
+      loadUsers();
+      loadBusiness();
     }
   };
 }());

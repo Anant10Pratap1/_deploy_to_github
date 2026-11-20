@@ -159,7 +159,69 @@
   var observer = null;                         // {lat, lon} once the visitor shares a location
   function loadSky() {
     var url = "/api/public/sky" + (observer ? "?lat=" + observer.lat + "&lon=" + observer.lon : "");
+    loadPanchang();
     return getJSON(url).then(renderSky).catch(function (e) { skyError(e.message); });
+  }
+
+  // ---------------- today's timings ----------------
+  function t(iso) { return String(iso || "").slice(11, 16); }        // the place's local clock time
+  function span(s) { return s ? t(s.start) + "–" + t(s.end) : "–"; }
+  var NATURE = { best: "good", good: "good", neutral: "", inauspicious: "bad" };
+
+  function nowCard(label, main, sub, warn) {
+    return el("div", { cls: "lp-now-card" + (warn ? " lp-now-warn" : "") },
+      [el("span", { text: label }), el("b", { text: main }), sub ? el("small", { text: sub }) : null]);
+  }
+
+  function renderPanchang(p) {
+    $("pan-place").textContent = p.observer.name;
+    $("pan-day").textContent = p.vara + " (" + p.vara_lord + "), " + p.date + " · " + p.time_zone;
+    ["sunrise", "sunset"].forEach(function (k) {
+      var b = document.querySelector('#pan-grid [data-t="' + k + '"]'); if (b) { b.textContent = t(p[k]); }
+    });
+    ["rahu_kaal", "yamaganda", "gulika_kaal", "abhijit_muhurta", "brahma_muhurta"].forEach(function (k) {
+      var b = document.querySelector('#pan-grid [data-t="' + k + '"]');
+      if (b) { b.textContent = span(p[k]); if (p[k] && p[k].note) { b.title = p[k].note; } }
+    });
+    var now = $("pan-now");
+    clear(now);
+    var c = p.now && p.now.choghadiya, h = p.now && p.now.hora;
+    now.appendChild(nowCard("Choghadiya now", c ? c.name : "–", c ? c.nature + " · until " + t(c.end) : ""));
+    now.appendChild(nowCard("Hora now", h ? h.lord : "–", h ? "until " + t(h.end) : ""));
+    now.appendChild(p.now && p.now.rahu_kaal_now
+      ? nowCard("Rahu Kaal", "Running now", "until " + t(p.rahu_kaal.end), true)
+      : nowCard("Rahu Kaal", span(p.rahu_kaal), "not running now"));
+
+    var wins = $("pan-windows");
+    clear(wins);
+    (p.good_windows || []).forEach(function (w) {
+      wins.appendChild(el("li", null, [t(w.start) + "–" + t(w.end), el("small", { text: w.source })]));
+    });
+    if (!wins.firstChild) { wins.appendChild(el("li", { cls: "lp-muted", text: "No window of 15 minutes or more today." })); }
+
+    function fill(id, rows, label) {
+      var ol = $(id);
+      clear(ol);
+      rows.forEach(function (r) {
+        var running = p.now && ((p.now.choghadiya && p.now.choghadiya.start === r.start && r.name) || (p.now.hora && p.now.hora.start === r.start && r.lord));
+        ol.appendChild(el("li", running ? { cls: "now" } : null, [
+          el("span", { cls: "t", text: t(r.start) + "–" + t(r.end) }),
+          el("span", { cls: NATURE[r.nature] || "", text: label(r) })]));
+      });
+    }
+    fill("chog-day", p.choghadiya.day, function (r) { return r.name; });
+    fill("chog-night", p.choghadiya.night, function (r) { return r.name; });
+    fill("hora-list", p.hora, function (r) { return r.lord; });
+    $("pan-method").textContent = "Sunrise: " + p.method.sunrise + ". " + p.method.day + ". " + p.method.divisions + ".";
+  }
+
+  function loadPanchang() {
+    var url = "/api/public/panchang" + (observer ? "?lat=" + observer.lat + "&lon=" + observer.lon : "");
+    return getJSON(url).then(renderPanchang).catch(function (e) {
+      var now = $("pan-now");
+      clear(now);
+      now.appendChild(el("p", { cls: "lp-muted", text: "Today's timings are unavailable right now. " + e.message }));
+    });
   }
 
   $("sky-more").addEventListener("click", function () {
@@ -185,6 +247,68 @@
 
   loadSky();
   setInterval(function () { if (!document.hidden) { loadSky(); } }, 60000);
+
+  // ---------------- rashifal ----------------
+  var RASHI = ["Mesha", "Vrishabha", "Mithuna", "Karka", "Simha", "Kanya", "Tula", "Vrishchika", "Dhanu", "Makara", "Kumbha", "Meena"];
+  var SIGN_EN = ["Aries", "Taurus", "Gemini", "Cancer", "Leo", "Virgo", "Libra", "Scorpio", "Sagittarius", "Capricorn", "Aquarius", "Pisces"];
+  var rashiData = null, rashiPick = null;
+  function storedRashi() { try { return localStorage.getItem("sd-rashi"); } catch (e) { return null; } }
+  function rememberRashi(s) { try { localStorage.setItem("sd-rashi", s); } catch (e) { /* private mode */ } }
+
+  function renderRashi() {
+    var out = $("rashi-out");
+    if (!out || !rashiData) { return; }
+    clear(out);
+    var s = rashiData.signs.filter(function (x) { return x.moon_sign === rashiPick; })[0];
+    if (!s) { out.appendChild(el("p", { cls: "lp-muted", text: "Choose your Moon sign above." })); return; }
+    Array.prototype.forEach.call(document.querySelectorAll(".lp-rashi-btn"), function (b) {
+      b.setAttribute("aria-pressed", String(b.getAttribute("data-sign") === s.moon_sign));
+    });
+    var rows = s.transits.map(function (r) {
+      var verdict = r.favourable === true ? el("span", { cls: "lp-verdict-good", text: "Supportive" })
+        : r.favourable === false ? el("span", { cls: "lp-verdict-bad", text: "Challenging" })
+          : el("span", { cls: "lp-muted", text: r.house === 8 ? "Chandrashtama" : "Moon (see note)" });
+      return el("tr", null, [el("td", { cls: "lp-graha", text: r.graha + (r.retrograde && r.key !== "rahu" && r.key !== "ketu" ? " (R)" : "") }),
+        el("td", { text: r.rashi }), el("td", { text: String(r.house) }), el("td", { cls: "lp-hide-sm", text: r.theme }), el("td", null, [verdict])]);
+    });
+    out.appendChild(el("div", { cls: "lp-rashi-card" }, [
+      el("h3", { text: s.rashi + " (" + s.moon_sign + ") Moon sign, today" }),
+      el("p", { cls: "lp-muted", text: "The Moon is in your " + s.moon_house + (s.moon_house === 1 ? "st" : s.moon_house === 2 ? "nd" : s.moon_house === 3 ? "rd" : "th") + " house today: " + s.moon_theme + "." }),
+      el("div", { cls: "lp-rashi-sum" }, [
+        el("span", { cls: "lp-pill", text: s.score }),
+        s.chandrashtama ? el("span", { cls: "lp-pill lp-pill-bad", text: "Chandrashtama: traditionally a day for caution" }) : null,
+        s.favourable.length ? el("span", { cls: "lp-pill lp-pill-good", text: "Supportive: " + s.favourable.join(", ") }) : null,
+        s.unfavourable.length ? el("span", { cls: "lp-pill lp-pill-bad", text: "Challenging: " + s.unfavourable.join(", ") }) : null]),
+      el("div", { cls: "lp-table-wrap" }, [el("table", { cls: "lp-table" }, [
+        el("thead", null, [el("tr", null, ["Graha", "Transiting", "House from your Moon", "Area of life", "Classical verdict"].map(function (h, i) {
+          return el("th", { scope: "col", cls: i === 3 ? "lp-hide-sm" : "", text: h }); }))]),
+        el("tbody", null, rows)])]),
+      el("div", { cls: "lp-upsell" }, [
+        el("p", { text: "This reads only your Moon sign. Your full horoscope also weighs your dasha and the yogas in your own chart." }),
+        el("a", { cls: "lp-btn lp-btn-gold lp-btn-sm", href: "/login#signup", text: "Get your personal horoscope" })])
+    ]));
+    $("rashi-method").textContent = rashiData.method;
+  }
+
+  (function buildPicker() {
+    var picker = $("rashi-picker");
+    if (!picker) { return; }
+    SIGN_EN.forEach(function (sign, i) {
+      var b = el("button", { type: "button", cls: "lp-rashi-btn", "data-sign": sign, "aria-pressed": "false" },
+        [el("b", { text: RASHI[i] }), el("small", { text: sign })]);
+      b.addEventListener("click", function () { rashiPick = sign; rememberRashi(sign); renderRashi(); });
+      picker.appendChild(b);
+    });
+    rashiPick = storedRashi();
+    if (SIGN_EN.indexOf(rashiPick) < 0) { rashiPick = null; }
+    getJSON("/api/public/rashifal").then(function (d) {
+      rashiData = d;
+      if (!rashiPick) { $("rashi-out").appendChild(el("p", { cls: "lp-muted", text: "Choose your Moon sign above." })); }
+      renderRashi();
+    }).catch(function (e) {
+      $("rashi-out").appendChild(el("p", { cls: "lp-muted", text: "Today's Rashifal is unavailable right now. " + e.message }));
+    });
+  })();
 
   // ---------------- catalogue and plans ----------------
   function renderCatalog(cat) {

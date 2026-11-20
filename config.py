@@ -150,6 +150,11 @@ if GEMINI_THINKING_LEVEL not in ("", "minimal", "low", "medium", "high"):
 # script can need several times the tokens of English, hence the generous
 # report ceiling. Chat answers are short by design.
 LLM_MAX_OUTPUT_TOKENS = _env_number("LLM_MAX_OUTPUT_TOKENS", 8192, int, 256, 65536)
+# Model prices for the admin's cost estimate, US dollars per million tokens. Defaults are the
+# listed paid-tier rates for gemini-3.6-flash as of Nov 2026; change them when the model or
+# Google's price changes (the estimate is only as good as these two numbers).
+MODEL_INPUT_USD_PER_M = _env_number("SD_MODEL_INPUT_USD_PER_M", 0.75, float, 0.0, 1000.0)
+MODEL_OUTPUT_USD_PER_M = _env_number("SD_MODEL_OUTPUT_USD_PER_M", 3.75, float, 0.0, 1000.0)
 CHAT_MAX_OUTPUT_TOKENS = _env_number("CHAT_MAX_OUTPUT_TOKENS", 1500, int, 64, 16384)
 
 # Wall-clock budget for ONE report across every model and retry. Per-attempt
