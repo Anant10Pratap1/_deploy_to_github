@@ -283,3 +283,28 @@ p { margin: 0 0 1em; }
 .lp-pill-bad { background: #fde8e8; color: var(--bad); }
 .lp-verdict-good { color: var(--ok); font-weight: 650; }
 .lp-verdict-bad { color: var(--bad); font-weight: 650; }
+
+.lp-table.lp-wrap-cells th, .lp-table.lp-wrap-cells td { white-space: normal; }
+@media (max-width: 599px) { .lp-table.lp-wrap-cells { font-size: .86rem; } .lp-table.lp-wrap-cells th, .lp-table.lp-wrap-cells td { padding: 10px 7px; } }
+.lp-retro-mark { text-decoration: none; font-size: .72em; vertical-align: super; color: var(--bad); font-weight: 700; margin-left: 2px; }
+
+/* ---------- Kundli Milan (/kundli-milan) ---------- */
+.lp-milan-grid { display: grid; gap: 24px; margin-top: 18px; }
+.lp-milan-people { display: grid; gap: 0 20px; grid-template-columns: 1fr; }
+@media (min-width: 760px) { .lp-milan-people { grid-template-columns: 1fr 1fr; } }
+.lp-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.lp-fieldset legend { font-family: var(--serif); font-size: 1.15rem; font-weight: 700; color: var(--wine); padding: 0; margin-bottom: 10px; }
+.lp-milan-out { min-width: 0; }
+.lp-milan-score { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.lp-milan-score b { font-family: var(--serif); font-size: 3rem; line-height: 1; color: var(--wine); }
+.lp-milan-score span { font-size: 1.05rem; color: var(--ink-soft); }
+.lp-milan-verdict { font-weight: 650; font-size: 1.1rem; color: var(--wine); margin: 6px 0 12px; }
+.lp-meter { height: 10px; border-radius: 99px; background: var(--ivory-warm); overflow: hidden; margin: 10px 0 14px; }
+.lp-meter i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--gold), var(--gold-bright)); }
+.lp-pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
+.lp-milan-pair { display: grid; gap: 12px; grid-template-columns: 1fr; margin: 0 0 16px; }
+@media (min-width: 600px) { .lp-milan-pair { grid-template-columns: 1fr 1fr; } }
+.lp-milan-pair > div { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font-size: .93rem; }
+.lp-milan-pair h3 { font-size: 1.05rem; margin-bottom: .3em; }
+.lp-milan-pair p { margin: .2em 0; }
+.lp-points { font-family: var(--mono); white-space: nowrap; }

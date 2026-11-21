@@ -203,6 +203,10 @@
       name: fields.name || "Sanatan Drishti",
       description: fields.description || "One complete Vedic astrology report",
       theme: { color: "#4a0f1f" },
+      // Live: UPI Collect (typing a UPI ID) was retired by NPCI on 28 Feb 2026; Razorpay shows a
+      // QR on a computer and the UPI apps on a phone. Test mode keeps the UPI ID box so the
+      // test IDs success@razorpay / failure@razorpay can be used.
+      config: config.mode === "live" ? { display: { hide: [{ method: "upi", flows: ["collect"] }] } } : undefined,
       handler: function (reply) {
         SD.busy(statusEl, "Payment received — confirming it with the bank…");
         var proof = [reply.razorpay_order_id, reply.razorpay_payment_id, reply.razorpay_signature].join(".");
@@ -224,7 +228,8 @@
       var reason = failure && failure.error && failure.error.description;
       button.disabled = false;
       SD.say(statusEl, "err", "The payment did not go through" + (reason ? " (" + reason + ")" : "") +
-        ". Nothing was charged. You can try again.");
+        ". Nothing was charged. You can try again." + (config.mode === "test"
+          ? " Test mode: choose UPI and enter success@razorpay; real UPI apps and IDs do not work in test mode." : ""));
     });
 
     checkout.open();

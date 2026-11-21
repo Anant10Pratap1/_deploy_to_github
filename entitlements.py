@@ -7,7 +7,7 @@ from the database (never from the browser):
 
     the account          verified e-mail? (accounts.account_info)
     the subscription     an active paid plan? (sd_subscription_status)
-    the usage counters   free reports (3 per account), Kundli and matchmaking for life (sd_feature_counts)
+    the usage counters   free reports (5 per account), Kundli and matchmaking for life (sd_feature_counts)
 
 and evaluates the catalog (catalog.REPORTS) against them in a loop.
 
@@ -71,6 +71,12 @@ class State:
     counts: Dict[str, int]
     day: str
 
+
+
+def _words(n: int) -> str:
+    """5 -> "five" (customer-facing counts up to twelve read as words)."""
+    names = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
+    return names[n] if 0 <= n < len(names) else str(n)
 
 def today(now: Optional[datetime] = None) -> str:
     return (now or datetime.now(timezone.utc)).astimezone(DAY_ZONE).strftime("%Y-%m-%d")
@@ -173,7 +179,13 @@ def summary(state: State) -> Dict[str, Any]:
                         "remaining": max(0, catalog.FREE_MATCHMAKING_LIMIT - state.counts.get("matchmaking", 0)),
                         "period": "account"},
         "free_report_ids": [r.id for r in catalog.REPORTS if r.access == "free"],
+        "ai_chat": _ai_allowance(state),
     }
+
+
+def _ai_allowance(state: State) -> Dict[str, Any]:
+    import astrologer                    # imported here: astrologer builds on this module
+    return astrologer.allowance(state)
 
 
 _MESSAGES = {
@@ -190,8 +202,8 @@ def _limit_message(report: catalog.Report) -> str:
         return "Your free matchmaking limit is over. Upgrade your plan to continue."
     if report.counter == "free_report":
         if catalog.FREE_REPORT_PERIOD == "life":
-            return (f"You have used your {catalog.FREE_REPORT_ALLOWANCE} free reports. Upgrade to Premium "
-                    "for the full report library. Your Kundli, Panchang and charts stay free.")
+            return (f"You have exhausted your {_words(catalog.FREE_REPORT_ALLOWANCE)} free report trials. "
+                    "Upgrade your plan to continue generating reports.")
         return ("You have used today's free reports. They renew tomorrow, or upgrade to Premium "
                 "for unlimited reports.")
     return "You have reached today's limit. Please try again tomorrow."
@@ -320,4 +332,6 @@ def history(state: State, limit: int = 50) -> List[Dict[str, Any]]:
     except durable.DurableError as error:
         logger.error("report history could not be read: %s", error)
         raise StoreUnavailable("store") from None
-    return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+    # AI Astrologer answers share the ledger (their own counters) but are not reports.
+    return ([r for r in rows if isinstance(r, dict) and r.get("report_type") != "ai_astrologer"]
+            if isinstance(rows, list) else [])

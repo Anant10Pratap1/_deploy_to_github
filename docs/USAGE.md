@@ -11,7 +11,7 @@ reading, Kundli, horoscope or chat: the server answers 401 with `X-SD-Reason: lo
 
 | Who | What they get |
 |---|---|
-| Signed in (verified e-mail), no payment | Their **Kundli** (`/api/chart`, cut to `plans.GUEST_CHART_KEYS`), **today's and this month's horoscope** (`SD_MEMBER_HOROSCOPES_PER_DAY`, default 10), and **`SD_FREE_REPORTS` free readings (default 3)** each showing only the three free sections. The other sections are **never written**, so they are not in the response to find |
+| Signed in (verified e-mail), no payment | Their **Kundli** (`/api/chart`, cut to `plans.GUEST_CHART_KEYS`), **today's and this month's horoscope** (`SD_MEMBER_HOROSCOPES_PER_DAY`, default 10), and **`SD_FREE_REPORTS` free readings (default 5)** each showing only the three free sections. The other sections are **never written**, so they are not in the response to find |
 | Signed in, holds a paid pass | The paid unlock: complete reading (one per payment), full chart data, compatibility matching, yearly horoscope, chat |
 | Not signed in | Nothing free; asked to sign in. A payment cannot be started either (`/api/pay/order` needs a session) |
 | Business API key / same-machine development | Unchanged |
@@ -41,7 +41,7 @@ blur is presentation only - there is no locked content in the response.
 
 ## Settings
 
-`SD_FREE_REPORTS` (3), `SD_MEMBER_HOROSCOPES_PER_DAY` (10), `SD_GUEST_REPORTS` / `SD_GUEST_IP_DAILY` (left from Loop 4, unused while accounts are on), `SD_USAGE_HOLD_SECONDS` (900). Values outside
+`SD_FREE_REPORTS` (5), `SD_FREE_AI_RESPONSES` (10, AI Astrologer answers per account), `SD_PREMIUM_AI_PER_DAY` (50, Premium AI answers a day), `SD_MEMBER_HOROSCOPES_PER_DAY` (10), `SD_GUEST_REPORTS` / `SD_GUEST_IP_DAILY` (left from Loop 4, unused while accounts are on), `SD_USAGE_HOLD_SECONDS` (900). Values outside
 their allowed range fall back to the default.
 
 ## Account page

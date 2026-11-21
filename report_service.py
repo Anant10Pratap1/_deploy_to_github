@@ -227,7 +227,7 @@ def _guest_notice(plan: plans.Plan, locked: List[str]) -> str:
     lines += [
         "",
         "**Create a free account** (a code sent to your e-mail, no password) to read every "
-        "section and get three free readings.",
+        "section and get five free readings.",
         "",
         "[Create a free account](/login)",
     ]

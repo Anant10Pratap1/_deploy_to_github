@@ -398,25 +398,35 @@ def check(result):
 
 
 class Entitlements(Db):
-    def test_three_free_reports_per_account_then_no_more(self):
-        # Decision of 20 Nov 2026: 3 complete free reports per account, not per day.
-        self.assertEqual((catalog.FREE_REPORT_ALLOWANCE, catalog.FREE_REPORT_PERIOD), (3, "life"))
+    def test_five_free_reports_per_account_then_no_more(self):
+        # 20 Nov 2026: complete free reports per account, not per day; 21 Nov 2026: five of them.
+        self.assertEqual((catalog.FREE_REPORT_ALLOWANCE, catalog.FREE_REPORT_PERIOD), (5, "life"))
         user = self.account()
-        for rid in ("horoscope", "strength", "daily_details"):
+        for rid in ("horoscope", "strength", "daily_details", "horoscope", "strength"):
             self.gen(user, rid)
+            left = entitlements.summary(self.state(user))["free_reports"]["remaining"]
+        self.assertEqual(left, 0)
         with self.assertRaises(entitlements.AccessDenied) as caught:
-            self.gen(user, "strength")
+            self.gen(user, "daily_details")
         self.assertEqual(caught.exception.reason, "limit_reached")
-        self.assertIn("your 3 free reports", caught.exception.public)
-        self.assertIn("stay free", caught.exception.public)
-        # Stored as lifetime spends, so a new day does not renew them.
+        self.assertEqual(caught.exception.public, "You have exhausted your five free report trials. "
+                                                  "Upgrade your plan to continue generating reports.")
+        # Stored as lifetime spends, so a new day (or signing out and in) does not renew them.
         self.assertEqual(self.pg.sql("select distinct period from sd_feature_ledger "
                                      "where counter = 'free_report';"), "life")
         summ = entitlements.summary(self.state(user))["free_reports"]
-        self.assertEqual((summ["used"], summ["limit"], summ["remaining"], summ["period"]), (3, 3, 0, "account"))
+        self.assertEqual((summ["used"], summ["limit"], summ["remaining"], summ["period"]), (5, 5, 0, "account"))
         # The calculation-backed previews and the separate Kundli counter are untouched.
         self.gen(user, "kundli")
         self.assertTrue(entitlements.decide(catalog.get("nakshatra"), self.state(user))["allowed"])
+
+    def test_a_failed_report_does_not_use_a_free_report(self):
+        user = self.account()
+        with self.assertRaises(RuntimeError):
+            self.gen(user, "strength", producer=fake(fail="raise"))
+        with self.assertRaises(entitlements.GenerationFailed):
+            self.gen(user, "strength", producer=fake(fail="invalid"))
+        self.assertEqual(entitlements.summary(self.state(user))["free_reports"]["remaining"], 5)
 
     def test_a_daily_allowance_can_be_switched_back_by_setting(self):
         import importlib
@@ -618,6 +628,60 @@ class Payments(Db):
         order = self.order(user)["order_id"]
         self.assertEqual(subscriptions.status(int(user["user_id"]), order)["status"], "created")
 
+    def test_an_attempt_in_progress_is_pending_and_unlocks_nothing(self):
+        user = self.account()
+        order = self.order(user)["order_id"]
+        self.fake.pay(order, status="created")                  # UPI request sent, not yet approved
+        self.assertEqual(subscriptions.status(int(user["user_id"]), order)["status"], "pending")
+        self.assertFalse(subscriptions.subscription_status(int(user["user_id"]))["active"])
+
+    def test_an_authorized_payment_is_captured_then_activates_once(self):
+        user = self.account()
+        order = self.order(user)["order_id"]
+        payment = self.fake.pay(order, status="authorized")    # manual-capture account
+        out = subscriptions.verify_checkout(int(user["user_id"]), order, payment, TP.sign(order, payment))
+        self.assertEqual(out["status"], "paid")
+        captures = [r for r in self.fake.requests if r[0] == "POST" and r[1].endswith("/capture")]
+        self.assertEqual(len(captures), 1)
+        self.assertEqual(captures[0][3], {"amount": catalog.subscription_plan("premium_month").amount_paise,
+                                          "currency": "INR"})
+        subscriptions.status(int(user["user_id"]), order)      # a refresh: no second capture, no second plan
+        self.assertEqual(len([r for r in self.fake.requests if r[1].endswith("/capture")]), 1)
+        self.assertEqual(self.pg.sql("select count(*) from sd_subscriptions;"), "1")
+
+    def test_an_authorized_payment_of_the_wrong_amount_is_not_captured(self):
+        user = self.account()
+        order = self.order(user)["order_id"]
+        self.fake.pay(order, status="authorized", amount=100)
+        self.assertNotEqual(subscriptions.status(int(user["user_id"]), order)["status"], "paid")
+        self.assertFalse([r for r in self.fake.requests if r[1].endswith("/capture")])
+        self.assertFalse(subscriptions.subscription_status(int(user["user_id"]))["active"])
+
+    def test_a_retry_after_a_failure_on_the_same_order_activates(self):
+        # Razorpay's window lets the customer try again on the same order after a failure
+        # (failure@razorpay, then success@razorpay).
+        user = self.account()
+        order = self.order(user)["order_id"]
+        self.fake.pay(order, status="failed")
+        self.assertEqual(subscriptions.status(int(user["user_id"]), order)["status"], "failed")
+        payment = self.fake.pay(order)
+        out = subscriptions.verify_checkout(int(user["user_id"]), order, payment, TP.sign(order, payment))
+        self.assertEqual(out["status"], "paid")
+        self.assertEqual(self.pg.sql("select count(*) from sd_subscriptions;"), "1")
+
+    def test_a_new_order_after_a_failure_makes_one_subscription(self):
+        user = self.account()
+        first = self.order(user)["order_id"]
+        self.fake.pay(first, status="failed")
+        subscriptions.status(int(user["user_id"]), first)
+        second = self.order(user)["order_id"]
+        payment = self.fake.pay(second)
+        subscriptions.verify_checkout(int(user["user_id"]), second, payment, TP.sign(second, payment))
+        subscriptions.status(int(user["user_id"]), first)       # the old failed order stays failed
+        self.assertEqual(self.pg.sql("select count(*) from sd_subscriptions;"), "1")
+        statuses = sorted(h["status"] for h in subscriptions.history(int(user["user_id"])))
+        self.assertEqual(statuses, ["failed", "paid"])
+
     def test_a_repeated_callback_or_refresh_activates_once(self):
         user = self.account()
         order = self.order(user)["order_id"]
@@ -771,6 +835,119 @@ class Payments(Db):
             "select round(extract(epoch from (ends_at - starts_at)) / 86400) from sd_subscriptions;"), "30")
 
 
+
+class AIAstrologer(Db):
+    """Ten free AI Astrologer answers per account, a separate counter from the reports."""
+
+    def ask(self, user, answer=None, **kw):
+        import astrologer
+        return astrologer.ask(self.state(user), "When is a good time for a career change?", [], "en",
+                              answer=answer or (lambda *a: {"text": "Saturn is transiting your tenth house.",
+                                                            "model": "test-model",
+                                                            "usage": {"input_tokens": 900, "output_tokens": 120}}),
+                              **kw)
+
+    def test_ten_free_answers_then_the_eleventh_needs_a_plan(self):
+        import astrologer
+        self.assertEqual(astrologer.FREE_AI_RESPONSES, 10)
+        user = self.account()
+        for n in range(1, 11):
+            out = self.ask(user)
+            self.assertEqual(out["allowance"]["remaining"], 10 - n)
+        with self.assertRaises(entitlements.AccessDenied) as caught:
+            self.ask(user)
+        self.assertEqual(caught.exception.reason, "limit_reached")
+        self.assertEqual(caught.exception.public, "You have used all 10 free AI Astrologer responses. "
+                                                  "Upgrade your plan to continue your conversation.")
+        # Persistent: a fresh read of the account (a new sign-in) still sees ten used.
+        accounts.reset_memory()
+        self.assertEqual(entitlements.summary(self.state(user))["ai_chat"],
+                         {"premium": False, "used": 10, "limit": 10, "remaining": 0, "period": "life"})
+
+    def test_a_failed_or_empty_answer_uses_no_credit(self):
+        import astrologer
+        user = self.account()
+
+        def boom(*a):
+            raise TimeoutError("model timed out")
+        with self.assertRaises(astrologer.AnswerFailed) as caught:
+            self.ask(user, answer=boom)
+        self.assertIn("Nothing was used", caught.exception.public)
+        with self.assertRaises(astrologer.AnswerFailed):
+            self.ask(user, answer=lambda *a: {"text": "   "})
+        self.assertEqual(entitlements.summary(self.state(user))["ai_chat"]["used"], 0)
+        self.assertEqual(self.pg.sql("select count(*) from sd_feature_ledger where counter = 'ai_chat' "
+                                     "and state = 'refunded';"), "2")
+
+    def test_parallel_requests_cannot_pass_the_limit(self):
+        import threading
+        import time as _t
+        user = self.account()
+        for _ in range(8):
+            self.ask(user)                                    # two left
+        results = []
+
+        def slow(*a):
+            _t.sleep(0.3)
+            return {"text": "An answer."}
+
+        def one():
+            try:
+                self.ask(user, answer=slow)
+                results.append("ok")
+            except entitlements.AccessDenied as denied:
+                results.append(denied.reason)
+        threads = [threading.Thread(target=one) for _ in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(results.count("ok"), 2, results)
+        self.assertEqual(results.count("limit_reached"), 4, results)
+        self.assertEqual(self.pg.sql("select count(*) from sd_feature_ledger where counter = 'ai_chat' "
+                                     "and state = 'consumed';"), "10")
+
+    def test_ai_credits_and_report_credits_are_separate(self):
+        user = self.account()
+        for _ in range(3):
+            self.ask(user)
+        self.gen(user, "strength")
+        s = entitlements.summary(self.state(user))
+        self.assertEqual((s["ai_chat"]["used"], s["free_reports"]["used"]), (3, 1))
+        # AI answers are not listed as reports.
+        self.assertEqual([r["report_type"] for r in entitlements.history(self.state(user))], ["strength"])
+
+    def test_nothing_the_member_writes_is_stored(self):
+        user = self.account()
+        self.ask(user)
+        row = self.pg.sql("select input::text || '|' || result::text || '|' || (summary->>'model') "
+                          "|| '|' || (summary->>'input_tokens') from sd_feature_ledger where counter = 'ai_chat';")
+        self.assertEqual(row, "{}|{}|test-model|900")
+        self.assertNotIn("career", self.pg.sql("select coalesce(string_agg(input::text || result::text || "
+                                               "coalesce(label, ''), ''), '') from sd_feature_ledger;"))
+
+    def test_premium_uses_its_own_daily_allowance(self):
+        import astrologer
+        user = self.account()
+        for _ in range(10):
+            self.ask(user)
+        order = subscriptions.create_order(int(user["user_id"]), "premium_month")["order_id"]
+        payment = self.fake.pay(order)
+        subscriptions.verify_checkout(int(user["user_id"]), order, payment, TP.sign(order, payment))
+        out = self.ask(user)                                  # the free ten are used; Premium carries on
+        self.assertEqual(out["allowance"],
+                         {"premium": True, "used": 1, "limit": astrologer.PREMIUM_AI_PER_DAY,
+                          "remaining": astrologer.PREMIUM_AI_PER_DAY - 1, "period": "day"})
+
+    def test_an_unverified_account_is_asked_to_confirm_first(self):
+        user = self.account()
+        state = self.state(user)
+        state.verified = False
+        import astrologer
+        with self.assertRaises(entitlements.AccessDenied) as caught:
+            astrologer.ask(state, "hello", [], "en", answer=lambda *a: {"text": "x"})
+        self.assertEqual(caught.exception.reason, "email_unverified")
+
 class Crm(Db):
     def lead(self, name="Client Contact", company="Astro Portal Pvt Ltd"):
         self.pg.sql("insert into sd_enquiries (name, email, company, request_type, message, status, created_at) "
@@ -859,6 +1036,53 @@ class Routes(Db):
         evil = self.client.post("/api/reports/generate", json={"report_id": "strength", "input": BIRTH},
                                 headers={"Origin": "https://evil.example"})
         self.assertEqual(evil.status_code, 403)
+
+    def test_ai_astrologer_route_counts_and_refuses_the_eleventh(self):
+        import astrologer
+        saved = astrologer._agent_answer
+        astrologer._agent_answer = lambda message, history, language, birth: {
+            "text": "Jupiter favours study this year." + (" [birth]" if birth else ""), "model": "m", "usage": {}}
+        try:
+            self.assertEqual(self.client.post("/api/astrologer/ask", json={"message": "hi"}).status_code, 401)
+            self.signup()
+            self.assertEqual(self.client.get("/api/astrologer/allowance").json()["allowance"]["remaining"], 10)
+            kundli = self.generate("kundli").json()
+            first = self.client.post("/api/astrologer/ask", json={"message": "My career?", "kundli_ref": kundli["ref"],
+                                                                 "history": [{"role": "assistant", "content": "Namaste"}]})
+            self.assertEqual(first.status_code, 200, first.text)
+            self.assertTrue(first.json()["reply"].endswith("[birth]"))            # the saved Kundli was used
+            self.assertEqual(first.json()["allowance"]["remaining"], 9)
+            for _ in range(9):
+                self.client.post("/api/astrologer/ask", json={"message": "More?"})
+            eleventh = self.client.post("/api/astrologer/ask", json={"message": "And now?"})
+            self.assertEqual((eleventh.status_code, eleventh.headers["x-sd-reason"]), (402, "limit_reached"))
+            self.assertEqual(eleventh.json()["allowance"]["remaining"], 0)
+            self.assertIn("all 10 free AI Astrologer responses", eleventh.json()["detail"])
+            # Signing out and in does not reset it.
+            self.client.post("/api/auth/logout", json={})
+            self.client.post("/api/auth/login", json={"email": "member@example.test", "password": PASSWORD})
+            self.assertEqual(self.client.get("/api/app/state").json()["summary"]["ai_chat"]["remaining"], 0)
+            # The reports' own free allowance is untouched by the AI answers.
+            self.assertEqual(self.client.get("/api/app/state").json()["summary"]["free_reports"]["used"], 0)
+            self.assertEqual(self.client.post("/api/astrologer/ask", json={"message": "x", "language": "zz"}).status_code, 422)
+        finally:
+            astrologer._agent_answer = saved
+
+    def test_ai_astrologer_failure_returns_503_and_spends_nothing(self):
+        import astrologer
+        saved = astrologer._agent_answer
+
+        def busy(*a):
+            raise RuntimeError("provider down")
+        astrologer._agent_answer = busy
+        try:
+            self.signup()
+            reply = self.client.post("/api/astrologer/ask", json={"message": "hello"})
+            self.assertEqual(reply.status_code, 503)
+            self.assertIn("Nothing was used", reply.json()["detail"])
+            self.assertEqual(self.client.get("/api/astrologer/allowance").json()["allowance"]["used"], 0)
+        finally:
+            astrologer._agent_answer = saved
 
     def test_free_report_generates_is_saved_and_reopens(self):
         self.signup()

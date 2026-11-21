@@ -8,7 +8,8 @@
   var SVG = "http://www.w3.org/2000/svg";
   var GLYPH = { sun: "Su", moon: "Mo", mars: "Ma", mercury: "Me", jupiter: "Ju", venus: "Ve", saturn: "Sa", rahu: "Ra", ketu: "Ke" };
   var SIGN_SHORT = ["Mesha", "Vrishabha", "Mithuna", "Karka", "Simha", "Kanya", "Tula", "Vrishchika", "Dhanu", "Makara", "Kumbha", "Meena"];
-  var VISIBLE_ROWS = 5;                       // the rest behind "Show all nine grahas"
+  var VISIBLE_ROWS = 5;
+  var FREE_REPORTS = 5;                       // replaced by the server's number once the catalogue loads                       // the rest behind "Show all nine grahas"
 
   function $(id) { return document.getElementById(id); }
   function el(tag, attrs, kids) {
@@ -269,7 +270,7 @@
         : r.favourable === false ? el("span", { cls: "lp-verdict-bad", text: "Challenging" })
           : el("span", { cls: "lp-muted", text: r.house === 8 ? "Chandrashtama" : "Moon (see note)" });
       return el("tr", null, [el("td", { cls: "lp-graha", text: r.graha + (r.retrograde && r.key !== "rahu" && r.key !== "ketu" ? " (R)" : "") }),
-        el("td", { text: r.rashi }), el("td", { text: String(r.house) }), el("td", { cls: "lp-hide-sm", text: r.theme }), el("td", null, [verdict])]);
+        el("td", { text: r.rashi }), el("td", { text: String(r.house) }), el("td", null, [verdict]), el("td", { cls: "lp-hide-sm", text: r.theme })]);
     });
     out.appendChild(el("div", { cls: "lp-rashi-card" }, [
       el("h3", { text: s.rashi + " (" + s.moon_sign + ") Moon sign, today" }),
@@ -279,10 +280,12 @@
         s.chandrashtama ? el("span", { cls: "lp-pill lp-pill-bad", text: "Chandrashtama: traditionally a day for caution" }) : null,
         s.favourable.length ? el("span", { cls: "lp-pill lp-pill-good", text: "Supportive: " + s.favourable.join(", ") }) : null,
         s.unfavourable.length ? el("span", { cls: "lp-pill lp-pill-bad", text: "Challenging: " + s.unfavourable.join(", ") }) : null]),
-      el("div", { cls: "lp-table-wrap" }, [el("table", { cls: "lp-table" }, [
-        el("thead", null, [el("tr", null, ["Graha", "Transiting", "House from your Moon", "Area of life", "Classical verdict"].map(function (h, i) {
-          return el("th", { scope: "col", cls: i === 3 ? "lp-hide-sm" : "", text: h }); }))]),
+      el("div", { cls: "lp-table-wrap" }, [el("table", { cls: "lp-table lp-wrap-cells" }, [
+        el("thead", null, [el("tr", null, ["Graha", "Transiting", "House", "Verdict", "Area of life"].map(function (h, i) {
+          return el("th", { scope: "col", cls: i === 4 ? "lp-hide-sm" : "", text: h }); }))]),
         el("tbody", null, rows)])]),
+      el("p", { style: "margin-top:12px" }, [el("a", { href: "/rashifal/" + RASHI[SIGN_EN.indexOf(s.moon_sign)].toLowerCase() + "-" + s.moon_sign.toLowerCase(),
+        text: "Read today's full " + s.rashi + " Rashifal page →" })]),
       el("div", { cls: "lp-upsell" }, [
         el("p", { text: "This reads only your Moon sign. Your full horoscope also weighs your dasha and the yogas in your own chart." }),
         el("a", { cls: "lp-btn lp-btn-gold lp-btn-sm", href: "/login#signup", text: "Get your personal horoscope" })])
@@ -326,6 +329,7 @@
       ]));
     });
     var f = cat.free || {};
+    if (f.reports) { FREE_REPORTS = f.reports; }
     [["reports", f.reports], ["kundli", f.kundli], ["matchmaking", f.matchmaking], ["details", f.visible_details]].forEach(function (kv) {
       if (kv[1] === undefined) { return; }
       Array.prototype.forEach.call(document.querySelectorAll('[data-free="' + kv[0] + '"]'), function (n) { n.textContent = String(kv[1]); });
@@ -384,7 +388,7 @@
       el("div", { cls: "lp-result-grid" }, [chartBox, el("div", null, [kv].concat(warnings))]),
       el("div", { style: "margin-top:16px" }, [table]),
       el("div", { cls: "lp-upsell" }, [
-        el("p", { text: "Save this chart and read 3 complete reports free: your dasha timeline, yogas and a written reading built on these exact numbers." }),
+        el("p", { text: "Save this chart and read " + FREE_REPORTS + " complete reports free: your dasha timeline, yogas and a written reading built on these exact numbers." }),
         el("a", { cls: "lp-btn lp-btn-gold lp-btn-sm", href: "/login#signup", text: "Create free account" })])
     ]));
     out.scrollIntoView({ behavior: "smooth", block: "start" });

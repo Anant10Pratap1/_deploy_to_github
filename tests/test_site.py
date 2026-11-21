@@ -121,7 +121,11 @@ class ServedPages(unittest.TestCase):
                 self.assertEqual(len(re.findall(r"<h1\b", text)), 1)
 
     def test_local_links_point_at_served_pages(self):
-        served = set(_served_pages()) | {"", "home"}
+        import rashifal
+        # Pages served by routes rather than files: the Rashifal index and its 12 pages (public_routes).
+        served = set(_served_pages()) | {"", "home", "rashifal"} | {f"rashifal/{s}" for s in rashifal.SLUGS} \
+            | {"hi/rashifal"} | {f"hi/rashifal/{s}" for s in rashifal.SLUGS} \
+            | {"kundli-milan", "hi/kundli-milan"}
         for name in _served_pages():
             text = (WEB / f"{name}.html").read_text(encoding="utf-8")
             for href in re.findall(r'<a [^>]*href="(/[^"#?]*)', text):

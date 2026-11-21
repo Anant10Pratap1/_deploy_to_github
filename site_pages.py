@@ -748,7 +748,7 @@ REPORT_SCRIPTS = """
     if (access.kind === "guest") {
       box.appendChild(document.createTextNode(
         "This is your free preview. Create a free account to read every section " +
-        "and get three free readings. "));
+        "and get five free readings. "));
       var link = document.createElement("a");
       link.href = "/login";
       link.textContent = "Create a free account";

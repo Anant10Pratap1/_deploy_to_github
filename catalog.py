@@ -44,10 +44,10 @@ def _int(name: str, default: int, low: int, high: int) -> int:
 
 
 # The limits: free reports, Kundli and matchmaking per account, and the details of a preview a
-# free account sees. Free reports (decision of 20 Nov 2026, "hybrid A+C"): 3 complete reports per
+# free account sees. Free reports (decision of 20 Nov 2026, "hybrid A+C"; 5 from 21 Nov 2026): 5 complete reports per
 # account in total, not per day - the calculation tools stay free, the written reports are a taste.
 # SD_FREE_REPORT_PERIOD=day brings back a daily allowance (SD_FREE_REPORTS a day) without a deploy.
-FREE_REPORT_ALLOWANCE = _int("SD_FREE_REPORTS", 3, 1, 100)
+FREE_REPORT_ALLOWANCE = _int("SD_FREE_REPORTS", 5, 1, 100)
 FREE_REPORT_PERIOD = "day" if os.getenv("SD_FREE_REPORT_PERIOD", "").strip().lower() == "day" else "life"
 FREE_REPORTS_PER_DAY = FREE_REPORT_ALLOWANCE      # older name, kept for callers and tests
 FREE_KUNDLI_LIMIT = _int("SD_FREE_KUNDLI_LIMIT", 5, 0, 100)
@@ -170,6 +170,7 @@ NAVIGATION: List[Dict[str, str]] = [
     {"id": "nakshatra", "label": "Nakshatra Analysis", "icon": "✶", "page": "report", "report": "nakshatra"},
     {"id": "yoga", "label": "Yoga Analysis", "icon": "☸", "page": "report", "report": "yoga"},
     {"id": "matchmaking", "label": "Matchmaking", "icon": "⚭", "page": "report", "report": "matchmaking"},
+    {"id": "astrologer", "label": "AI Astrologer", "icon": "✦", "page": "astrologer"},
     {"id": "all_reports", "label": "All Reports", "icon": "▤", "page": "all_reports"},
     {"id": "my_reports", "label": "My Reports", "icon": "☰", "page": "my_reports"},
     {"id": "subscription", "label": "Subscription and Payments", "icon": "₹", "page": "subscription"},

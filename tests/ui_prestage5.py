@@ -161,6 +161,43 @@ def run(page, base, fake, errors):
         page.set_viewport_size({"width": 1280, "height": 900})
         ok("no JavaScript errors on the landing page", not errors, "; ".join(errors[:3]))
 
+        # ---- Kundli Milan: free 36-guna matching, English and Hindi ----
+        def fill_match(page):
+            for p_, d, t, pl in (("b", "1990-05-15", "10:00", "Delhi, India"), ("g", "1992-08-20", "06:30", "Lucknow, India")):
+                page.fill(f"#{p_}-date", d)
+                page.fill(f"#{p_}-time", t)
+                page.fill(f"#{p_}-place", pl)
+        page.goto(base + "/kundli-milan")
+        page.click("#m-submit")
+        ok("milan: an empty form asks for both births", page.locator("#m-error").is_visible())
+        fill_match(page)
+        page.click("#m-submit")
+        page.wait_for_selector("#milan-out .lp-milan-score", timeout=20000)
+        out = page.inner_text("#milan-out")
+        score = page.inner_text("#milan-out .lp-milan-score b")
+        ok("milan: a visitor matches two charts without an account",
+           page.locator("#milan-out tbody tr").count() == 8 and "of 36" in out, out[:120])
+        api_total = page.evaluate("""() => fetch('/api/public/guna-milan', {method: 'POST',
+            headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
+            boy: {name: '', date_of_birth: '1990-05-15', birth_time: '10:00', birth_place: 'Delhi, India'},
+            girl: {name: '', date_of_birth: '1992-08-20', birth_time: '06:30', birth_place: 'Lucknow, India'}})})
+            .then(r => r.json()).then(j => j.total_points)""")
+        ok("milan: the score shown is the engine's", float(score) == float(api_total), f"{score} vs {api_total}")
+        ok("milan: doshas and Mangal dosha are reported", "Nadi" in out and "Mangal dosha" in out)
+        shot("00c-milan")
+        page.goto(base + "/hi/kundli-milan")
+        fill_match(page)
+        page.click("#m-submit")
+        page.wait_for_selector("#milan-out .lp-milan-score", timeout=20000)
+        out = page.inner_text("#milan-out")
+        ok("milan (Hindi): the result is in Hindi", "में से 36 गुण" in out and "नाड़ी" in out and "Varna" not in out, out[:120])
+        page.set_viewport_size({"width": 375, "height": 800})
+        ok("milan: no sideways scrolling on a phone",
+           page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"))
+        shot("00d-milan-hi-phone")
+        page.set_viewport_size({"width": 1280, "height": 900})
+        ok("no JavaScript errors on the Kundli Milan pages", not errors, "; ".join(errors[:3]))
+
         # ---- sign-in lives at /login ----
         page.goto(base + "/login")
         ok("/login shows the login page", page.locator("#form-in").is_visible())
@@ -251,9 +288,50 @@ def run(page, base, fake, errors):
         page.wait_for_selector("#view article")
         ok("a saved report reopens after a refresh", "Strength Analysis" in page.inner_text("#view article"))
 
+        # ---- AI Astrologer: ten free answers, then the upgrade card ----
+        import astrologer as _ast
+
+        def _answer(message, history, language, birth):
+            time.sleep(0.6)
+            return {"text": "**Saturn** is transiting your tenth house.\n- Career: steady effort pays.\n- Timing: after the "
+                            "next new Moon." + (" (from your saved chart)" if birth else ""), "model": "ui-test", "usage": {}}
+        _ast._agent_answer = _answer
+        page.goto(base + "/app#astrologer")
+        page.wait_for_selector(".ast-title")
+        ok("AI Astrologer page shows its branding", page.inner_text(".ast-title").strip().lower() == "ai astrologer")
+        page.wait_for_selector(".ast-credits b:text-is('10')", timeout=10000)
+        ok("AI Astrologer shows 10 free answers left", "10 free answers left" in page.inner_text(".ast-credits").replace("of 10 ", "10 "))
+        page.wait_for_selector("#ast-kundli option:nth-child(2)", state="attached", timeout=10000)
+        page.locator(".ast-chip").first.click()
+        page.wait_for_selector(".ast-row-typing", timeout=5000)
+        ok("a typing indicator shows while the answer is written", page.locator(".ast-typing").count() == 1)
+        page.wait_for_selector(".ast-row-ai:not(.ast-row-typing) strong", timeout=15000)
+        last = page.locator(".ast-bubble-ai").last.inner_text()
+        ok("the answer appears, formatted, using the saved chart",
+           "Saturn" in last and page.locator(".ast-bubble-ai").last.locator("li").count() == 2 and "saved chart" in last, last[:80])
+        ok("one answer used: 9 left", page.inner_text(".ast-credits b").strip() == "9")
+        shot("06b-astrologer")
+        page.evaluate("""async () => { for (let i = 0; i < 9; i++) { await fetch('/api/astrologer/ask', {method: 'POST',
+            credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({message: 'more'})}); } }""")
+        page.reload()
+        page.wait_for_selector(".ast-upgrade", timeout=10000)
+        ok("after ten answers the upgrade option replaces the input",
+           page.locator(".ast-composer").count() == 0 and "Upgrade plan" in page.inner_text(".ast-upgrade")
+           and "all 10 free AI Astrologer responses" in page.inner_text(".ast-upgrade"))
+        page.set_viewport_size({"width": 375, "height": 800})
+        page.reload()
+        page.wait_for_selector(".ast-upgrade", timeout=10000)
+        time.sleep(0.6)
+        ok("AI Astrologer: no sideways scrolling on a phone",
+           page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"))
+        shot("06c-astrologer-phone")
+        page.set_viewport_size({"width": 1280, "height": 900})
+
         # ---- Subscription: UPI QR, pay at "Razorpay", the page notices ----
         page.goto(base + "/app#subscription")
         page.wait_for_selector(".plan")
+        ok("test mode explains Razorpay's test UPI IDs",
+           "success@razorpay" in page.inner_text("#view") and "failure@razorpay" in page.inner_text("#view"))
         ok("plans show the server's price", "₹" in page.inner_text(".plan"))
         page.click("text=Pay by UPI QR")
         page.wait_for_selector(".qr-box")

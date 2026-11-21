@@ -5,6 +5,7 @@ Runs the real pipeline on the offline ephemeris (tests/offline_engine): the posi
 approximate there, so these tests assert agreement between the sky panel and a chart cast for
 the same instant and place, the shape, the limits and the caching - never an absolute degree.
 """
+import json
 import os
 import sys
 import unittest
@@ -223,6 +224,187 @@ class PublicRoutes(unittest.TestCase):
             self.assertEqual(s["chandrashtama"], s["moon_house"] == 8)
             houses = {t["key"]: t["house"] for t in s["transits"]}
             self.assertEqual((houses["ketu"] - houses["rahu"]) % 12, 6)    # nodes are 7 houses apart
+
+    def test_rashifal_pages_are_server_rendered_for_search_engines(self):
+        import re as _re
+        import rashifal
+        self.pr._page_cache.clear()
+        index = self.client.get("/rashifal")
+        self.assertEqual(index.status_code, 200)
+        self.assertIn("text/html", index.headers["content-type"])
+        self.assertIn("max-age=600", index.headers["cache-control"])
+        for slug in rashifal.SLUGS:
+            self.assertIn(f'href="/rashifal/{slug}"', index.text)
+        page = self.client.get("/rashifal/simha-leo")
+        self.assertEqual(page.status_code, 200)
+        t = page.text
+        # The content is in the HTML itself (not built by JavaScript): title, h1, the table, the notes.
+        self.assertRegex(t, r"<title>Simha \(Leo\) Rashifal Today, \d{1,2} \w+ 20\d\d")
+        self.assertIn("सिंह राशिफल", t)
+        self.assertIn('<link rel="canonical" href="https://testserver/rashifal/simha-leo">', t)
+        self.assertRegex(t, r'<meta name="description" content="Simha \(Leo\) daily rashifal for')
+        self.assertEqual(len(_re.findall(r"<tr><td class=\"lp-graha\">", t)), 9)
+        self.assertIn("Graha by graha", t)
+        self.assertIn("Today's Panchang", t)
+        self.assertIn("Rahu Kaal", t)
+        ld = _re.findall(r'<script type="application/ld\+json">(.*?)</script>', t, _re.S)
+        self.assertEqual(len(ld), 2)
+        article = json.loads(ld[0])
+        self.assertEqual(article["@type"], "Article")
+        self.assertTrue(article["dateModified"].endswith("Z"))
+        self.assertEqual(len(_re.findall(r'class="lp-rashi-btn" href="/rashifal/', t)), 11)   # the other signs
+        self.assertRegex(t, r'/static/landing\.css\?v=[0-9a-f]{10}')                          # fingerprinted
+        # The page agrees with the API for the same sky.
+        r = self.client.get("/api/public/rashifal").json()
+        leo = next(s for s in r["signs"] if s["moon_sign"] == "Leo")
+        self.assertIn(leo["score"].capitalize(), t)
+        self.assertEqual("Chandrashtama today" in t, leo["chandrashtama"])
+
+    def test_rashifal_page_addresses(self):
+        r = self.client.get("/rashifal/aries", follow_redirects=False)
+        self.assertEqual((r.status_code, r.headers["location"]), (301, "/rashifal/mesha-aries"))
+        r = self.client.get("/rashifal/Meena", follow_redirects=False)
+        self.assertEqual((r.status_code, r.headers["location"]), (301, "/rashifal/meena-pisces"))
+        self.assertEqual(self.client.get("/rashifal/atlantis").status_code, 404)
+        self.assertEqual(self.client.get("/rashifal/%3Cscript%3E").status_code, 404)
+        sitemap = self.client.get("/sitemap.xml").text
+        self.assertIn("/rashifal</loc>", sitemap)
+        self.assertEqual(sitemap.count("/rashifal/") - sitemap.count("/hi/rashifal/"), 12)
+        self.assertEqual(sitemap.count("/hi/rashifal/"), 12)
+        self.assertIn("/hi/rashifal</loc>", sitemap)
+        self.assertIn("<changefreq>daily</changefreq>", sitemap)
+
+    def test_hindi_rashifal_pages(self):
+        import re as _re
+        import rashifal
+        self.pr._page_cache.clear()
+        index = self.client.get("/hi/rashifal")
+        self.assertEqual(index.status_code, 200)
+        ti = index.text
+        self.assertIn('<html lang="hi">', ti)
+        self.assertRegex(ti, r"<title>आज का राशिफल, \d{1,2} [^\x00-\x7f]+ 20\d\d")
+        for slug in rashifal.SLUGS:
+            self.assertIn(f'href="/hi/rashifal/{slug}"', ti)
+        self.assertIn('hreflang="en-IN" href="https://testserver/rashifal"', ti)
+        page = self.client.get("/hi/rashifal/simha-leo")
+        self.assertEqual(page.status_code, 200)
+        t = page.text
+        self.assertIn('<html lang="hi">', t)
+        self.assertRegex(t, r"<title>सिंह राशिफल आज, \d{1,2} ")
+        self.assertIn('<link rel="canonical" href="https://testserver/hi/rashifal/simha-leo">', t)
+        self.assertIn('<meta property="og:locale" content="hi_IN">', t)
+        # hreflang pairs point both ways
+        self.assertIn('hreflang="en-IN" href="https://testserver/rashifal/simha-leo"', t)
+        self.assertIn('hreflang="hi-IN" href="https://testserver/hi/rashifal/simha-leo"', t)
+        en = self.client.get("/rashifal/simha-leo").text
+        self.assertIn('hreflang="hi-IN" href="https://testserver/hi/rashifal/simha-leo"', en)
+        self.assertIn('href="/hi/rashifal/simha-leo"', en)
+        # Hindi content, same nine grahas, Hindi menu and footer
+        self.assertEqual(len(_re.findall(r'<tr><td class="lp-graha">', t)), 9)
+        for word in ("ग्रहवार विवरण", "आज का पंचांग", "राहु काल", "मुफ़्त कुंडली", "मीन राशिफल"):
+            self.assertIn(word, t)
+        self.assertNotIn("Sky now", t)
+        self.assertEqual(len(_re.findall(r'class="lp-rashi-btn" href="/hi/rashifal/', t)), 11)
+        ld = json.loads(_re.findall(r'<script type="application/ld\+json">(.*?)</script>', t, _re.S)[0])
+        self.assertEqual(ld["inLanguage"], "hi-IN")
+        # The Hindi verdicts follow the same calculation as the API.
+        leo = next(s for s in self.client.get("/api/public/rashifal").json()["signs"] if s["moon_sign"] == "Leo")
+        self.assertEqual("आज चंद्राष्टम है" in t, leo["chandrashtama"])
+        # addresses
+        r = self.client.get("/hi/rashifal/leo", follow_redirects=False)
+        self.assertEqual((r.status_code, r.headers["location"]), (301, "/hi/rashifal/simha-leo"))
+        r = self.client.get("/hi/rashifal/%E0%A4%AE%E0%A5%87%E0%A4%B7", follow_redirects=False)   # मेष
+        self.assertEqual((r.status_code, r.headers["location"]), (301, "/hi/rashifal/mesha-aries"))
+        self.assertEqual(self.client.get("/hi/rashifal/atlantis").status_code, 404)
+
+    MATCH = {"boy": {"name": "Ram", "date_of_birth": "1990-05-15", "birth_time": "10:00", "birth_place": "Delhi, India"},
+             "girl": {"name": "Sita", "date_of_birth": "1992-08-20", "birth_time": "06:30", "birth_place": "Lucknow, India"}}
+
+    def test_public_guna_milan_matches_the_engine(self):
+        import astro_service
+        import guna_milan
+        reply = self.client.post("/api/public/guna-milan", json=self.MATCH)
+        self.assertEqual(reply.status_code, 200, reply.text)
+        r = reply.json()
+        self.assertEqual([k["name"] for k in r["kootas"]],
+                         ["Varna", "Vashya", "Tara", "Yoni", "Graha Maitri", "Gana", "Bhakoot", "Nadi"])
+        self.assertEqual(sum(k["max"] for k in r["kootas"]), 36)
+        self.assertEqual(r["total_points"], round(sum(k["points"] for k in r["kootas"]), 1))
+        # Same answer as the engine called directly with the same births.
+        b, g = self.MATCH["boy"], self.MATCH["girl"]
+        direct = guna_milan.compute_guna_milan(
+            astro_service.compute_chart("Ram", b["date_of_birth"], b["birth_time"], b["birth_place"]),
+            astro_service.compute_chart("Sita", g["date_of_birth"], g["birth_time"], g["birth_place"]))
+        self.assertEqual(r["total_points"], direct["total_points"])
+        self.assertEqual(r["verdict"], direct["verdict"])
+        self.assertEqual(r["boy"]["moon_sign"], direct["groom"]["moon_sign"])
+        self.assertEqual(r["girl"]["nakshatra"], direct["bride"]["moon_nakshatra"])
+        for who in ("boy", "girl"):
+            md = r[who]["mangal_dosha"]
+            self.assertEqual(md["present_from_lagna"], md["from_lagna"] in (1, 2, 4, 7, 8, 12))
+            self.assertIn("resolved_place", r[who]["birth"])
+            for key in FORBIDDEN_IN_PUBLIC:
+                self.assertNotIn(key, r[who])
+        self.assertEqual(r["access"]["kind"], "public")
+
+    def test_public_guna_milan_errors_and_limits(self):
+        bad = dict(self.MATCH, girl=dict(self.MATCH["girl"], birth_place="Atlantis"))
+        reply = self.client.post("/api/public/guna-milan", json=bad)
+        self.assertEqual(reply.status_code, 422)
+        self.assertIn("girl", reply.json()["detail"])
+        self.assertEqual(self.client.post("/api/public/guna-milan", json={"boy": self.MATCH["boy"]}).status_code, 422)
+        codes = [self.client.post("/api/public/guna-milan", json=self.MATCH).status_code for _ in range(12)]
+        self.assertIn(429, codes)
+
+    def test_guna_milan_touches_no_model_and_no_database(self):
+        import durable
+        import llm_provider
+        calls = []
+        saved_rpc, saved_call = durable.rpc, getattr(llm_provider, "generate", None)
+        durable.rpc = lambda *a, **k: calls.append("db")
+        if saved_call:
+            llm_provider.generate = lambda *a, **k: calls.append("llm")
+        try:
+            self.assertEqual(self.client.post("/api/public/guna-milan", json=self.MATCH).status_code, 200)
+        finally:
+            durable.rpc = saved_rpc
+            if saved_call:
+                llm_provider.generate = saved_call
+        self.assertEqual(calls, [])
+
+    def test_kundli_milan_pages(self):
+        import re as _re
+        self.pr._page_cache.clear()
+        en = self.client.get("/kundli-milan")
+        hi = self.client.get("/hi/kundli-milan")
+        self.assertEqual((en.status_code, hi.status_code), (200, 200))
+        self.assertIn("max-age=600", en.headers["cache-control"])
+        self.assertIn("<title>Kundli Milan: Free 36 Guna Matching", en.text)
+        self.assertIn('<html lang="hi">', hi.text)
+        self.assertIn("<title>कुंडली मिलान", hi.text)
+        for t in (en.text, hi.text):
+            self.assertIn('hreflang="en-IN" href="https://testserver/kundli-milan"', t)
+            self.assertIn('hreflang="hi-IN" href="https://testserver/hi/kundli-milan"', t)
+            self.assertIn('id="milan-form"', t)
+            self.assertRegex(t, r'/static/milan\.js\?v=[0-9a-f]{10}')
+            self.assertEqual(len(_re.findall(r'<input id="[bg]-(?:name|date|time|place)"', t)), 8)
+            ld = [json.loads(x) for x in _re.findall(r'<script type="application/ld\+json">(.*?)</script>', t, _re.S)]
+            self.assertEqual([x["@type"] for x in ld], ["WebApplication", "FAQPage"])
+            self.assertEqual(len(ld[1]["mainEntity"]), 5)
+        self.assertIn('<link rel="canonical" href="https://testserver/hi/kundli-milan">', hi.text)
+        self.assertIn("नाड़ी", hi.text)
+        self.assertNotIn("Sky now", hi.text)
+        # The score bands on the page are the engine's own thresholds.
+        import guna_milan
+        for points, band in ((17.5, "Not recommended"), (18, "Workable"), (24.5, "Workable"),
+                             (25, "Good"), (32.5, "Good"), (33, "Excellent")):
+            self.assertTrue(guna_milan._verdict(points).startswith(band), points)
+        for label in ("Below 18", "18 to 24.5", "25 to 32.5", "33 to 36"):
+            self.assertIn(label, en.text)
+        sitemap = self.client.get("/sitemap.xml").text
+        self.assertIn("/kundli-milan</loc>", sitemap)
+        self.assertIn("/hi/kundli-milan</loc>", sitemap)
+        self.assertIn('href="/kundli-milan"', self.client.get("/").text)
 
     def test_health_keeps_the_sky_warm(self):
         import time as _time

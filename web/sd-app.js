@@ -274,6 +274,7 @@
     if (item.page === "all_reports") { return allReports(); }
     if (item.page === "my_reports") { return myReports(); }
     if (item.page === "subscription") { return subscriptionPage(); }
+    if (item.page === "astrologer") { return astrologerPage(); }
     if (item.page === "profile") { return profilePage(); }
     if (item.page === "logout") { return logout(); }
     return dashboard();
@@ -305,13 +306,27 @@
     return card;
   }
 
+  function numberWord(n) {
+    var w = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+    return w[n] || String(n);
+  }
+  function freeLeftLine(s) {
+    var f = s.free_reports || {};
+    if (f.remaining > 0) { return "You have " + f.remaining + " free report" + (f.remaining === 1 ? "" : "s") + " remaining."; }
+    return "You have exhausted your " + numberWord(f.limit) + " free report trials. Upgrade your plan to continue generating reports.";
+  }
+  function freePlanLine(s) {
+    return "Your free plan: " + (s.free_reports && s.free_reports.limit) + " complete reports, " +
+      ((s.ai_chat && s.ai_chat.limit) ? s.ai_chat.limit + " AI Astrologer answers, " : "") + "and Kundli and matchmaking to try.";
+  }
+
   function dashboard() {
     var s = STATE.summary;
     var name = (STATE.user.profile && STATE.user.profile.full_name) || "";
     view.appendChild(el("div", { cls: "hello" }, [
       el("div", null, [el("h1", { text: "Namaste" + (name ? ", " + name : "") }),
         el("p", { cls: "muted", text: s.premium ? "Premium is active until " + new Date(s.premium_until).toLocaleDateString() + "."
-          : "Your free plan: three daily reports, and Kundli and matchmaking to try." })])
+          : freePlanLine(s) })])
     ]));
     if (!STATE.user.email_verified && STATE.summary && STATE.summary.verified === false) {
       view.appendChild(note("warn", "Please confirm your e-mail address to start generating reports."));
@@ -320,9 +335,12 @@
     view.appendChild(el("div", { cls: "stats" }, [
       el("div", { cls: "stat" }, [el("div", { cls: "label", text: "Free reports" }),
         el("div", { cls: "value", style: "font-size:1.35rem", text: freeIds.length + " Free Reports Available" }),
-        el("div", { cls: "muted", text: (s.free_reports.period === "day" ? "Uses today: " : "Free reports used: ") + s.free_reports.used + "/" + s.free_reports.limit })]),
+        el("div", { cls: "muted", text: (s.free_reports.period === "day" ? "Uses today: " : "Free reports used: ") + s.free_reports.used + "/" + s.free_reports.limit }),
+        s.premium ? null : el("div", { cls: "free-left", text: freeLeftLine(s) })]),
       stat("Kundli Usage", s.kundli.used, s.kundli.limit, s.premium ? "Unlimited with Premium" : s.kundli.remaining + " left on your account"),
       stat("Matchmaking Usage", s.matchmaking.used, s.matchmaking.limit, s.premium ? "Unlimited with Premium" : s.matchmaking.remaining + " left on your account"),
+      s.ai_chat ? stat("AI Astrologer", s.ai_chat.used, s.ai_chat.limit, s.ai_chat.premium
+        ? s.ai_chat.remaining + " answers left today" : s.ai_chat.remaining + " free answers left") : null,
       el("div", { cls: "stat" }, [el("div", { cls: "label", text: "Subscription" }),
         el("div", { cls: "value", text: s.premium ? "Premium" : "Free" }),
         el("a", { href: "#subscription", text: s.premium ? "Payments and renewal" : "See plans" })])
@@ -405,7 +423,7 @@
       var msg = a.reason === "limit_reached"
         ? (r.counter === "kundli" ? "Your free Kundli generation limit is over. Upgrade your plan to continue."
           : r.counter === "matchmaking" ? "Your free matchmaking limit is over. Upgrade your plan to continue."
-            : r.period === "life" ? "You have used your " + a.limit + " free reports. Upgrade for the full report library - your Kundli, Panchang and charts stay free."
+            : r.period === "life" ? "You have exhausted your " + numberWord(a.limit) + " free report trials. Upgrade your plan to continue generating reports."
               : "You have used today's free reports. Upgrade for unlimited reports.")
         : a.reason === "email_unverified" ? "Please confirm your e-mail address first."
           : "This report is part of Premium. Upgrade to unlock your complete analysis.";
@@ -648,6 +666,9 @@
     function tick() {
       api("GET", "/api/payments/status/" + encodeURIComponent(orderId)).then(function (res) {
         if (res.status === "paid") { showPaid(target, res); return; }
+        if (res.status === "pending" && !target.querySelector(".pending-note")) {
+          target.appendChild(el("p", { cls: "muted pending-note", text: "Payment started — waiting for the bank to confirm it…" }));
+        }
         if (res.status === "failed") {
           clear(target).appendChild(note("bad", "The payment failed" + (res.reason ? ": " + res.reason : "") + ". Nothing was charged for Premium; you can try again."));
           return;
@@ -659,6 +680,28 @@
     tick();
   }
 
+  // UPI in Razorpay Checkout. Live: NPCI retired UPI Collect (typing a UPI ID) on 28 Feb 2026,
+  // so the Collect flow is hidden and Razorpay shows a QR on a computer and the UPI apps on a
+  // phone. Test: Razorpay's simulator only accepts its test UPI IDs (success@razorpay,
+  // failure@razorpay), which need the UPI ID box, so it stays visible.
+  function upiConfig() {
+    if (STATE.payment_mode === "test") { return undefined; }
+    return { display: { hide: [{ method: "upi", flows: ["collect"] }] } };
+  }
+
+  function testModeHelp() {
+    return el("div", { cls: "note note-warn test-help" }, [
+      el("strong", { text: "Test mode: use Razorpay's test details, not a real UPI ID or app." }),
+      el("ol", null, [
+        el("li", { text: "Click Pay, then choose UPI in the Razorpay window." }),
+        el("li", null, ["Enter the UPI ID ", el("code", { text: "success@razorpay" }), " and pay. That simulates a successful payment."]),
+        el("li", null, ["To check the failure path, use ", el("code", { text: "failure@razorpay" }), " instead."])
+      ]),
+      el("p", { cls: "muted", text: "Real UPI apps (Paytm, PhonePe, Google Pay) and real UPI IDs are rejected in test mode " +
+        "(\"invalid UPI ID\"): no real money can move until the site is switched to live keys." })
+    ]);
+  }
+
   function payWithCheckout(plan, target, button) {
     busy(button, true, "Opening the payment window…");
     api("POST", "/api/payments/create-order", { plan_id: plan.id }).then(function (order) {
@@ -668,6 +711,7 @@
           key: order.key_id, order_id: order.order_id, amount: order.amount, currency: order.currency,
           name: "Sanatan Drishti", description: plan.name, prefill: { email: (STATE.user && STATE.user.email) || "" },
           theme: { color: "#4a0f1f" },
+          config: upiConfig(),
           handler: function (proof) {
             clear(target).appendChild(el("div", { cls: "loading" }, [el("span", { cls: "spinner dark" }), "Verifying the payment with Razorpay…"]));
             api("POST", "/api/payments/verify", proof).then(function (res) {
@@ -678,7 +722,9 @@
         });
         rzp.on("payment.failed", function (resp) {
           var why = resp && resp.error && resp.error.description;
-          clear(target).appendChild(note("bad", "Payment failed" + (why ? ": " + why : "") + ". You can try again."));
+          clear(target).appendChild(note("bad", "Payment failed" + (why ? ": " + why : "") +
+            ". Premium was not activated and nothing was charged. You can try again."));
+          if (STATE.payment_mode === "test") { target.appendChild(testModeHelp()); }
         });
         rzp.open();
       });
@@ -700,13 +746,205 @@
     }).catch(function (err) { busy(button, false); target.appendChild(note("bad", err.message)); });
   }
 
+  // ---------------- AI Astrologer ----------------
+  // The conversation lives in this page's memory only (the server stores no message text).
+  var AST = { turns: [], kundli: "", lang: "en", allowance: null, sending: false };
+  var AST_LANGS = [["en", "English"], ["hi", "हिन्दी"], ["mr", "मराठी"], ["gu", "ગુજરાતી"], ["bn", "বাংলা"],
+    ["ta", "தமிழ்"], ["te", "తెలుగు"], ["kn", "ಕನ್ನಡ"], ["ml", "മലയാളം"], ["or", "ଓଡ଼ିଆ"]];
+  var AST_STARTERS = ["What does my current dasha mean for my career?", "Which planets are strongest in my chart?",
+    "Is this a good month to start something new?", "Explain my Moon nakshatra in simple words."];
+
+  // A small, safe renderer for the model's text: paragraphs, "- " / "1. " lists and **bold**.
+  // Everything goes in as text nodes; no HTML from the model is ever parsed.
+  function richText(text) {
+    var box = el("div", { cls: "ast-rich" });
+    var list = null;
+    function inline(parent, line) {
+      line.split(/(\*\*[^*]+\*\*)/g).forEach(function (part) {
+        if (/^\*\*[^*]+\*\*$/.test(part)) { parent.appendChild(el("strong", { text: part.slice(2, -2) })); }
+        else if (part) { parent.appendChild(document.createTextNode(part.replace(/^#+\s*/, ""))); }
+      });
+    }
+    String(text || "").split(/\n/).forEach(function (raw) {
+      var line = raw.trim();
+      var item = line.match(/^(?:[-*•]|\d+[.)])\s+(.*)$/);
+      if (item) {
+        if (!list) { list = el(/^\d/.test(line) ? "ol" : "ul"); box.appendChild(list); }
+        var li = el("li"); inline(li, item[1]); list.appendChild(li); return;
+      }
+      list = null;
+      if (!line) { return; }
+      var p = el(/^#+\s/.test(line) ? "h4" : "p"); inline(p, line); box.appendChild(p);
+    });
+    return box;
+  }
+
+  function astCredits(a) {
+    if (!a) { return el("span", { cls: "ast-credits", text: "…" }); }
+    if (a.premium) {
+      return el("span", { cls: "ast-credits ast-credits-premium" }, [el("b", { text: "Premium" }),
+        " · " + a.remaining + " of " + a.limit + " answers left today"]);
+    }
+    return el("span", { cls: "ast-credits" + (a.remaining === 0 ? " ast-credits-out" : "") }, [
+      el("b", { text: String(a.remaining) }), " of " + a.limit + " free answers left"]);
+  }
+
+  function astBubble(role, content, extraCls) {
+    var mine = role === "user";
+    return el("div", { cls: "ast-row " + (mine ? "ast-row-user" : "ast-row-ai") + (extraCls ? " " + extraCls : "") }, [
+      mine ? null : el("div", { cls: "ast-avatar", "aria-hidden": "true", text: "ॐ" }),
+      el("div", { cls: "ast-bubble " + (mine ? "ast-bubble-user" : "ast-bubble-ai") }, [
+        el("span", { cls: "sr-only", text: mine ? "You said: " : "AI Astrologer: " }),
+        mine ? el("p", { text: content }) : (typeof content === "string" ? richText(content) : content)])
+    ]);
+  }
+
+  function astUpgrade(a) {
+    return el("div", { cls: "ast-upgrade" }, [
+      el("div", { cls: "ast-upgrade-ico", "aria-hidden": "true", text: "✦" }),
+      el("div", null, [
+        el("h3", { text: a && a.premium ? "Today's answers are used" : "Your free answers are used" }),
+        el("p", { text: a && a.premium ? "Your Premium answers renew tomorrow (India time)."
+          : "You have used all " + ((a && a.limit) || 10) + " free AI Astrologer responses. Upgrade your plan to continue your conversation." })]),
+      a && a.premium ? null : el("a", { cls: "btn btn-gold", href: "#subscription", text: "Upgrade plan" })
+    ]);
+  }
+
+  function astrologerPage() {
+    var s = STATE.summary || {};
+    AST.allowance = AST.allowance || s.ai_chat || null;
+
+    var credits = el("div", { cls: "ast-credits-slot" }, [astCredits(AST.allowance)]);
+    view.appendChild(el("section", { cls: "ast-hero" }, [
+      el("div", { cls: "ast-hero-mark", "aria-hidden": "true", text: "ॐ" }),
+      el("div", { cls: "ast-hero-text" }, [
+        el("p", { cls: "ast-eyebrow", text: "Sanatan Drishti" }),
+        el("h1", { cls: "ast-title", text: "AI Astrologer" }),
+        el("p", { cls: "ast-sub", text: "Ask about your chart, dasha, transits or an auspicious time. Answers are grounded in your calculated chart and classical Jyotish references." })]),
+      credits
+    ]));
+
+    if (s.verified === false) {
+      view.appendChild(note("warn", "Please confirm your e-mail address to talk to the AI Astrologer."));
+      return;
+    }
+
+    var kundliSel = el("select", { id: "ast-kundli" }, [el("option", { value: "", text: "General questions (no chart)" })]);
+    var langSel = el("select", { id: "ast-lang" }, AST_LANGS.map(function (l) {
+      return el("option", { value: l[0], text: l[1] });
+    }));
+    langSel.value = AST.lang;
+    kundliSel.addEventListener("change", function () { AST.kundli = kundliSel.value; });
+    langSel.addEventListener("change", function () { AST.lang = langSel.value; });
+    api("GET", "/api/reports/history").then(function (h) {
+      h.reports.filter(function (x) { return x.report_type === "kundli"; }).forEach(function (k) {
+        kundliSel.appendChild(el("option", { value: k.ref, text: "My chart: " + (k.label || "Kundli") }));
+      });
+      if (AST.kundli) { kundliSel.value = AST.kundli; }
+      else if (kundliSel.options.length > 1) { kundliSel.selectedIndex = 1; AST.kundli = kundliSel.value; }
+    }).catch(function () { /* the chat works without a chart */ });
+
+    var log = el("div", { cls: "ast-log", id: "ast-log", role: "log", "aria-live": "polite", "aria-label": "Conversation" });
+    var shell = el("section", { cls: "ast-shell" }, [
+      el("div", { cls: "ast-context" }, [
+        el("label", { "for": "ast-kundli", text: "Answer for" }), kundliSel,
+        el("label", { "for": "ast-lang", text: "Language" }), langSel]),
+      log
+    ]);
+    view.appendChild(shell);
+
+    function scrollDown() { log.scrollTop = log.scrollHeight; }
+
+    log.appendChild(astBubble("assistant", "Namaste. I am your AI Astrologer. Choose your chart above and ask me anything about it: your dasha, a planet's placement, or a good time for something important."));
+    AST.turns.forEach(function (t) { log.appendChild(astBubble(t.role, t.content)); });
+
+    var starters = el("div", { cls: "ast-starters" }, AST_STARTERS.map(function (q) {
+      var b = el("button", { type: "button", cls: "ast-chip", text: q });
+      b.addEventListener("click", function () { input.value = q; send(); });
+      return b;
+    }));
+    if (!AST.turns.length) { log.appendChild(starters); }
+
+    var input = el("textarea", { id: "ast-input", rows: "1", maxlength: "2000", placeholder: "Ask the AI Astrologer…", "aria-label": "Your question" });
+    var sendBtn = el("button", { type: "submit", cls: "ast-send", "aria-label": "Send" }, [el("span", { "aria-hidden": "true", text: "➤" })]);
+    var error = el("div", { cls: "ast-error", role: "alert", hidden: "hidden" });
+    var composer = el("form", { cls: "ast-composer" }, [input, sendBtn]);
+    var footer = el("div", { cls: "ast-foot" }, [error, composer,
+      el("p", { cls: "ast-fine", text: "Traditional Jyotish interpretation, for reflection. Your messages are not stored." })]);
+    shell.appendChild(footer);
+
+    function exhausted() {
+      return AST.allowance && AST.allowance.remaining === 0;
+    }
+    function renderFooter() {
+      if (exhausted()) { clear(footer).appendChild(astUpgrade(AST.allowance)); }
+    }
+    function setCredits(a) {
+      if (a) { AST.allowance = a; if (STATE.summary) { STATE.summary.ai_chat = a; } }
+      clear(credits).appendChild(astCredits(AST.allowance));
+    }
+
+    input.addEventListener("input", function () {
+      input.style.height = "auto";
+      input.style.height = Math.min(input.scrollHeight, 160) + "px";
+    });
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+    });
+    composer.addEventListener("submit", function (e) { e.preventDefault(); send(); });
+
+    function send() {
+      var text = input.value.trim();
+      if (!text || AST.sending || exhausted()) { return; }
+      AST.sending = true;
+      error.hidden = true;
+      if (starters.parentNode) { starters.parentNode.removeChild(starters); }
+      var history = AST.turns.slice(-20);
+      AST.turns.push({ role: "user", content: text });
+      log.appendChild(astBubble("user", text));
+      input.value = ""; input.style.height = "auto";
+      var typing = astBubble("assistant", el("div", { cls: "ast-typing", "aria-label": "The AI Astrologer is writing" },
+        [el("span"), el("span"), el("span")]), "ast-row-typing");
+      log.appendChild(typing);
+      scrollDown();
+      sendBtn.disabled = true;
+      api("POST", "/api/astrologer/ask", { message: text, history: history, language: AST.lang,
+        kundli_ref: AST.kundli || null, idempotency_key: newKey() }).then(function (res) {
+        typing.parentNode && typing.parentNode.removeChild(typing);
+        AST.turns.push({ role: "assistant", content: res.reply });
+        log.appendChild(astBubble("assistant", res.reply));
+        setCredits(res.allowance);
+      }).catch(function (err) {
+        typing.parentNode && typing.parentNode.removeChild(typing);
+        AST.turns.pop();                                   // not answered: not part of the conversation
+        if (err.reason === "limit_reached") {
+          setCredits({ premium: !!(AST.allowance && AST.allowance.premium), used: AST.allowance ? AST.allowance.limit : 10,
+            limit: AST.allowance ? AST.allowance.limit : 10, remaining: 0 });
+        } else {
+          error.textContent = err.message;
+          error.hidden = false;
+          input.value = text;
+        }
+      }).then(function () {
+        AST.sending = false;
+        sendBtn.disabled = false;
+        renderFooter();
+        scrollDown();
+      });
+    }
+
+    renderFooter();
+    api("GET", "/api/astrologer/allowance").then(function (r) { setCredits(r.allowance); renderFooter(); }).catch(function () {});
+    setTimeout(scrollDown, 0);
+  }
+
   function subscriptionPage() {
     var s = STATE.summary;
     view.appendChild(el("h1", { text: "Subscription and payments" }));
     view.appendChild(el("div", { cls: "panel" }, [
       el("p", null, ["Your plan: ", el("strong", { text: s.premium ? "Premium" : "Free" }),
         s.premium ? " — active until " + new Date(s.premium_until).toLocaleDateString() : ""]),
-      STATE.payment_mode === "test" ? note("warn", "Payments are in TEST mode: no real money moves. Use Razorpay's test UPI ID or test cards.") : null
+      STATE.payment_mode === "test" ? testModeHelp() : null
     ]));
     var target = el("div", { id: "pay-out" });
     if (!STATE.payments_enabled) {

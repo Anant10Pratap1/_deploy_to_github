@@ -19,6 +19,20 @@ SIGNS = ["Aries", "Taurus", "Gemini", "Cancer", "Leo", "Virgo",
 RASHI = ["Mesha", "Vrishabha", "Mithuna", "Karka", "Simha", "Kanya",
          "Tula", "Vrishchika", "Dhanu", "Makara", "Kumbha", "Meena"]
 
+DEVANAGARI = ["मेष", "वृषभ", "मिथुन", "कर्क", "सिंह", "कन्या", "तुला", "वृश्चिक", "धनु", "मकर", "कुंभ", "मीन"]
+SIGN_LORD = ["Mars", "Venus", "Mercury", "Moon", "Sun", "Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Saturn", "Jupiter"]
+SLUGS = [f"{r.lower()}-{s.lower()}" for r, s in zip(RASHI, SIGNS)]          # mesha-aries ... meena-pisces
+
+
+def index_for_slug(slug: str):
+    """mesha-aries, mesha or aries (any case) -> 0..11; None if unknown."""
+    s = (slug or "").strip().lower()
+    for i, (full, r, e) in enumerate(zip(SLUGS, RASHI, SIGNS)):
+        if s in (full, r.lower(), e.lower()):
+            return i
+    return None
+
+
 # Standard bhava significations, counted from the Moon sign.
 HOUSE_THEME = {
     1: "self and health", 2: "money, family and speech", 3: "effort, courage and siblings",

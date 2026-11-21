@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse
@@ -231,6 +231,65 @@ def reports_open(ref: str, request: Request):
                          "created_at": row.get("created_at"), "result": row.get("result"),
                          "input": {k: v for k, v in (row.get("input") or {}).items() if k != "kundli_ref"}},
                         headers=NO_STORE)
+
+
+# ----------------------------------------------------------------------
+# AI Astrologer (its own allowance: astrologer.py)
+# ----------------------------------------------------------------------
+
+class AskTurn(BaseModel):
+    role: str = Field("user", max_length=20)
+    content: str = Field("", max_length=4000)
+
+
+class Ask(BaseModel):
+    message: str = Field(..., min_length=1, max_length=2000)
+    history: List[AskTurn] = Field(default_factory=list, max_length=40)
+    language: str = Field("en", max_length=10)
+    kundli_ref: Optional[str] = Field(default=None, max_length=64)
+    idempotency_key: Optional[str] = Field(default=None, max_length=64)
+
+
+@router.get("/api/astrologer/allowance", tags=["app"])
+def astrologer_allowance(request: Request):
+    import astrologer
+    state = _state(_user(request))
+    return JSONResponse({"allowance": astrologer.allowance(state), "verified": state.verified}, headers=NO_STORE)
+
+
+@router.post("/api/astrologer/ask", tags=["app"],
+             dependencies=[Depends(deps.rate_limit("app-astrologer", 20, 60))])
+def astrologer_ask(body: Ask, request: Request):
+    import astrologer
+    import languages
+    user = _user(request)
+    state = _state(user)
+    try:
+        languages.normalise(body.language)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error))
+    birth = None
+    if body.kundli_ref:
+        try:
+            source = entitlements.stored_report(state, body.kundli_ref)
+        except entitlements.StoreUnavailable:
+            raise _unavailable()
+        if source and source.get("report_type") == "kundli":
+            birth = source.get("input") or None
+    idem = body.idempotency_key if body.idempotency_key and IDEM.match(body.idempotency_key) else None
+    try:
+        out = astrologer.ask(state, body.message.strip(), [t.model_dump() for t in body.history],
+                             body.language, birth, idem)
+    except entitlements.AccessDenied as denied:
+        return JSONResponse(status_code=_REASON_STATUS.get(denied.reason, 402),
+                            content={"detail": denied.public, "reason": denied.reason,
+                                     "allowance": astrologer.allowance(state)},
+                            headers={**NO_STORE, "X-SD-Reason": denied.reason})
+    except entitlements.StoreUnavailable:
+        raise _unavailable()
+    except astrologer.AnswerFailed as failed:
+        raise _unavailable(failed.public)
+    return JSONResponse(out, headers=NO_STORE)
 
 
 # ----------------------------------------------------------------------

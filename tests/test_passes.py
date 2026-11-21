@@ -125,6 +125,19 @@ class FakeRazorpay:
                 if m and method == "GET":
                     return self._reply(200, outer.qrs[m.group(1)])
 
+                m = re.fullmatch(r"/v1/payments/(pay_\w+)/capture", path)
+                if m and method == "POST":
+                    pay = next((p for p in outer.payments if p["id"] == m.group(1)), None)
+                    if pay is None:
+                        return self._reply(400, {"error": {"description": "The id provided does not exist"}})
+                    if pay["status"] != "authorized" or body.get("amount") != pay["amount"]:
+                        return self._reply(400, {"error": {"description": "Only authorized payments can be captured"}})
+                    pay["status"] = "captured"
+                    order = outer.orders.get(pay.get("order_id"))
+                    if order is not None and pay["amount"] == order["amount"]:
+                        order.update(status="paid", amount_paid=pay["amount"], amount_due=0)
+                    return self._reply(200, pay)
+
                 if method == "GET" and path == "/v1/orders":
                     count = int(query.get("count", ["10"])[0])
                     return self._reply(200, {"items": sorted(outer.orders.values(), key=lambda o: -o["created_at"])[:count]})

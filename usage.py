@@ -4,7 +4,7 @@ Sanatan Drishti - the free report allowance (Stage 3, Loop 4).
 The rules this module enforces, with the database doing the counting
 (docs/supabase_stage3_usage.sql):
 
-  * every verified account has SD_FREE_REPORTS (three) free readings
+  * every verified account has SD_FREE_REPORTS (five) free readings
   * a visitor with no account has SD_GUEST_REPORTS (one) limited preview
   * a place in the allowance is taken BEFORE the report is written, in one
     database call under a lock, so parallel requests cannot take more places

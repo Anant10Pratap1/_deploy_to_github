@@ -472,7 +472,7 @@ LOGIN_LOCK_SECONDS = _env_number("SD_LOGIN_LOCK_SECONDS", 900, int, 60, 86400)
 #   * SD_MEMBER_HOROSCOPES_PER_DAY caps the free horoscopes (they use the language model).
 # SD_GUEST_REPORTS / SD_GUEST_IP_DAILY are left from Loop 4 and are not used while accounts are on:
 # a guest preview does not exist any more.
-FREE_REPORTS_PER_USER = _env_number("SD_FREE_REPORTS", 3, int, 0, 50)
+FREE_REPORTS_PER_USER = _env_number("SD_FREE_REPORTS", 5, int, 0, 50)
 MEMBER_HOROSCOPES_PER_DAY = _env_number("SD_MEMBER_HOROSCOPES_PER_DAY", 10, int, 1, 200)
 GUEST_REPORTS = _env_number("SD_GUEST_REPORTS", 1, int, 0, 5)
 GUEST_IP_DAILY_LIMIT = _env_number("SD_GUEST_IP_DAILY", 5, int, 0, 1000)    # 0 = no network limit

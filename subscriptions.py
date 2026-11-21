@@ -43,7 +43,8 @@ import razorpay_client as rz
 logger = logging.getLogger("sanatan_drishti.subscriptions")
 
 QR_MINUTES = 15
-WEBHOOK_EVENTS = {"payment.captured", "payment.failed", "order.paid", "qr_code.credited", "qr_code.closed"}
+WEBHOOK_EVENTS = {"payment.authorized", "payment.captured", "payment.failed", "order.paid", "qr_code.credited",
+                  "qr_code.closed"}
 
 
 class PaymentRefused(Exception):
@@ -150,8 +151,12 @@ def _public(row: Dict[str, Any], extra: Optional[Dict[str, Any]] = None) -> Dict
 def confirm(row: Dict[str, Any]) -> Dict[str, Any]:
     """
     Ask Razorpay what happened to this order (or QR) and record it. Activates the plan only for
-    a captured INR payment of exactly the recorded amount. Returns the public status:
-    created (pending) | paid | failed.
+    a captured INR payment of exactly the recorded amount (an authorized one is captured first).
+    Returns the public status, mapped from Razorpay's payment states:
+      created  - no payment attempt yet               (order: created)
+      pending  - an attempt is created or authorized  (order: attempted)
+      paid     - captured, verified, plan activated   (payment: captured / order: paid)
+      failed   - every attempt failed                 (payment: failed)
     """
 
     if row.get("status") == "paid":
@@ -166,8 +171,25 @@ def confirm(row: Dict[str, Any]) -> Dict[str, Any]:
         return _public(row, {"note": "Payment status could not be checked just now."})
 
     amount = int(row["amount_paise"])
-    captured = [p for p in payments if p.get("status") == "captured" and int(p.get("amount") or 0) == amount
-                and (p.get("currency") or "INR") == "INR"]
+
+    def exact(p):
+        return int(p.get("amount") or 0) == amount and (p.get("currency") or "INR") == "INR"
+
+    captured = [p for p in payments if p.get("status") == "captured" and exact(p)]
+    if not captured:
+        # Approved by the bank but not captured (the account's capture setting is manual, or
+        # auto-capture has not run yet). Capture it here; Razorpay would otherwise refund it.
+        for p in payments:
+            if p.get("status") == "authorized" and exact(p):
+                try:
+                    done = rz.capture_payment(str(p.get("id")), amount, "INR")
+                except rz.RazorpayError as error:
+                    logger.warning("payment %s of %s could not be captured yet: %s", p.get("id"), order_id, error)
+                    continue
+                if done.get("status") == "captured":
+                    logger.info("captured authorized payment %s of %s", p.get("id"), order_id)
+                    captured = [{**p, **done}]
+                    break
     if captured:
         payment = captured[0]
         result = _rpc("sd_subscription_activate", {
@@ -198,7 +220,9 @@ def confirm(row: Dict[str, Any]) -> Dict[str, Any]:
                                "p_reason": reason})
         return _public({**row, "status": "failed"}, {"reason": reason[:120]})
 
-    return _public(row)        # created / authorized but not yet captured: still pending
+    if any(p.get("status") in ("created", "authorized", "pending") for p in payments):
+        return _public({**row, "status": "pending"})       # an attempt is under way
+    return _public(row)        # no attempt yet (or only failed ones on an open order): "created"
 
 
 def verify_checkout(user_id: int, order_id: Any, payment_id: Any, signature: Any) -> Dict[str, Any]:

@@ -651,7 +651,7 @@ class GuestPreview(TL.ReportHarness):
         markdown = self.run_plan(plans.GUEST.id)["report_markdown"]
 
         self.assertIn("/login", markdown)
-        self.assertIn("three free readings", markdown)
+        self.assertIn("five free readings", markdown)
         self.assertNotIn("/pricing.html", markdown)
         self.assertNotIn("/month", markdown)
         self.assertNotIn("nothing about it is a preview", markdown)
@@ -716,7 +716,7 @@ class GuestPreview(TL.ReportHarness):
 # ======================================================================
 
 class UsageSettings(unittest.TestCase):
-    def test_the_defaults_are_three_one_five_and_fifteen_minutes(self):
+    def test_the_defaults_are_five_one_five_and_fifteen_minutes(self):
         env = {k: os.environ.pop(k) for k in ("SD_FREE_REPORTS", "SD_GUEST_REPORTS", "SD_GUEST_IP_DAILY",
                                               "SD_USAGE_HOLD_SECONDS", "SD_MEMBER_HOROSCOPES_PER_DAY")
                if k in os.environ}
@@ -724,7 +724,7 @@ class UsageSettings(unittest.TestCase):
             import importlib
             importlib.reload(config)
             self.assertEqual((config.FREE_REPORTS_PER_USER, config.GUEST_REPORTS,
-                              config.GUEST_IP_DAILY_LIMIT, config.USAGE_HOLD_SECONDS), (3, 1, 5, 900))
+                              config.GUEST_IP_DAILY_LIMIT, config.USAGE_HOLD_SECONDS), (5, 1, 5, 900))
             self.assertEqual(config.MEMBER_HOROSCOPES_PER_DAY, 10)
         finally:
             os.environ.update(env)
@@ -740,7 +740,7 @@ class UsageSettings(unittest.TestCase):
         try:
             importlib.reload(config)
             self.assertEqual((config.FREE_REPORTS_PER_USER, config.GUEST_REPORTS,
-                              config.GUEST_IP_DAILY_LIMIT, config.USAGE_HOLD_SECONDS), (3, 1, 5, 900))
+                              config.GUEST_IP_DAILY_LIMIT, config.USAGE_HOLD_SECONDS), (5, 1, 5, 900))
         finally:
             for k, v in saved.items():
                 if v is None:

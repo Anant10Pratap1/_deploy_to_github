@@ -194,6 +194,16 @@ def valid_qr_id(value: Any) -> bool:
     return isinstance(value, str) and bool(QR_ID.match(value))
 
 
+def capture_payment(payment_id: str, amount_paise: int, currency: str = "INR") -> Dict[str, Any]:
+    """Capture an authorized payment (POST /payments/{id}/capture). Needed when the account's
+    capture setting is manual: an authorized payment that is never captured is refunded by
+    Razorpay after a while and the customer gets nothing."""
+    if not valid_payment_id(payment_id):
+        raise RazorpayError("bad payment id")
+    return _request("POST", f"/payments/{payment_id}/capture",
+                    body={"amount": int(amount_paise), "currency": currency})
+
+
 def fetch_payment(payment_id: str) -> Dict[str, Any]:
     if not valid_payment_id(payment_id):
         raise RazorpayError("bad payment id")

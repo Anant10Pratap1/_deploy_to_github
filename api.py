@@ -1982,7 +1982,14 @@ SITEMAP_PAGES = [
     ("/faq", "monthly", "0.6"),
     ("/book-meeting", "monthly", "0.8"),
     ("/feedback", "monthly", "0.3"),
-]
+    # Stage 5: the daily Rashifal pages (recalculated through the day).
+    ("/rashifal", "daily", "0.9"),
+    ("/hi/rashifal", "daily", "0.9"),
+    # The free Kundli Milan calculator.
+    ("/kundli-milan", "monthly", "0.9"),
+    ("/hi/kundli-milan", "monthly", "0.9"),
+] + [(f"/rashifal/{slug}", "daily", "0.8") for slug in __import__("rashifal").SLUGS] \
+  + [(f"/hi/rashifal/{slug}", "daily", "0.8") for slug in __import__("rashifal").SLUGS]
 
 
 @app.get("/sitemap.xml", include_in_schema=False)
