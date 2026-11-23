@@ -60,3 +60,6 @@ backups/
 _public_log.txt
 _to_delete/
 _sd_snapshot*
+tests/qa_report.json
+tests/qa_report.md
+tests/report_matrix.md

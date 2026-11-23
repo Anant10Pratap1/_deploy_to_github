@@ -214,7 +214,7 @@ def run(page, base, fake, errors):
         ok("sign-up lands on the dashboard", "Namaste" in page.inner_text("#view"))
         text = page.inner_text("#view")
         ok("dashboard shows the counters from the database",
-           "3 Free Reports Available" in text and "0/5" in text and "Unlock Your Complete Astrological Analysis" in text, text[:300])
+           "5 of 5 left" in text and "3 free report types" in text and "0/5" in text and "Unlock Your Complete Astrological Analysis" in text, text[:300])
         nav = page.inner_text("#side-nav")
         for label in ("Dashboard", "Daily Horoscope", "Strength Analysis", "Compatibility", "Kundli Generation",
                       "Kundli Charts", "Nakshatra Analysis", "Yoga Analysis", "Matchmaking", "All Reports",
@@ -291,7 +291,7 @@ def run(page, base, fake, errors):
         # ---- AI Astrologer: ten free answers, then the upgrade card ----
         import astrologer as _ast
 
-        def _answer(message, history, language, birth):
+        def _answer(message, history, language, birth, mode="quick"):
             time.sleep(0.6)
             return {"text": "**Saturn** is transiting your tenth house.\n- Career: steady effort pays.\n- Timing: after the "
                             "next new Moon." + (" (from your saved chart)" if birth else ""), "model": "ui-test", "usage": {}}
@@ -323,8 +323,61 @@ def run(page, base, fake, errors):
         page.wait_for_selector(".ast-upgrade", timeout=10000)
         time.sleep(0.6)
         ok("AI Astrologer: no sideways scrolling on a phone",
-           page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"))
+           page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"),
+           page.evaluate("""() => [...document.querySelectorAll('body *')].filter(e => { const r = e.getBoundingClientRect();
+             return r.right > innerWidth + 1 && getComputedStyle(e).position !== 'fixed'; }).slice(0, 6)
+             .map(e => (e.id || e.className || e.tagName) + ':' + Math.round(e.getBoundingClientRect().right)).join(' | ')"""))
         shot("06c-astrologer-phone")
+        page.set_viewport_size({"width": 1280, "height": 900})
+
+        # ---- every sidebar item opens a real page (loop) ----
+        page.goto(base + "/app#dashboard")
+        page.wait_for_selector("#side-nav a")
+        ids = page.eval_on_selector_all("#side-nav a", "els => els.map(a => a.getAttribute('href').slice(1))")
+        dead = []
+        for nav_id in ids:
+            if nav_id == "logout":
+                continue
+            page.goto(base + "/app#" + nav_id)
+            page.wait_for_timeout(250)
+            cur = page.get_attribute("#side-nav a[aria-current=page]", "href") or ""
+            heading = page.locator("#view h1, #view h2").first.inner_text(timeout=8000) if page.locator("#view h1, #view h2").count() else ""
+            if cur != "#" + nav_id or not heading.strip():
+                dead.append(f"{nav_id}:{cur}:{heading[:20]}")
+        ok("every sidebar item opens its page and is highlighted", not dead and len(ids) >= 25, "; ".join(dead) + f" ({len(ids)} items)")
+        page.goto(base + "/app#vedas")
+        page.wait_for_selector(".status-dev")
+        ok("a module in development says so and has no buttons", "In development" in page.inner_text("#view")
+           and page.locator("#view button, #view .btn").count() == 0)
+        page.goto(base + "/app#astronomy")
+        page.wait_for_selector("#view table.data tbody tr", timeout=15000)
+        ok("Astronomy shows the nine grahas from the engine", page.locator("#view table.data tbody tr").count() == 9)
+        page.goto(base + "/app#timings")
+        page.wait_for_selector("#view .chip", timeout=15000)
+        ok("Muhurta and Timings shows Rahu Kaal and Choghadiya", "Rahu Kaal" in page.inner_text("#view") and "Choghadiya" in page.inner_text("#view"))
+        page.fill("#top-search-input", "dasha")
+        page.wait_for_selector("#search-results a")
+        page.press("#top-search-input", "Enter")
+        page.wait_for_timeout(300)
+        ok("top search finds a section and Enter opens it", page.url.endswith("#dasha"))
+        page.click("#btn-notes")
+        ok("notifications open with real account facts", page.locator("#pop-notes li").count() >= 1 and "free" in page.inner_text("#pop-notes").lower())
+        page.click("#btn-notes")
+        page.select_option("#lang-select", "hi")
+        page.goto(base + "/app#astrologer")
+        page.wait_for_selector("#ast-lang")
+        ok("the language choice carries to the AI Astrologer", page.eval_on_selector("#ast-lang", "e => e.value") == "hi")
+        page.select_option("#lang-select", "en")
+        page.set_viewport_size({"width": 1280, "height": 900})
+        ok("desktop: the sidebar is on the left and always visible, no menu button",
+           page.evaluate("document.getElementById('side-nav').getBoundingClientRect().left < 5 && getComputedStyle(document.getElementById('nav-toggle')).display === 'none'"))
+        page.set_viewport_size({"width": 375, "height": 800})
+        page.click("#nav-toggle")
+        page.wait_for_timeout(350)
+        ok("phone: the menu button opens the sidebar as a drawer", page.evaluate("document.getElementById('side-nav').getBoundingClientRect().left >= 0"))
+        page.click("#side-nav a[href='#dashboard']")
+        page.wait_for_timeout(350)
+        ok("phone: choosing a section closes the drawer", page.evaluate("document.getElementById('side-nav').getBoundingClientRect().right <= 1"))
         page.set_viewport_size({"width": 1280, "height": 900})
 
         # ---- Subscription: UPI QR, pay at "Razorpay", the page notices ----

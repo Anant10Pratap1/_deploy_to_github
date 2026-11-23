@@ -74,7 +74,7 @@ def _head(title: str, description: str, canonical: str, ld: List[Dict[str, Any]]
     </button>
     <nav class="lp-menu" id="lp-menu" aria-label="Main">
       <a href="/#sky">Sky now</a><a href="/#kundli">Free Kundli</a><a href="/#panchang">Panchang</a>
-      <a href="/rashifal">Rashifal</a><a href="/kundli-milan">Kundli Milan</a><a href="/#reports">Reports</a><a href="/how-it-works">About</a>
+      <a href="/rashifal">Rashifal</a><a href="/kundli-milan">Kundli Milan</a><a class="lp-nav-ai" href="/app#astrologer">&#10022; AI Astrologer</a><a href="/#reports">Reports</a><a href="/how-it-works">About</a>
       <a class="lp-signin" href="/login">Sign in</a>
       <a class="lp-btn lp-btn-gold lp-btn-sm" href="/login#signup">Get started</a>
     </nav>
@@ -263,11 +263,11 @@ def index_page(sky: Dict[str, Any], base: str) -> str:
 def _head_hi_nav(html_head: str) -> str:
     """Swap the English menu for a Hindi one on the Hindi pages."""
     en_menu = '''      <a href="/#sky">Sky now</a><a href="/#kundli">Free Kundli</a><a href="/#panchang">Panchang</a>
-      <a href="/rashifal">Rashifal</a><a href="/kundli-milan">Kundli Milan</a><a href="/#reports">Reports</a><a href="/how-it-works">About</a>
+      <a href="/rashifal">Rashifal</a><a href="/kundli-milan">Kundli Milan</a><a class="lp-nav-ai" href="/app#astrologer">&#10022; AI Astrologer</a><a href="/#reports">Reports</a><a href="/how-it-works">About</a>
       <a class="lp-signin" href="/login">Sign in</a>
       <a class="lp-btn lp-btn-gold lp-btn-sm" href="/login#signup">Get started</a>'''
     hi_menu = '''      <a href="/#sky">आज का आकाश</a><a href="/#kundli">मुफ़्त कुंडली</a><a href="/#panchang">पंचांग</a>
-      <a href="/hi/rashifal">राशिफल</a><a href="/hi/kundli-milan">कुंडली मिलान</a><a href="/rashifal" hreflang="en" lang="en">English</a>
+      <a href="/hi/rashifal">राशिफल</a><a href="/hi/kundli-milan">कुंडली मिलान</a><a class="lp-nav-ai" href="/app#astrologer">&#10022; AI ज्योतिषी</a><a href="/rashifal" hreflang="en" lang="en">English</a>
       <a class="lp-signin" href="/login">साइन इन</a>
       <a class="lp-btn lp-btn-gold lp-btn-sm" href="/login#signup">शुरू करें</a>'''
     return html_head.replace(en_menu, hi_menu).replace("Skip to content", "मुख्य सामग्री पर जाएँ")

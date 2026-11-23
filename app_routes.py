@@ -85,7 +85,8 @@ def _state(user: Dict[str, Any]) -> entitlements.State:
 @router.get("/api/app/state", tags=["app"])
 def app_state(request: Request):
     user = accounts.user_from_request(request)
-    base = {"navigation": catalog.NAVIGATION, "plans": [p.as_dict() for p in catalog.subscription_plans()],
+    base = {"navigation": catalog.NAVIGATION, "dev_pages": catalog.DEV_PAGES,
+            "plans": [p.as_dict() for p in catalog.subscription_plans()],
             "accounts_enabled": config.accounts_are_configured(),
             "payments_enabled": subscriptions.enabled(), "payment_mode": config.razorpay_mode()}
     if not user:
@@ -248,6 +249,7 @@ class Ask(BaseModel):
     language: str = Field("en", max_length=10)
     kundli_ref: Optional[str] = Field(default=None, max_length=64)
     idempotency_key: Optional[str] = Field(default=None, max_length=64)
+    mode: str = Field("quick", pattern=r"^(quick|detailed)$")
 
 
 @router.get("/api/astrologer/allowance", tags=["app"])
@@ -279,7 +281,7 @@ def astrologer_ask(body: Ask, request: Request):
     idem = body.idempotency_key if body.idempotency_key and IDEM.match(body.idempotency_key) else None
     try:
         out = astrologer.ask(state, body.message.strip(), [t.model_dump() for t in body.history],
-                             body.language, birth, idem)
+                             body.language, birth, idem, mode=body.mode)
     except entitlements.AccessDenied as denied:
         return JSONResponse(status_code=_REASON_STATUS.get(denied.reason, 402),
                             content={"detail": denied.public, "reason": denied.reason,
@@ -366,6 +368,15 @@ def payments_history(request: Request):
     user = _user(request)
     try:
         return JSONResponse({"payments": subscriptions.history(int(user["user_id"]))}, headers=NO_STORE)
+    except subscriptions.PaymentRefused as error:
+        raise _refused(error)
+
+
+@router.get("/api/payments/receipt/{order_id}", tags=["payments"])
+def payments_receipt(order_id: str, request: Request):
+    user = _user(request)
+    try:
+        return JSONResponse(subscriptions.receipt(int(user["user_id"]), order_id), headers=NO_STORE)
     except subscriptions.PaymentRefused as error:
         raise _refused(error)
 

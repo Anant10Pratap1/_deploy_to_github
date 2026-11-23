@@ -157,6 +157,22 @@ MODEL_INPUT_USD_PER_M = _env_number("SD_MODEL_INPUT_USD_PER_M", 0.75, float, 0.0
 MODEL_OUTPUT_USD_PER_M = _env_number("SD_MODEL_OUTPUT_USD_PER_M", 3.75, float, 0.0, 1000.0)
 CHAT_MAX_OUTPUT_TOKENS = _env_number("CHAT_MAX_OUTPUT_TOKENS", 1500, int, 64, 16384)
 
+# AI Astrologer (astrologer.py) - the one place its model settings live.
+#   SD_AI_TEMPERATURE   0.25: steady, low-speculation answers. Gemini 3.x models use fixed
+#                       sampling and ignore it (the adapter warns); it applies to the fallbacks.
+#   SD_AI_QUICK_TOKENS / SD_AI_DETAILED_TOKENS: output ceilings for the two answer modes.
+#   SD_AI_ATTEMPT_SECONDS: one model attempt; a stalled model is abandoned for the next.
+#   SD_AI_DEADLINE_SECONDS: the whole answer, across fallbacks and retries.
+#   SD_AI_THINKING_LEVEL: "low" thinking on Gemini 3.x (faster for conversation).
+AI_TEMPERATURE = _env_number("SD_AI_TEMPERATURE", 0.25, float, 0.0, 1.0)
+AI_QUICK_TOKENS = _env_number("SD_AI_QUICK_TOKENS", 700, int, 200, 8192)
+AI_DETAILED_TOKENS = _env_number("SD_AI_DETAILED_TOKENS", 1600, int, 300, 8192)
+AI_ATTEMPT_SECONDS = _env_number("SD_AI_ATTEMPT_SECONDS", 16.0, float, 10.0, 60.0)
+AI_DEADLINE_SECONDS = _env_number("SD_AI_DEADLINE_SECONDS", 45.0, float, 15.0, 120.0)
+AI_THINKING_LEVEL = (os.getenv("SD_AI_THINKING_LEVEL") or "low").strip().lower()
+if AI_THINKING_LEVEL not in ("", "minimal", "low", "medium", "high"):
+    AI_THINKING_LEVEL = "low"
+
 # Wall-clock budget for ONE report across every model and retry. Per-attempt
 # timeouts alone allow models x passes x timeout (about 7 minutes by default).
 LLM_TOTAL_DEADLINE_SECONDS = _env_number("LLM_TOTAL_DEADLINE_SECONDS", 150.0, float, 5.0, 900.0)

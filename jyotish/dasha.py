@@ -14,7 +14,7 @@ ORDER and PROPORTIONS are unaffected.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
 from . import precision as P
@@ -64,6 +64,15 @@ def timeline(birth: datetime, moon_sidereal: float, depth: int = 3,
     """
     if depth < 1 or depth > 3:
         raise ValueError("depth must be 1..3")
+    # Work on the true instant (UTC) and show every boundary in the birth's own zone: adding
+    # days to a zone-aware local time is wall-clock arithmetic, which shifts a boundary by up
+    # to an hour when the offset differs (daylight saving, wartime time).
+    zone = birth.tzinfo
+    if zone is not None:
+        naive_utc = birth.astimezone(timezone.utc).replace(tzinfo=None)
+        tl = timeline(naive_utc, moon_sidereal, depth, year_days, horizon_years)
+        _to_zone(tl, zone)
+        return tl
     mb = moon_balance(moon_sidereal)
     first = mb["lord"]
     full_days = mb["years"] * year_days
@@ -82,6 +91,14 @@ def timeline(birth: datetime, moon_sidereal: float, depth: int = 3,
         if (cur - birth).days > horizon_years * year_days:
             break
     return out
+
+
+def _to_zone(nodes: List[Dict], zone) -> None:
+    for n in nodes:
+        n["start"] = n["start"].replace(tzinfo=timezone.utc).astimezone(zone)
+        n["end"] = n["end"].replace(tzinfo=timezone.utc).astimezone(zone)
+        if "children" in n:
+            _to_zone(n["children"], zone)
 
 
 def find_period(tl: List[Dict], when: datetime, depth: int = 3) -> List[Dict]:

@@ -50,6 +50,7 @@ def import_report_service():
     fakes["astro_service"] = astro_service
 
     added = [k for k in fakes if k not in sys.modules]
+    was_loaded = "report_service" in sys.modules
     for k in added:
         sys.modules[k] = fakes[k]
     try:
@@ -58,6 +59,11 @@ def import_report_service():
     finally:
         for k in added:
             sys.modules.pop(k, None)
+        if added and not was_loaded:
+            # This copy is wired to the fakes above; keep it for this module only, so later
+            # tests that import report_service get the real one (the leak made the report
+            # matrix's Complete Life Reading fail with "patched in test").
+            sys.modules.pop("report_service", None)
 
 
 RS = import_report_service()

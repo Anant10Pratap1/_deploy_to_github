@@ -70,7 +70,7 @@ rather than:
 # IMPORTS
 # ======================================================================
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -2092,7 +2092,16 @@ def calculate_dasha(
 
     sequence = []
 
-    current_date = birth_datetime
+    # Arithmetic on the true instant: adding days to a zone-aware LOCAL time is wall-clock
+    # arithmetic in Python, so a period spanning a daylight-saving or wartime offset change
+    # would start up to an hour off. Each start is shown back in the birth's own time zone.
+    birth_zone = getattr(birth_datetime, "tzinfo", None)
+
+    def _local(instant):
+        return instant.astimezone(birth_zone) if birth_zone is not None else instant
+
+    current_date = (birth_datetime.astimezone(timezone.utc)
+                    if birth_zone is not None else birth_datetime)
 
     first_years = remaining_years
 
@@ -2105,7 +2114,7 @@ def calculate_dasha(
             first_years,
 
         "start":
-            current_date,
+            _local(current_date),
     })
 
     current_date = (
@@ -2145,7 +2154,7 @@ def calculate_dasha(
                 years,
 
             "start":
-                current_date,
+                _local(current_date),
         })
 
         current_date = (

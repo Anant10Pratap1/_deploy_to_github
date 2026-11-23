@@ -330,7 +330,7 @@
     });
     var f = cat.free || {};
     if (f.reports) { FREE_REPORTS = f.reports; }
-    [["reports", f.reports], ["kundli", f.kundli], ["matchmaking", f.matchmaking], ["details", f.visible_details]].forEach(function (kv) {
+    [["reports", f.reports], ["kundli", f.kundli], ["matchmaking", f.matchmaking], ["details", f.visible_details], ["ai", f.ai_answers]].forEach(function (kv) {
       if (kv[1] === undefined) { return; }
       Array.prototype.forEach.call(document.querySelectorAll('[data-free="' + kv[0] + '"]'), function (n) { n.textContent = String(kv[1]); });
     });

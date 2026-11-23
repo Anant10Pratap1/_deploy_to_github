@@ -289,3 +289,21 @@ def history(user_id: int) -> List[Dict[str, Any]]:
                     "method": r.get("method"), "mode": r.get("mode"), "created_at": r.get("created_at"),
                     "starts_at": r.get("starts_at"), "ends_at": r.get("ends_at")})
     return out
+
+
+def receipt(user_id: int, order_id: Any) -> Dict[str, Any]:
+    """A payment receipt for one PAID order of this account, from the verified record only.
+    It is a receipt, not a GST tax invoice (no GSTIN is configured)."""
+    _require_enabled()
+    row = _owned(user_id, order_id)
+    if row.get("status") != "paid":
+        raise PaymentRefused("not_paid", "A receipt is available once a payment is confirmed.", 404)
+    plan = catalog.subscription_plan(str(row.get("plan_id") or ""))
+    period = next((h for h in history(user_id) if h.get("order_id") == row.get("order_id")), {})
+    return {"receipt_number": row.get("order_id"), "payment_id": row.get("payment_id"),
+            "paid_at": row.get("updated_at") or row.get("created_at"), "plan_id": row.get("plan_id"),
+            "plan_name": plan.name if plan else row.get("plan_id"),
+            "amount_inr": round(int(row.get("amount_paise") or 0) / 100, 2), "currency": row.get("currency", "INR"),
+            "method": row.get("method"), "mode": row.get("mode"),
+            "starts_at": period.get("starts_at"), "ends_at": period.get("ends_at"),
+            "seller": "Sanatan Drishti", "kind": "Payment receipt"}

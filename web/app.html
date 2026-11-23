@@ -10,20 +10,42 @@
 <link rel="stylesheet" href="/static/sd-app.css">
 </head>
 <body class="app">
+<a class="skip-link" href="#view">Skip to content</a>
 <header class="topbar">
+  <button id="nav-toggle" class="icon-btn nav-toggle" type="button" aria-controls="side-nav" aria-expanded="false" aria-label="Open the sections menu">☰</button>
   <a class="brand" href="/app#dashboard"><span class="brand-mark">ॐ</span><span><span class="brand-name">Sanatan Drishti</span><span class="brand-sub">Jyotish · Calculated</span></span></a>
-  <div class="right">
-    <span id="plan-badge" class="badge badge-free">Free plan</span>
-    <span id="user-email" class="email muted" style="color:var(--gold-pale)"></span>
-    <button id="nav-toggle" class="btn btn-sm nav-toggle" type="button" aria-controls="side-nav" aria-expanded="false">☰ Menu</button>
+  <nav class="crumbs" aria-label="Breadcrumb"><span id="crumb-group"></span><span class="sep" aria-hidden="true">›</span><span id="crumb-page" aria-current="page"></span></nav>
+  <form class="top-search" id="top-search" role="search" autocomplete="off">
+    <label class="sr-only" for="top-search-input">Search sections</label>
+    <span class="ico" aria-hidden="true">⌕</span>
+    <input id="top-search-input" type="search" placeholder="Search sections, reports, tools…" aria-controls="search-results" aria-expanded="false">
+    <ul id="search-results" class="search-results" role="listbox" hidden></ul>
+  </form>
+  <div class="top-icons">
+    <button id="btn-search" class="icon-btn only-small" type="button" aria-label="Search">⌕</button>
+    <div class="pop-wrap">
+      <button id="btn-notes" class="icon-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="pop-notes" aria-label="Notifications">🔔<span id="notes-dot" class="dot" hidden></span></button>
+      <div id="pop-notes" class="pop" role="dialog" aria-label="Notifications" hidden></div>
+    </div>
+    <label class="sr-only" for="lang-select">Language for reports and the AI Astrologer</label>
+    <select id="lang-select" class="lang-select" title="Language for reports and the AI Astrologer">
+      <option value="en">EN</option><option value="hi">हि</option><option value="mr">म</option><option value="gu">ગુ</option>
+      <option value="bn">বা</option><option value="ta">த</option><option value="te">తె</option><option value="kn">ಕ</option>
+      <option value="ml">മ</option><option value="or">ଓ</option>
+    </select>
+    <a class="icon-btn" href="/faq" aria-label="Help and FAQ" title="Help and FAQ">?</a>
+    <a id="plan-badge" class="badge badge-free" href="#subscription" title="Your plan">Free plan</a>
+    <a class="icon-btn avatar" href="#profile" aria-label="My profile" title="My profile"><span id="user-initial">☺</span></a>
+    <span id="user-email" class="sr-only"></span>
   </div>
 </header>
 <div class="shell">
+  <nav id="side-nav" class="side" aria-label="Sections"></nav>
+  <div class="scrim" id="nav-scrim" hidden></div>
   <h1 class="sr-only">Sanatan Drishti dashboard</h1>
   <main id="view" class="view" tabindex="-1">
     <div class="loading"><span class="spinner dark"></span> Loading your dashboard…</div>
   </main>
-  <nav id="side-nav" class="side" aria-label="Sections"></nav>
 </div>
 <script src="/static/sd-app.js"></script>
 </body>

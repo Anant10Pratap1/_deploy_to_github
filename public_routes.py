@@ -285,6 +285,7 @@ def public_catalog() -> Dict[str, Any]:
             "free": {"reports": catalog.FREE_REPORT_ALLOWANCE,
                      "period": "account" if catalog.FREE_REPORT_PERIOD == "life" else "day",
                      "kundli": catalog.FREE_KUNDLI_LIMIT, "matchmaking": catalog.FREE_MATCHMAKING_LIMIT,
+                     "ai_answers": __import__("astrologer").FREE_AI_RESPONSES,
                      "visible_details": catalog.FREE_DETAIL_LIMIT},
             "plans": [{"id": p.id, "name": p.name, "price_inr": p.price_inr, "months": p.months}
                       for p in catalog.subscription_plans()]}

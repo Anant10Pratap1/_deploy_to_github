@@ -406,6 +406,25 @@ class PublicRoutes(unittest.TestCase):
         self.assertIn("/hi/kundli-milan</loc>", sitemap)
         self.assertIn('href="/kundli-milan"', self.client.get("/").text)
 
+    def test_the_landing_page_shows_the_ai_astrologer(self):
+        page = self.client.get("/").text
+        self.assertIn('id="astrologer"', page)
+        self.assertIn('class="lp-nav-ai" href="/app#astrologer"', page)
+        self.assertIn('href="#astrologer"', page)                      # the hero button
+        self.assertIn('data-free="ai"', page)
+        self.assertEqual(self.client.get("/api/public/catalog").json()["free"]["ai_answers"], 10)
+        self.pr._page_cache.clear()
+        for path in ("/rashifal", "/hi/rashifal", "/kundli-milan", "/hi/kundli-milan"):
+            self.assertIn('href="/app#astrologer"', self.client.get(path).text, path)
+
+    def test_the_landing_page_is_long_form(self):
+        page = self.client.get("/").text
+        for marker in ('class="lp-quick-grid"', 'id="astrologer"', 'id="dasha"', 'id="sky"', 'id="panchang"', 'id="rashifal"',
+                       'id="kundli"', 'id="matching"', 'id="features"', 'id="reports"', 'id="numerology"', 'id="plans"',
+                       'aria-labelledby="faq-h"', 'aria-labelledby="why-h"', "Discover the wisdom written in your cosmic blueprint"):
+            self.assertIn(marker, page)
+        self.assertEqual(page.count("In development"), 3)              # the modules not built yet say so
+
     def test_health_keeps_the_sky_warm(self):
         import time as _time
         self.pr._sky_cache.clear()

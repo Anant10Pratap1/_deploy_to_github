@@ -550,21 +550,81 @@ def full_reading(inputs: Dict[str, Any]) -> Dict[str, Any]:
                    missing_sections=out.get("missing_sections") or [], usage=out.get("usage"))
 
 
+def dasha_timeline(chart: Dict[str, Any], now: Optional[datetime] = None) -> Dict[str, Any]:
+    """
+    The Vimshottari timeline of a calculated chart, three levels deep (jyotish.dasha: Maha ->
+    Antar -> Pratyantar), anchored on the true birth instant and shown in the birth time zone.
+    {"maha": [...], "chain": [maha, antar, pratyantar] running at `now`, "birth": {...}}.
+    """
+    from zoneinfo import ZoneInfo
+    from jyotish import dasha as D
+    bp = chart.get("birth_profile") or {}
+    moon = ((chart.get("planets") or {}).get("moon") or {}).get("sidereal")
+    local = bp.get("local_datetime")
+    if moon is None or not local:
+        return {"maha": [], "chain": [], "birth": {}}
+    birth = local if isinstance(local, datetime) else datetime.fromisoformat(str(local))
+    try:
+        birth = birth.astimezone(ZoneInfo(bp.get("timezone"))) if bp.get("timezone") else birth
+    except Exception:
+        pass
+    timeline = D.timeline(birth, float(moon), depth=3)
+    when = now or datetime.now(timezone.utc)
+    chain = D.find_period(timeline, when.astimezone(birth.tzinfo) if birth.tzinfo else when, depth=3)
+    return {"maha": timeline, "chain": chain, "birth": D.moon_balance(float(moon))}
+
+
+def _day(value: datetime) -> str:
+    return value.strftime("%d %b %Y")
+
+
 def dasha(inputs: Dict[str, Any]) -> Dict[str, Any]:
     chart = _chart(birth_from(inputs))
     d = chart.get("dasha") or {}
-    rows = []
-    for period in d.get("sequence") or []:
-        start = str(period.get("start", ""))[:10]
-        rows.append([period.get("lord", "-"), f"{float(period.get('years', 0)):.2f}", start])
-    blocks = [{"type": "kv", "heading": "Vimshottari dasha", "rows": [
-        ["Birth nakshatra", d.get("nakshatra", "-")], ["Dasha at birth", d.get("birth_lord", "-")],
-        ["Balance at birth (years)", f"{float(d.get('remaining_years', 0)):.2f}"]]},
-        {"type": "table", "heading": "Mahadasha periods", "columns": ["Lord", "Years", "Starts"], "rows": rows}]
+    t = dasha_timeline(chart)
+    chain = t["chain"]
+    running = [n["lord"] for n in chain]
+    now_line = " / ".join(f"{n['lord']} ({lvl}, {_day(n['start'])} to {_day(n['end'])})"
+                          for n, lvl in zip(chain, ("Mahadasha", "Antardasha", "Pratyantardasha")))
+    birth = t["birth"]
+    kv = [["Birth nakshatra", d.get("nakshatra", "-")],
+          ["Dasha at birth", d.get("birth_lord", "-")],
+          ["Balance at birth", f"{float(d.get('remaining_years', 0)):.2f} years of {birth.get('years', '-')}"
+           + (f" ({100 * (1 - birth['elapsed_fraction']):.1f}% of the nakshatra still to run)" if birth else "")],
+          ["Running now", now_line or "-"]]
+    maha_rows = []
+    for n in t["maha"][:9]:
+        mark = "◆ now" if chain and n is chain[0] else ""
+        maha_rows.append([n["lord"], f"{n['days'] / 365.2425:.2f}", _day(n["start"]), _day(n["end"]), mark])
+    # The first Mahadasha starts before birth (only its balance is lived): show the birth date instead.
+    bp = chart.get("birth_profile") or {}
+    if maha_rows and bp.get("local_datetime"):
+        maha_rows[0][1] = f"{float(d.get('remaining_years', 0)):.2f}"
+        maha_rows[0][2] = _day(datetime.fromisoformat(str(bp["local_datetime"])))
+    blocks = [{"type": "kv", "heading": "Vimshottari dasha", "rows": kv},
+              {"type": "table", "heading": "Mahadasha periods", "columns": ["Lord", "Years", "Starts", "Ends", ""],
+               "rows": maha_rows}]
+    if chain:
+        antar = [[n["lord"], _day(n["start"]), _day(n["end"]), "◆ now" if len(chain) > 1 and n is chain[1] else ""]
+                 for n in chain[0].get("children") or []]
+        blocks.append({"type": "table", "heading": f"Antardashas of {chain[0]['lord']} Mahadasha",
+                       "columns": ["Antardasha", "Starts", "Ends", ""], "rows": antar})
+    if len(chain) > 1:
+        praty = [[n["lord"], _day(n["start"]), _day(n["end"]), "◆ now" if len(chain) > 2 and n is chain[2] else ""]
+                 for n in chain[1].get("children") or []]
+        blocks.append({"type": "table", "heading": f"Pratyantardashas of {chain[0]['lord']}-{chain[1]['lord']}",
+                       "columns": ["Pratyantardasha", "Starts", "Ends", ""], "rows": praty})
     s = _section(chart, "dasha")
     if s:
         blocks.append({"type": "text", "heading": s["title"], "text": s["text"]})
-    return _result("Dasha Timeline", _who(chart), blocks, "calculated", chart)
+    blocks.append({"type": "text", "heading": "How this is calculated",
+                   "text": ("Vimshottari dasha from the Moon's sidereal (Lahiri) longitude: its nakshatra gives the "
+                            "first lord, the part of the nakshatra still to run gives the balance, then the nine "
+                            "lords follow in the fixed order Ketu 7, Venus 20, Sun 6, Moon 10, Mars 7, Rahu 18, "
+                            "Jupiter 16, Saturn 19, Mercury 17 years (120 in all; a year = 365.2425 days). "
+                            "Antardashas and pratyantardashas divide each period in the same proportions. "
+                            "Dates are counted on the true birth instant and shown in the birth time zone.")})
+    return _result("Dasha Timeline", _who(chart), blocks, "calculated", chart, running=running)
 
 
 def _deep_report(inputs: Dict[str, Any], title: str, ids: List[str]) -> Dict[str, Any]:

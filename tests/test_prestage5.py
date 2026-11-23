@@ -1040,7 +1040,7 @@ class Routes(Db):
     def test_ai_astrologer_route_counts_and_refuses_the_eleventh(self):
         import astrologer
         saved = astrologer._agent_answer
-        astrologer._agent_answer = lambda message, history, language, birth: {
+        astrologer._agent_answer = lambda message, history, language, birth, mode="quick": {
             "text": "Jupiter favours study this year." + (" [birth]" if birth else ""), "model": "m", "usage": {}}
         try:
             self.assertEqual(self.client.post("/api/astrologer/ask", json={"message": "hi"}).status_code, 401)
@@ -1083,6 +1083,35 @@ class Routes(Db):
             self.assertEqual(self.client.get("/api/astrologer/allowance").json()["allowance"]["used"], 0)
         finally:
             astrologer._agent_answer = saved
+
+    def test_a_receipt_only_for_your_own_paid_order(self):
+        self.signup()
+        order = self.client.post("/api/payments/create-order", json={"plan_id": "premium_month"}).json()["order_id"]
+        self.assertEqual(self.client.get(f"/api/payments/receipt/{order}").status_code, 404)        # not paid yet
+        payment = self.fake.pay(order)
+        ok = self.client.post("/api/payments/verify", json={"razorpay_order_id": order, "razorpay_payment_id": payment,
+                                                            "razorpay_signature": TP.sign(order, payment)})
+        self.assertEqual(ok.json()["status"], "paid", ok.text)
+        r = self.client.get(f"/api/payments/receipt/{order}").json()
+        plan = catalog.subscription_plan("premium_month")
+        self.assertEqual((r["receipt_number"], r["payment_id"], r["amount_inr"], r["kind"]),
+                         (order, payment, float(plan.price_inr), "Payment receipt"))
+        self.assertTrue(r["ends_at"])
+        self.client.post("/api/auth/logout", json={})
+        self.signup("someone.else@example.test")
+        self.assertEqual(self.client.get(f"/api/payments/receipt/{order}").status_code, 404)    # not theirs
+
+    def test_every_navigation_item_has_a_page(self):
+        pages = {"dashboard", "report", "astrologer", "all_reports", "my_reports", "subscription", "profile", "logout",
+                 "astronomy", "timings", "dev"}
+        state = self.client.get("/api/app/state").json()
+        for item in state["navigation"]:
+            self.assertIn(item["page"], pages, item)
+            if item["page"] == "report":
+                self.assertIsNotNone(catalog.get(item["report"]), item)
+            if item["page"] == "dev":
+                self.assertTrue(state["dev_pages"][item["id"]]["plan"], item)
+        self.assertEqual(len({i["id"] for i in state["navigation"]}), len(state["navigation"]))
 
     def test_free_report_generates_is_saved_and_reopens(self):
         self.signup()

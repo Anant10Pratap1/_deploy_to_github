@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, asdict
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 
 def _int(name: str, default: int, low: int, high: int) -> int:
@@ -160,23 +160,79 @@ def get(report_id: str) -> Optional[Report]:
 # Navigation (Module 2): built by the website from this list, in this order. `page` is the
 # view the single-page app opens; `report` ties a page to a catalog entry.
 NAVIGATION: List[Dict[str, str]] = [
-    {"id": "dashboard", "label": "Dashboard", "icon": "⌂", "page": "dashboard"},
-    {"id": "horoscope", "label": "Daily Horoscope", "icon": "☀", "page": "report", "report": "horoscope"},
-    {"id": "strength", "label": "Strength Analysis", "icon": "⚖", "page": "report", "report": "strength"},
-    {"id": "daily_details", "label": "Today's Panchang", "icon": "✺", "page": "report", "report": "daily_details"},
-    {"id": "compatibility", "label": "Compatibility", "icon": "♡", "page": "report", "report": "compatibility"},
-    {"id": "kundli", "label": "Kundli Generation", "icon": "◈", "page": "report", "report": "kundli"},
-    {"id": "kundli_charts", "label": "Kundli Charts", "icon": "▦", "page": "report", "report": "kundli_charts"},
-    {"id": "nakshatra", "label": "Nakshatra Analysis", "icon": "✶", "page": "report", "report": "nakshatra"},
-    {"id": "yoga", "label": "Yoga Analysis", "icon": "☸", "page": "report", "report": "yoga"},
-    {"id": "matchmaking", "label": "Matchmaking", "icon": "⚭", "page": "report", "report": "matchmaking"},
-    {"id": "astrologer", "label": "AI Astrologer", "icon": "✦", "page": "astrologer"},
-    {"id": "all_reports", "label": "All Reports", "icon": "▤", "page": "all_reports"},
-    {"id": "my_reports", "label": "My Reports", "icon": "☰", "page": "my_reports"},
-    {"id": "subscription", "label": "Subscription and Payments", "icon": "₹", "page": "subscription"},
-    {"id": "profile", "label": "My Profile", "icon": "☺", "page": "profile"},
-    {"id": "logout", "label": "Logout", "icon": "⏻", "page": "logout"},
+    # group, then items. Every item opens a real page: a catalogue report, a built page, or a
+    # "dev" page that says plainly the module is in development (no pretend buttons).
+    {"id": "dashboard", "label": "Dashboard", "icon": "⌂", "page": "dashboard", "group": "Dashboard"},
+
+    {"id": "kundli", "label": "Kundli Generation", "icon": "◈", "page": "report", "report": "kundli", "group": "Astrology"},
+    {"id": "kundli_charts", "label": "Kundli Charts", "icon": "▦", "page": "report", "report": "kundli_charts", "group": "Astrology"},
+    {"id": "nakshatra", "label": "Nakshatra Analysis", "icon": "✶", "page": "report", "report": "nakshatra", "group": "Astrology"},
+    {"id": "dasha", "label": "Vimshottari Dasha", "icon": "⧗", "page": "report", "report": "dasha", "group": "Astrology"},
+    {"id": "yoga", "label": "Yoga Analysis", "icon": "☸", "page": "report", "report": "yoga", "group": "Astrology"},
+    {"id": "strength", "label": "Strength Analysis", "icon": "⚖", "page": "report", "report": "strength", "group": "Astrology"},
+    {"id": "horoscope", "label": "Daily Horoscope", "icon": "☀", "page": "report", "report": "horoscope", "group": "Astrology"},
+    {"id": "monthly_horoscope", "label": "Monthly Horoscope", "icon": "☾", "page": "report", "report": "monthly_horoscope", "group": "Astrology"},
+    {"id": "yearly_horoscope", "label": "Yearly Horoscope", "icon": "♄", "page": "report", "report": "yearly_horoscope", "group": "Astrology"},
+
+    {"id": "astrologer", "label": "AI Astrologer", "icon": "✦", "page": "astrologer", "group": "AI Astrologer"},
+
+    {"id": "matchmaking", "label": "Matchmaking", "icon": "⚭", "page": "report", "report": "matchmaking", "group": "Kundli Matching"},
+    {"id": "compatibility", "label": "Compatibility", "icon": "♡", "page": "report", "report": "compatibility", "group": "Kundli Matching"},
+
+    {"id": "full_reading", "label": "Complete Life Reading", "icon": "❖", "page": "report", "report": "full_reading", "group": "Reports"},
+    {"id": "career", "label": "Career and Wealth", "icon": "♛", "page": "report", "report": "career", "group": "Reports"},
+    {"id": "marriage", "label": "Marriage and Relationships", "icon": "❦", "page": "report", "report": "marriage", "group": "Reports"},
+    {"id": "remedies", "label": "Remedies and Guidance", "icon": "☘", "page": "report", "report": "remedies", "group": "Reports"},
+    {"id": "all_reports", "label": "All Reports", "icon": "▤", "page": "all_reports", "group": "Reports"},
+    {"id": "my_reports", "label": "My Reports", "icon": "☰", "page": "my_reports", "group": "Reports"},
+
+    {"id": "numerology", "label": "Numerology", "icon": "№", "page": "report", "report": "numerology", "group": "Numerology"},
+
+    {"id": "astronomy", "label": "Sky and Planetary Motion", "icon": "☉", "page": "astronomy", "group": "Astronomy"},
+
+    {"id": "daily_details", "label": "Today's Panchang", "icon": "✺", "page": "report", "report": "daily_details", "group": "Panchang and Calendar"},
+    {"id": "timings", "label": "Muhurta and Timings", "icon": "◷", "page": "timings", "group": "Panchang and Calendar"},
+    {"id": "festivals", "label": "Festivals and Calendar", "icon": "❁", "page": "dev", "group": "Panchang and Calendar"},
+
+    {"id": "wellness", "label": "Yoga and Wellness", "icon": "❀", "page": "dev", "group": "Yoga and Wellness"},
+
+    {"id": "vedas", "label": "Vedas and Upanishads", "icon": "॥", "page": "dev", "group": "Sanatan Knowledge"},
+    {"id": "gita", "label": "Bhagavad Gita", "icon": "☙", "page": "dev", "group": "Sanatan Knowledge"},
+
+    {"id": "profile", "label": "My Profile", "icon": "☺", "page": "profile", "group": "My Account"},
+    {"id": "subscription", "label": "Subscription and Payments", "icon": "₹", "page": "subscription", "group": "My Account"},
+    {"id": "settings", "label": "Settings", "icon": "⚙", "page": "dev", "group": "My Account"},
+    {"id": "logout", "label": "Logout", "icon": "⏻", "page": "logout", "group": "My Account"},
 ]
+
+# What each in-development module will hold (shown on its page; nothing on it is clickable).
+DEV_PAGES: Dict[str, Dict[str, Any]] = {
+    "festivals": {"title": "Festivals and Calendar", "plan": [
+        "Hindu calendar month by month (amanta and purnimanta), with tithi at sunrise for your city",
+        "Festival dates (Ekadashi, Purnima, Amavasya, Navratri, Diwali and more) calculated, not copied",
+        "Your own festival list with reminders"],
+        "now": "Today's tithi, nakshatra, yoga, karana and timings are already live under Today's Panchang and Muhurta and Timings."},
+    "wellness": {"title": "Yoga and Wellness", "plan": [
+        "Daily practice suggestions (asana, pranayama, meditation) for the day's Panchang",
+        "Practices traditionally linked to the planets strong or weak in your chart",
+        "Guided routines, clearly marked as traditional practice and not medical advice"],
+        "now": "Your planetary strengths are already available in Strength Analysis."},
+    "vedas": {"title": "Vedas and Upanishads", "plan": [
+        "An introduction to the four Vedas and the principal Upanishads",
+        "Selected passages with transliteration and translation, and their sources",
+        "Search across the library"],
+        "now": "The AI Astrologer already draws on the classical Jyotish reference library."},
+    "gita": {"title": "Bhagavad Gita", "plan": [
+        "All 18 chapters with Sanskrit, transliteration and translation",
+        "A verse for the day",
+        "Search by theme"],
+        "now": "Ask the AI Astrologer about a theme in the meantime."},
+    "settings": {"title": "Settings", "plan": [
+        "Default language for reports and the AI Astrologer",
+        "Chart style (North or South Indian) and default location for timings",
+        "E-mail preferences"],
+        "now": "Your name and birth details are under My Profile; plan and payments under Subscription and Payments."},
+}
 
 
 def filter_details(details: List, is_premium: bool, visible_limit: int = FREE_DETAIL_LIMIT) -> Dict:

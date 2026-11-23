@@ -349,6 +349,8 @@ def build_chat_model(
     api_key: str | None = None,
     max_output_tokens: int | None = None,
     timeout: float | None = None,
+    thinking_level: str | None = None,
+    temperature: float | None = None,
 ):
     """
     Turn one resolved integration into a LangChain chat model.
@@ -363,7 +365,9 @@ def build_chat_model(
 
     kind = resolved.type
 
-    temperature = _float(resolved.get("temperature", "0.4"), 0.4)
+    # A caller-set temperature (the AI Astrologer's own setting) wins over the integration's.
+    temperature = (float(temperature) if temperature is not None
+                   else _float(resolved.get("temperature", "0.4"), 0.4))
 
     # Always set an explicit output ceiling and a timeout: never rely on a
     # provider's own default (see config.LLM_MAX_OUTPUT_TOKENS).
@@ -395,7 +399,7 @@ def build_chat_model(
         # Optional speed-up (GEMINI_THINKING_LEVEL): less "thinking" before the
         # answer on Gemini 3.x. If this adapter version does not accept the
         # setting, carry on without it rather than failing the request.
-        level = config.GEMINI_THINKING_LEVEL
+        level = thinking_level or config.GEMINI_THINKING_LEVEL
         if level and str(gemini_kwargs["model"]).startswith("gemini-3"):
             try:
                 return ChatGoogleGenerativeAI(thinking_level=level, **gemini_kwargs)
@@ -529,6 +533,8 @@ def invoke_active(
     max_output_tokens: int | None = None,
     deadline_seconds: float | None = None,
     attempt_timeout: float | None = None,
+    thinking_level: str | None = None,
+    temperature: float | None = None,
 ) -> tuple[Any, str]:
     """
     Send `messages` to whichever provider is active, walking that
@@ -618,10 +624,14 @@ def invoke_active(
                 break
 
             try:
+                extra = {"thinking_level": thinking_level} if thinking_level else {}
+                if temperature is not None:
+                    extra["temperature"] = temperature
                 model = build_chat_model(
                     chosen, model_name=name, api_key=api_key,
                     max_output_tokens=max_output_tokens,
                     timeout=min(per_attempt, remaining()),
+                    **extra,
                 )
 
                 if tools:

@@ -227,30 +227,179 @@
       var premium = s.summary && s.summary.premium;
       badge.className = "badge " + (premium ? "badge-premium" : "badge-free");
       badge.textContent = premium ? "★ Premium" : "Free plan";
-      renderNav();
       return s;
     });
   }
 
   function currentPage() { return (location.hash || "#dashboard").slice(1).split("?")[0] || "dashboard"; }
 
+  // ---------------- navigation: permanent left sidebar, grouped ----------------
+  var OPEN_GROUPS = {};
+  function storeGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function storeSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } }
+  try { OPEN_GROUPS = JSON.parse(storeGet("sd-nav-open") || "{}") || {}; } catch (e) { OPEN_GROUPS = {}; }
+
+  function navGroups() {
+    var groups = [], byName = {};
+    STATE.navigation.forEach(function (item) {
+      var g = item.group || "More";
+      if (!byName[g]) { byName[g] = { name: g, items: [] }; groups.push(byName[g]); }
+      byName[g].items.push(item);
+    });
+    return groups;
+  }
+
+  function navLink(item, page) {
+    var r = item.report ? reportById(item.report) : null;
+    var locked = r && r.access_now && !r.access_now.allowed;
+    var a = el("a", { href: "#" + item.id, "aria-current": item.id === page ? "page" : null, title: item.label }, [
+      el("span", { cls: "ico", "aria-hidden": "true", text: item.icon }),
+      el("span", { cls: "lbl", text: item.label }),
+      item.page === "dev" ? el("span", { cls: "pill-dev", text: "soon" }) : null,
+      locked ? el("span", { cls: "lock", title: "Locked on your plan", text: "🔒" }) : null
+    ]);
+    if (item.page === "logout") { a.addEventListener("click", function (e) { e.preventDefault(); logout(); }); }
+    return a;
+  }
+
   function renderNav() {
     var nav = clear(document.getElementById("side-nav"));
-    nav.appendChild(el("div", { cls: "nav-head", text: "Sections" }));
     var page = currentPage();
-    STATE.navigation.forEach(function (item) {
-      var r = item.report ? reportById(item.report) : null;
-      var locked = r && r.access_now && !r.access_now.allowed;
-      var a = el("a", { href: "#" + item.id, "aria-current": item.id === page ? "page" : null }, [
-        el("span", { cls: "ico", "aria-hidden": "true", text: item.icon }),
-        el("span", { text: item.label }),
-        locked ? el("span", { cls: "lock", title: "Locked", text: "🔒" }) : null
-      ]);
-      if (item.page === "logout") {
-        a.addEventListener("click", function (e) { e.preventDefault(); logout(); });
+    navGroups().forEach(function (g, gi) {
+      var active = g.items.some(function (i) { return i.id === page; });
+      if (g.items.length === 1 && g.name === g.items[0].label) {          // a group that is one page
+        nav.appendChild(el("div", { cls: "nav-group nav-single" }, [navLink(g.items[0], page)]));
+        return;
       }
-      nav.appendChild(a);
+      var open = active || OPEN_GROUPS[g.name] !== false;          // open unless this person collapsed it
+      var listId = "nav-g-" + gi;
+      var head = el("button", { type: "button", cls: "nav-group-head", "aria-expanded": String(open), "aria-controls": listId }, [
+        el("span", { text: g.name }), el("span", { cls: "chev", "aria-hidden": "true", text: "▾" })]);
+      var list = el("div", { cls: "nav-group-items", id: listId }, g.items.map(function (i) { return navLink(i, page); }));
+      if (!open) { list.hidden = true; }
+      head.addEventListener("click", function () {
+        var now = head.getAttribute("aria-expanded") !== "true";
+        head.setAttribute("aria-expanded", String(now));
+        list.hidden = !now;
+        OPEN_GROUPS[g.name] = now;
+        storeSet("sd-nav-open", JSON.stringify(OPEN_GROUPS));
+      });
+      nav.appendChild(el("div", { cls: "nav-group" + (active ? " has-active" : "") }, [head, list]));
     });
+    var item = STATE.navigation.filter(function (n) { return n.id === page; })[0];
+    var grp = item && item.group && item.group !== item.label ? item.group : "";
+    document.getElementById("crumb-group").textContent = grp;
+    document.querySelector(".crumbs .sep").hidden = !grp;
+    document.getElementById("crumb-page").textContent = item ? item.label : (reportById(page) || {}).name || "";
+    if (item) { document.title = item.label + " — Sanatan Drishti"; }
+  }
+
+  function closeDrawer() {
+    var nav = document.getElementById("side-nav");
+    nav.classList.remove("open");
+    document.getElementById("nav-scrim").hidden = true;
+    document.getElementById("nav-toggle").setAttribute("aria-expanded", "false");
+  }
+
+  // ---------------- top bar: search, notifications, language ----------------
+  function setupTopbar() {
+    var input = document.getElementById("top-search-input");
+    var results = document.getElementById("search-results");
+    var form = document.getElementById("top-search");
+    function matches(q) {
+      q = q.trim().toLowerCase();
+      if (!q || !STATE) { return []; }
+      var seen = {}, out = [];
+      STATE.navigation.concat((STATE.reports || []).map(function (r) {
+        return { id: r.id, label: r.name, icon: r.icon, group: "Reports", extra: r.description };
+      })).forEach(function (i) {
+        if (seen[i.id] || i.page === "logout") { return; }
+        if ((i.label + " " + (i.group || "") + " " + (i.extra || "")).toLowerCase().indexOf(q) >= 0) { seen[i.id] = 1; out.push(i); }
+      });
+      return out.slice(0, 8);
+    }
+    function show() {
+      var m = matches(input.value);
+      clear(results);
+      m.forEach(function (i, k) {
+        var li = el("li", { role: "option", id: "sr-" + k }, [el("a", { href: "#" + i.id }, [
+          el("span", { cls: "ico", "aria-hidden": "true", text: i.icon || "•" }), el("span", { text: i.label }),
+          el("small", { text: i.group || "" })])]);
+        results.appendChild(li);
+      });
+      if (input.value.trim() && !m.length) { results.appendChild(el("li", { cls: "none", text: "No section matches." })); }
+      results.hidden = !input.value.trim();
+      input.setAttribute("aria-expanded", String(!results.hidden));
+    }
+    input.addEventListener("input", show);
+    input.addEventListener("focus", show);
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var m = matches(input.value);
+      if (m.length) { location.hash = "#" + m[0].id; input.value = ""; results.hidden = true; input.blur(); }
+    });
+    results.addEventListener("click", function () { input.value = ""; results.hidden = true; });
+    document.addEventListener("click", function (e) { if (!form.contains(e.target)) { results.hidden = true; } });
+    document.getElementById("btn-search").addEventListener("click", function () {
+      form.classList.toggle("open"); if (form.classList.contains("open")) { input.focus(); }
+    });
+
+    var bell = document.getElementById("btn-notes"), pop = document.getElementById("pop-notes");
+    bell.addEventListener("click", function () {
+      var open = pop.hidden;
+      pop.hidden = !open;
+      bell.setAttribute("aria-expanded", String(open));
+      if (open) { renderNotes(); }
+    });
+    document.addEventListener("click", function (e) { if (!bell.parentNode.contains(e.target)) { pop.hidden = true; bell.setAttribute("aria-expanded", "false"); } });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") { pop.hidden = true; results.hidden = true; closeDrawer(); }
+    });
+
+    var lang = document.getElementById("lang-select");
+    lang.value = storeGet("sd-lang") || "en";
+    AST.lang = lang.value;
+    lang.addEventListener("change", function () {
+      storeSet("sd-lang", lang.value);
+      AST.lang = lang.value;
+      var astLang = document.getElementById("ast-lang");
+      if (astLang) { astLang.value = lang.value; }
+    });
+  }
+
+  // Notifications: real account facts from the server's summary (nothing invented).
+  function accountNotes() {
+    var s = (STATE && STATE.summary) || {}, out = [];
+    if (s.verified === false) { out.push(["warn", "Confirm your e-mail address to start generating reports.", "/login#verify"]); }
+    if (s.premium && s.premium_until) {
+      var days = Math.ceil((new Date(s.premium_until) - new Date()) / 864e5);
+      out.push([days <= 5 ? "warn" : "info", "Premium is active until " + new Date(s.premium_until).toLocaleDateString() +
+        (days <= 5 ? " (" + days + " day" + (days === 1 ? "" : "s") + " left)." : "."), "#subscription"]);
+    }
+    if (!s.premium && s.free_reports) {
+      out.push([s.free_reports.remaining ? "info" : "warn", s.free_reports.remaining ? "You have " + s.free_reports.remaining +
+        " free report" + (s.free_reports.remaining === 1 ? "" : "s") + " remaining." : "Your free reports are used. Upgrade to continue.", "#all_reports"]);
+    }
+    if (!s.premium && s.ai_chat) {
+      out.push([s.ai_chat.remaining ? "info" : "warn", s.ai_chat.remaining + " of " + s.ai_chat.limit + " free AI Astrologer answers left.", "#astrologer"]);
+    }
+    return out;
+  }
+  function renderNotes() {
+    var pop = clear(document.getElementById("pop-notes"));
+    var notes = accountNotes();
+    pop.appendChild(el("h3", { text: "Notifications" }));
+    if (!notes.length) { pop.appendChild(el("p", { cls: "muted", text: "Nothing new." })); return; }
+    pop.appendChild(el("ul", null, notes.map(function (n) {
+      return el("li", { cls: "note-" + n[0] }, [el("a", { href: n[2], text: n[1] })]);
+    })));
+  }
+  function refreshChrome() {
+    var notes = accountNotes();
+    document.getElementById("notes-dot").hidden = !notes.some(function (n) { return n[0] === "warn"; });
+    var email = (STATE.user && STATE.user.email) || "";
+    var name = (STATE.user && STATE.user.profile && STATE.user.profile.full_name) || email;
+    document.getElementById("user-initial").textContent = (name || "☺").trim().charAt(0).toUpperCase();
   }
 
   function logout() {
@@ -259,11 +408,10 @@
 
   function route() {
     var page = currentPage();
-    var nav = document.getElementById("side-nav");
-    nav.classList.remove("open");
-    document.getElementById("nav-toggle").setAttribute("aria-expanded", "false");
+    closeDrawer();
     if (!STATE) { return; }
     renderNav();
+    refreshChrome();
     var item = STATE.navigation.filter(function (n) { return n.id === page; })[0];
     if (!item && reportById(page)) { item = { id: page, page: "report", report: page }; }   // reports not in the menu
     item = item || STATE.navigation[0];
@@ -275,6 +423,9 @@
     if (item.page === "my_reports") { return myReports(); }
     if (item.page === "subscription") { return subscriptionPage(); }
     if (item.page === "astrologer") { return astrologerPage(); }
+    if (item.page === "astronomy") { return astronomyPage(); }
+    if (item.page === "timings") { return timingsPage(); }
+    if (item.page === "dev") { return devPage(item); }
     if (item.page === "profile") { return profilePage(); }
     if (item.page === "logout") { return logout(); }
     return dashboard();
@@ -334,7 +485,8 @@
     var freeIds = s.free_report_ids || [];
     view.appendChild(el("div", { cls: "stats" }, [
       el("div", { cls: "stat" }, [el("div", { cls: "label", text: "Free reports" }),
-        el("div", { cls: "value", style: "font-size:1.35rem", text: freeIds.length + " Free Reports Available" }),
+        el("div", { cls: "value", text: s.free_reports.remaining + " of " + s.free_reports.limit + " left" }),
+        el("div", { cls: "muted", text: freeIds.length + " free report types: " + freeIds.map(function (id) { return (reportById(id) || {}).name || id; }).join(", ") }),
         el("div", { cls: "muted", text: (s.free_reports.period === "day" ? "Uses today: " : "Free reports used: ") + s.free_reports.used + "/" + s.free_reports.limit }),
         s.premium ? null : el("div", { cls: "free-left", text: freeLeftLine(s) })]),
       stat("Kundli Usage", s.kundli.used, s.kundli.limit, s.premium ? "Unlimited with Premium" : s.kundli.remaining + " left on your account"),
@@ -746,6 +898,114 @@
     }).catch(function (err) { busy(button, false); target.appendChild(note("bad", err.message)); });
   }
 
+  // ---------------- Astronomy: the live sky from the engine ----------------
+  function astronomyPage() {
+    view.appendChild(el("div", { cls: "page-head" }, [el("p", { cls: "eyebrow", text: "Astronomy" }),
+      el("h1", { text: "Sky and planetary motion" }),
+      el("p", { cls: "muted", text: "Where the nine grahas are right now, calculated by the Sanatan Drishti engine (sidereal, Lahiri ayanamsa): sign, degree, nakshatra, speed and direction." })]));
+    var box = el("div", { cls: "panel" }, [el("div", { cls: "loading" }, [el("span", { cls: "spinner dark" }), "Calculating the sky…"])]);
+    view.appendChild(box);
+    api("GET", "/api/public/sky").then(function (sky) {
+      clear(box);
+      var retro = (sky.retrograde_now || []).length ? sky.retrograde_now.join(", ") : "none";
+      box.appendChild(el("div", { cls: "chips" }, [
+        chip("Computed", new Date(sky.computed_at).toLocaleString()),
+        chip("Lagna at " + ((sky.observer && sky.observer.name) || "Ujjain"), sky.lagna ? sky.lagna.sign + " " + sky.lagna.dms : "–"),
+        chip("Ayanamsa (Lahiri)", sky.ayanamsa ? sky.ayanamsa.dms : "–"),
+        chip("Retrograde now", retro)]));
+      var rows = sky.planets.map(function (p) {
+        var speed = Number(p.daily_motion);
+        return el("tr", null, [el("td", { cls: "graha", text: p.name }), el("td", { text: p.sign }),
+          el("td", { cls: "num", text: p.dms }), el("td", { text: p.nakshatra + " · pada " + p.pada }),
+          el("td", { cls: "num", text: (isFinite(speed) ? speed.toFixed(3) : "–") + "°/day" }),
+          el("td", { text: p.retrograde ? "Retrograde ℞" : "Direct" })]);
+      });
+      box.appendChild(el("div", { cls: "table-wrap" }, [el("table", { cls: "data" }, [
+        el("thead", null, [el("tr", null, ["Graha", "Sign", "Degree", "Nakshatra", "Speed", "Motion"].map(function (h) {
+          return el("th", { scope: "col", text: h }); }))]),
+        el("tbody", null, rows)])]));
+      var pan = sky.panchang || {};
+      box.appendChild(el("p", { cls: "muted", text: "Panchang at this moment: " + [pan.paksha && pan.tithi ? pan.paksha + " " + pan.tithi : null,
+        pan.nakshatra ? "Moon in " + pan.nakshatra : null, pan.yoga ? pan.yoga + " yoga" : null, pan.karana ? pan.karana + " karana" : null]
+        .filter(Boolean).join(" · ") + "." }));
+      box.appendChild(el("p", { cls: "muted small", text: "Method: " + ((sky.method && sky.method.ephemeris) || "astronomical ephemeris") + "; Rahu and Ketu are the mean lunar nodes." }));
+    }).catch(function (err) { clear(box).appendChild(note("bad", err.message)); });
+  }
+
+  function chip(label, value) { return el("span", { cls: "chip" }, [el("small", { text: label }), el("b", { text: value })]); }
+
+  // ---------------- Muhurta and daily timings ----------------
+  function timingsPage() {
+    view.appendChild(el("div", { cls: "page-head" }, [el("p", { cls: "eyebrow", text: "Panchang and Calendar" }),
+      el("h1", { text: "Muhurta and daily timings" }),
+      el("p", { cls: "muted", text: "Sunrise and sunset, Rahu Kaal, Yamaganda, Gulika, Abhijit and Brahma muhurta, Choghadiya and Hora, for the current Vedic day." })]));
+    var where = el("div", { cls: "row-actions" });
+    var useHere = el("button", { cls: "btn btn-ghost btn-sm", type: "button", text: "Use my location" });
+    where.appendChild(useHere);
+    where.appendChild(el("span", { cls: "muted small", id: "timing-where", text: "Showing Ujjain (the classical reference) until you choose your location." }));
+    view.appendChild(where);
+    var box = el("div", { cls: "panel" });
+    view.appendChild(box);
+    function load(lat, lon) {
+      clear(box).appendChild(el("div", { cls: "loading" }, [el("span", { cls: "spinner dark" }), "Calculating timings…"]));
+      var q = lat === undefined ? "" : "?lat=" + lat.toFixed(3) + "&lon=" + lon.toFixed(3);
+      api("GET", "/api/public/panchang" + q).then(function (p) {
+        clear(box);
+        function t(iso) { return String(iso || "").slice(11, 16); }
+        function span(x) { return x ? t(x.start) + "–" + t(x.end) : "–"; }
+        box.appendChild(el("div", { cls: "chips" }, [chip("Vedic day", p.date + " · " + p.vara + " (" + p.vara_lord + ")"),
+          chip("Sunrise", t(p.sunrise)), chip("Sunset", t(p.sunset)), chip("Time zone", p.time_zone)]));
+        var rows = [["Rahu Kaal", span(p.rahu_kaal), "avoid starting new work"], ["Yamaganda", span(p.yamaganda), "avoid"],
+          ["Gulika Kaal", span(p.gulika_kaal), "avoid"], ["Abhijit muhurta", span(p.abhijit_muhurta), (p.abhijit_muhurta && p.abhijit_muhurta.note) || "auspicious"],
+          ["Brahma muhurta", span(p.brahma_muhurta), "before sunrise: study, meditation"]];
+        box.appendChild(el("h3", { text: "Muhurta" }));
+        box.appendChild(el("table", { cls: "data" }, [el("tbody", null, rows.map(function (r) {
+          return el("tr", null, [el("td", { cls: "graha", text: r[0] }), el("td", { cls: "num", text: r[1] }), el("td", { cls: "muted", text: r[2] })]); }))]));
+        if ((p.good_windows || []).length) {
+          box.appendChild(el("p", null, [el("strong", { text: "Good windows today: " }),
+            p.good_windows.map(function (w) { return t(w.start) + "–" + t(w.end) + " (" + w.source + ")"; }).join(", ")]));
+        }
+        var ch = (p.choghadiya && p.choghadiya.day) || [];
+        if (ch.length) {
+          box.appendChild(el("h3", { text: "Day Choghadiya" }));
+          box.appendChild(el("div", { cls: "chips" }, ch.map(function (c) {
+            return el("span", { cls: "chip " + (c.nature === "best" || c.nature === "good" ? "chip-good" : c.nature === "inauspicious" ? "chip-bad" : "") },
+              [el("small", { text: t(c.start) + "–" + t(c.end) }), el("b", { text: c.name })]); })));
+        }
+        if ((p.hora || []).length) {
+          box.appendChild(el("h3", { text: "Hora (planetary hours)" }));
+          box.appendChild(el("div", { cls: "chips" }, p.hora.slice(0, 12).map(function (h) {
+            return el("span", { cls: "chip" }, [el("small", { text: t(h.start) + "–" + t(h.end) }), el("b", { text: h.lord })]); })));
+        }
+      }).catch(function (err) { clear(box).appendChild(note("bad", err.message)); });
+    }
+    useHere.addEventListener("click", function () {
+      if (!navigator.geolocation) { document.getElementById("timing-where").textContent = "Location is not available in this browser."; return; }
+      busy(useHere, true, "Locating…");
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        busy(useHere, false);
+        document.getElementById("timing-where").textContent = "Showing your location (" + pos.coords.latitude.toFixed(2) + ", " + pos.coords.longitude.toFixed(2) + ").";
+        load(pos.coords.latitude, pos.coords.longitude);
+      }, function () {
+        busy(useHere, false);
+        document.getElementById("timing-where").textContent = "Location was not shared, so Ujjain is shown.";
+      }, { timeout: 10000, maximumAge: 600000 });
+    });
+    load();
+  }
+
+  // ---------------- modules in development ----------------
+  function devPage(item) {
+    var info = (STATE.dev_pages || {})[item.id] || { title: item.label, plan: [], now: "" };
+    view.appendChild(el("div", { cls: "page-head" }, [el("p", { cls: "eyebrow", text: item.group || "" }),
+      el("h1", { text: info.title }), el("span", { cls: "status-dev", text: "In development" })]));
+    view.appendChild(el("div", { cls: "panel" }, [
+      el("p", { text: "This module is being built and is not available yet. Nothing on this page is a working tool." }),
+      info.plan.length ? el("h3", { text: "What it will include" }) : null,
+      info.plan.length ? el("ul", null, info.plan.map(function (x) { return el("li", { text: x }); })) : null,
+      info.now ? el("p", { cls: "muted", text: info.now }) : null]));
+  }
+
   // ---------------- AI Astrologer ----------------
   // The conversation lives in this page's memory only (the server stores no message text).
   var AST = { turns: [], kundli: "", lang: "en", allowance: null, sending: false };
@@ -908,6 +1168,13 @@
       log.appendChild(typing);
       scrollDown();
       sendBtn.disabled = true;
+      var slow = setTimeout(function () {
+        if (typing.parentNode) {
+          typing.querySelector(".ast-bubble").appendChild(el("p", { cls: "ast-slow",
+            text: "Reading your chart… the AI service is busy, so this is taking a little longer." }));
+          scrollDown();
+        }
+      }, 9000);
       api("POST", "/api/astrologer/ask", { message: text, history: history, language: AST.lang,
         kundli_ref: AST.kundli || null, idempotency_key: newKey() }).then(function (res) {
         typing.parentNode && typing.parentNode.removeChild(typing);
@@ -917,15 +1184,24 @@
       }).catch(function (err) {
         typing.parentNode && typing.parentNode.removeChild(typing);
         AST.turns.pop();                                   // not answered: not part of the conversation
+        var asked = log.querySelectorAll(".ast-row-user");
+        if (asked.length) { asked[asked.length - 1].classList.add("ast-row-failed"); }
         if (err.reason === "limit_reached") {
           setCredits({ premium: !!(AST.allowance && AST.allowance.premium), used: AST.allowance ? AST.allowance.limit : 10,
             limit: AST.allowance ? AST.allowance.limit : 10, remaining: 0 });
         } else {
-          error.textContent = err.message;
+          clear(error).appendChild(document.createTextNode(err.message + " "));
+          var retry = el("button", { type: "button", cls: "ast-retry", text: "Try again" });
+          retry.addEventListener("click", function () {
+            var failed = log.querySelector(".ast-row-failed");
+            if (failed) { failed.parentNode.removeChild(failed); }
+            input.value = text; send();
+          });
+          error.appendChild(retry);
           error.hidden = false;
-          input.value = text;
         }
       }).then(function () {
+        clearTimeout(slow);
         AST.sending = false;
         sendBtn.disabled = false;
         renderFooter();
@@ -969,15 +1245,51 @@
     api("GET", "/api/payments/history").then(function (h) {
       clear(hist);
       if (!h.payments.length) { hist.appendChild(el("p", { cls: "muted", text: "No payments yet." })); return; }
-      var t = el("table", { cls: "data" }, [el("tr", null, ["Date", "Plan", "Amount", "Status", "Valid until"].map(function (c) { return el("th", { text: c }); }))]);
+      var t = el("table", { cls: "data" }, [el("tr", null, ["Date", "Plan", "Amount", "Status", "Valid until", ""].map(function (c) { return el("th", { text: c }); }))]);
       h.payments.forEach(function (p) {
+        var rc = null;
+        if (p.status === "paid") {
+          rc = el("button", { cls: "btn btn-ghost btn-sm", type: "button", text: "Receipt" });
+          rc.addEventListener("click", function () { showReceipt(p.order_id, rc); });
+        }
         t.appendChild(el("tr", null, [el("td", { text: new Date(p.created_at).toLocaleString() }), el("td", { text: p.plan_id }),
           el("td", { text: "₹" + p.amount_inr }), el("td", null, [el("span", { cls: "status-pill st-" + p.status,
             text: p.status === "created" ? "pending" : p.status })]),
-          el("td", { text: p.ends_at ? new Date(p.ends_at).toLocaleDateString() : "—" })]));
+          el("td", { text: p.ends_at ? new Date(p.ends_at).toLocaleDateString() : "—" }), el("td", null, [rc])]));
       });
       hist.appendChild(el("div", { cls: "table-wrap" }, [t]));
     }).catch(function (err) { clear(hist).appendChild(note("bad", err.message)); });
+  }
+
+  // A printable payment receipt, built from the server's verified record.
+  function showReceipt(orderId, button) {
+    busy(button, true, "Opening…");
+    api("GET", "/api/payments/receipt/" + encodeURIComponent(orderId)).then(function (r) {
+      busy(button, false);
+      clear(view);
+      var d = function (x) { return x ? new Date(x).toLocaleDateString() : "—"; };
+      var printBtn = el("button", { cls: "btn btn-primary", type: "button", text: "Print / Save as PDF" });
+      printBtn.addEventListener("click", function () {
+        var art = document.getElementById("receipt");
+        art.classList.add("print-target"); document.body.classList.add("is-printing");
+        var done = function () { art.classList.remove("print-target"); document.body.classList.remove("is-printing");
+          window.removeEventListener("afterprint", done); };
+        window.addEventListener("afterprint", done);
+        window.print();
+        setTimeout(done, 1500);
+      });
+      view.appendChild(el("article", { cls: "panel receipt", id: "receipt" }, [
+        el("div", { cls: "report-head" }, [el("div", null, [el("h1", { text: r.kind }),
+          el("p", { cls: "muted", text: r.seller + (r.mode === "test" ? " · TEST MODE — no real money moved" : "") })]),
+          el("span", { cls: "status-pill st-paid", text: "Paid" })]),
+        el("table", { cls: "kv" }, [["Receipt number", r.receipt_number], ["Razorpay payment ID", r.payment_id || "—"],
+          ["Paid on", d(r.paid_at)], ["Plan", r.plan_name], ["Period", d(r.starts_at) + " to " + d(r.ends_at)],
+          ["Amount", "₹" + Number(r.amount_inr).toLocaleString("en-IN", { minimumFractionDigits: 2 }) + " " + r.currency],
+          ["Method", r.method || "—"], ["Account", (STATE.user && STATE.user.email) || ""]].map(function (row) {
+          return el("tr", null, [el("th", { text: row[0] }), el("td", { text: String(row[1]) })]); })),
+        el("p", { cls: "muted small", text: "A payment receipt, not a GST tax invoice." }),
+        el("div", { cls: "row-actions no-print" }, [printBtn, el("a", { cls: "btn btn-ghost", href: "#subscription", text: "Back to payments" })])]));
+    }).catch(function (err) { busy(button, false); view.appendChild(note("bad", err.message)); });
   }
 
   // ---------------- profile ----------------
@@ -1041,8 +1353,12 @@
       var nav = document.getElementById("side-nav");
       var open = !nav.classList.contains("open");
       nav.classList.toggle("open", open);
+      document.getElementById("nav-scrim").hidden = !open;
       toggle.setAttribute("aria-expanded", String(open));
+      if (open) { var first = nav.querySelector("a,button"); if (first) { first.focus(); } }
     });
+    document.getElementById("nav-scrim").addEventListener("click", closeDrawer);
+    setupTopbar();
     window.addEventListener("hashchange", route);
     loadState().then(function (s) { if (s) { route(); } }).catch(function (err) {
       clear(view).appendChild(note("bad", err.message || "The dashboard could not load. Please refresh."));
