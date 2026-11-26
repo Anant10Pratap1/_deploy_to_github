@@ -98,6 +98,7 @@ def _foot(base: str) -> str:
   </div>
 </footer>
 <script src="/static/nav.js"></script>
+<script src="/static/whatsapp.js"></script>
 </body>
 </html>
 """
@@ -287,6 +288,7 @@ def _foot_hi(base: str) -> str:
   </div>
 </footer>
 <script src="/static/nav.js"></script>
+<script src="/static/whatsapp.js"></script>
 </body>
 </html>
 """

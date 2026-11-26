@@ -556,13 +556,12 @@ async def enforce_quota(
     if limit and store.usage_this_month(
         principal.id, exclude_chat=chat_free
     ) >= limit:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=(
-                f"You have used all {limit} reports included in the "
-                f"{plan.name} plan this month."
-            ),
-        )
+        if principal.kind == "api_key" and record_limit:
+            detail = (f"This API key has used all {limit} calls allowed this month. "
+                      f"Ask your Sanatan Drishti contact to raise the limit.")
+        else:
+            detail = f"You have used all {limit} reports included in the {plan.name} plan this month."
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=detail)
 
     # A daily ceiling on top of the monthly one, for anonymous visitors
     # only. On a public site every report is billed to whoever runs the

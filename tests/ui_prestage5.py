@@ -138,6 +138,13 @@ def run(page, base, fake, errors):
         ok("the report library is the server's catalogue", page.locator("#report-grid .lp-report").count() == len(_catalog.REPORTS))
         ok("the free allowance shown is the server's", page.inner_text('[data-free="reports"]').strip() == str(_catalog.FREE_REPORT_ALLOWANCE))
         shot("00-landing")
+        page.wait_for_selector("a.sd-wa-float", timeout=10000)
+        wa = page.get_attribute("a.sd-wa-float", "href") or ""
+        ok("WhatsApp: a floating chat button on the landing page, to the configured number",
+           wa.startswith("https://wa.me/917454951900?text=") and "Namaste" in wa.replace("%20", " "), wa[:80])
+        ok("WhatsApp: the button opens in a new tab and has an accessible name",
+           page.get_attribute("a.sd-wa-float", "target") == "_blank"
+           and "WhatsApp" in (page.get_attribute("a.sd-wa-float", "aria-label") or ""))
         page.fill("#k-date", "1990-05-15")
         page.fill("#k-time", "10:00")
         page.fill("#k-place", "Lucknow, India")
@@ -186,6 +193,11 @@ def run(page, base, fake, errors):
         ok("milan: doshas and Mangal dosha are reported", "Nadi" in out and "Mangal dosha" in out)
         shot("00c-milan")
         page.goto(base + "/hi/kundli-milan")
+        page.wait_for_selector("a.sd-wa-float", timeout=10000)
+        from urllib.parse import unquote as _unq
+        ok("WhatsApp: Hindi pages open the chat in Hindi, naming the page",
+           "नमस्ते" in _unq(page.get_attribute("a.sd-wa-float", "href") or "")
+           and "कुंडली मिलान" in _unq(page.get_attribute("a.sd-wa-float", "href") or ""))
         fill_match(page)
         page.click("#m-submit")
         page.wait_for_selector("#milan-out .lp-milan-score", timeout=20000)
@@ -333,6 +345,9 @@ def run(page, base, fake, errors):
         # ---- every sidebar item opens a real page (loop) ----
         page.goto(base + "/app#dashboard")
         page.wait_for_selector("#side-nav a")
+        page.wait_for_selector(".topbar a.sd-wa-top", timeout=10000)
+        ok("WhatsApp: the member app has a top-bar WhatsApp icon and nothing floating over the page",
+           page.locator(".topbar a.sd-wa-top").count() == 1 and page.locator("a.sd-wa-float").count() == 0)
         ids = page.eval_on_selector_all("#side-nav a", "els => els.map(a => a.getAttribute('href').slice(1))")
         dead = []
         for nav_id in ids:

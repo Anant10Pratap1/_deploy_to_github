@@ -9,6 +9,8 @@ Each cycle runs the suites in order and records every result:
   3. astrology reference  tests/test_dasha_reference.py (independent Vimshottari reference)
   4. AI preparation       tests/bench_ai.py (local processing time; the model itself is mocked)
   5. browser end to end   tests/ui_prestage5.py (real server + Chromium, every sidebar item)
+  6. admin end to end     tests/e2e_admin_client.py (admin panel + a client website on another origin,
+                          API keys, agent + service integration, CRM, a restart on an empty disk)
 
 If a cycle has failures, only the failing suites are run again in the next cycle (to tell a flaky
 failure from a real one). Nothing here edits source code: a failure that repeats is reported for a
@@ -96,9 +98,20 @@ def browser_end_to_end():
             "checks": f"{m.group(1)} of {m.group(2)}" if m else "did not finish", "failures": fails[:20], "seconds": sec}
 
 
+def admin_end_to_end():
+    rc, out, sec = run([PY, "tests/e2e_admin_client.py", "--rounds", "2"], 900)
+    if out.strip().startswith("SKIP") or "\nSKIP" in out:
+        reason = [l for l in out.splitlines() if l.startswith("SKIP")][:1]
+        return {"passed": True, "blocked": reason, "checks": "skipped", "seconds": sec}
+    m = re.search(r"(\d+) of (\d+) checks passed", out)
+    fails = re.findall(r"^FAIL (.+)$", out, re.M)
+    return {"passed": rc == 0 and bool(m) and m.group(1) == m.group(2) and not fails,
+            "checks": f"{m.group(1)} of {m.group(2)}" if m else "did not finish", "failures": fails[:20], "seconds": sec}
+
+
 SUITES = [("project_validation", project_validation), ("unit_and_integration", unit_and_integration),
           ("astrology_reference", astrology_reference), ("ai_preparation", ai_preparation),
-          ("browser_end_to_end", browser_end_to_end)]
+          ("browser_end_to_end", browser_end_to_end), ("admin_end_to_end", admin_end_to_end)]
 
 
 def main():
@@ -107,7 +120,7 @@ def main():
     ap.add_argument("--skip-ui", action="store_true")
     args = ap.parse_args()
     cycles = max(1, min(args.cycles, 5))
-    todo = [s for s in SUITES if not (args.skip_ui and s[0] == "browser_end_to_end")]
+    todo = [s for s in SUITES if not (args.skip_ui and s[0] in ("browser_end_to_end", "admin_end_to_end"))]
     history = []
     for cycle in range(1, cycles + 1):
         results = {}

@@ -372,6 +372,10 @@ RPC_FUNCTIONS = frozenset({
     "sd_account_info",
     "sd_admin_orders",
     "sd_admin_overview",
+    # Stage 6: admin settings and integrations (docs/supabase_stage6_settings.sql)
+    "sd_setting_put",
+    "sd_setting_delete",
+    "sd_settings_all",
     # Stage 5 admin (docs/supabase_stage5_admin.sql)
     "sd_admin_users",
     "sd_admin_user_set_status",

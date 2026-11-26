@@ -25,7 +25,9 @@
   .adm-tab[aria-selected="true"] { color:var(--wine); font-weight:600;
                  border-bottom-color:var(--gold); background:var(--wine-mist); }
 
-  .adm-panel   { display:none; }
+  /* app.css gives every <section> marketing-page padding (up to 86px top and bottom);
+     the panels are sections, which left an empty band under the tabs. */
+  .adm-panel   { display:none; padding:0; }
   .adm-panel.on{ display:block; }
 
   .adm-grid    { display:grid; gap:16px;
@@ -576,6 +578,21 @@
         say("key-storage-note", "Permanent storage is not answering: keys cannot be issued or revoked right now.", "bad");
       } else {
         say("key-storage-note", "Business keys are kept in permanent storage (only a hash of each key), so they survive restarts.", "ok");
+      }
+
+      // The panel's own settings: agent instructions, WhatsApp, model providers, services.
+      var settings = health.settings_storage || {};
+      if (storage.configured && settings.status === "missing_schema") {
+        notes.innerHTML +=
+          '<div class="note note-bad" id="settings-storage-note"><strong>Agent instructions, the WhatsApp ' +
+          'number and integrations are only in the local file.</strong> They go back to the defaults ' +
+          'on the next restart. One-time fix: run <code>docs/supabase_stage6_settings.sql</code> in the ' +
+          'Supabase SQL editor; this panel then keeps them permanently.</div>';
+      } else if (storage.configured && settings.status === "unreachable") {
+        notes.innerHTML +=
+          '<div class="note note-bad" id="settings-storage-note"><strong>Settings could not be read from ' +
+          'permanent storage.</strong> ' + esc(settings.detail || "") + ' Saving a setting will answer ' +
+          '"try again" until it is back.</div>';
       }
     }).catch(function (error) {
       say("health-notes", error.message, "bad");
@@ -1206,12 +1223,14 @@
 
       target.innerHTML =
         '<table class="adm-table"><thead><tr><th>Label</th><th>Prefix</th>' +
-        "<th>Limit</th><th>Created</th><th></th></tr></thead><tbody>" +
+        "<th>Limit</th><th>Created</th><th>Last used</th><th></th></tr></thead><tbody>" +
         rows.map(function (k) {
           return "<tr><td>" + esc(k.label) + "</td><td><code>" +
             esc(k.prefix) + "…</code></td><td>" +
             (k.monthly_limit ? esc(k.monthly_limit) : "unlimited") + "</td><td>" +
             esc((k.created_at || "").slice(0, 10)) + "</td><td>" +
+            (k.last_used_at ? esc(String(k.last_used_at).slice(0, 16).replace("T", " ")) + " UTC"
+                            : '<span class="muted">never</span>') + "</td><td>" +
             (k.active
               ? '<button class="btn btn-ghost btn-sm" data-revoke="' + k.id +
                 '" style="color:var(--danger)">Revoke</button>'

@@ -340,6 +340,7 @@ class Failures(Base):
 
     def test_not_configured_raises_and_reports_false(self):
         config.DURABLE_URL, config.DURABLE_KEY = "", None
+        self.fake.requests.clear()          # setUp ran with the store on (it loads admin settings)
         self.assertFalse(durable.configured())
         with self.assertRaises(durable.DurableError):
             durable.select("feedback")
@@ -408,6 +409,7 @@ class WithStore(Base):
     def test_result_has_the_same_shape_as_the_local_one(self):
         remote = self.book()
         config.DURABLE_URL, config.DURABLE_KEY = "", None
+        self.fake.requests.clear()          # setUp ran with the store on (it loads admin settings)
         local = self.book()
         self.assertEqual(set(remote), set(local))
 
@@ -429,6 +431,7 @@ class WithStore(Base):
 
     def test_not_configured_means_exactly_the_old_behaviour(self):
         config.DURABLE_URL, config.DURABLE_KEY = "", None
+        self.fake.requests.clear()          # setUp ran with the store on (it loads admin settings)
         self.book("Local Lena")
         self.assertEqual(self.fake.requests, [])
         self.assertEqual([r["name"] for r in store.list_meeting_bookings()], ["Local Lena"])
@@ -541,6 +544,7 @@ class KeysAndUsage(WithStore):
             with self.assertRaises(store.DurableUnavailable):
                 store.revoke_api_key(1)
         config.DURABLE_URL, config.DURABLE_KEY = "", None
+        self.fake.requests.clear()          # setUp ran with the store on (it loads admin settings)
         self.assertEqual(store.list_api_keys(), [])                  # no silent local copy that would vanish
 
     def test_the_key_list_is_cached_and_cleared_by_changes(self):
@@ -567,6 +571,7 @@ class KeysAndUsage(WithStore):
 
     def test_not_configured_keeps_the_old_local_behaviour(self):
         config.DURABLE_URL, config.DURABLE_KEY = "", None
+        self.fake.requests.clear()          # setUp ran with the store on (it loads admin settings)
         made = store.create_api_key("Local Co")
         self.assertEqual(self.fake.requests, [])
         self.assertEqual(store.lookup_api_key(made["api_key"])["label"], "Local Co")
@@ -642,6 +647,7 @@ class KeysAndUsage(WithStore):
             out = store.summary()
         self.assertIn("not answering", out["business_key_storage"])
         config.DURABLE_URL, config.DURABLE_KEY = "", None
+        self.fake.requests.clear()          # setUp ran with the store on (it loads admin settings)
         self.assertEqual(store.summary()["business_key_storage"], "local file")
 
     def test_month_bounds_handle_december_and_leap_days(self):
@@ -676,6 +682,7 @@ class Keepalive(Base):
 
     def test_does_nothing_when_not_configured(self):
         config.DURABLE_URL, config.DURABLE_KEY = "", None
+        self.fake.requests.clear()          # setUp ran with the store on (it loads admin settings)
         self.assertFalse(durable.keepalive())
 
 

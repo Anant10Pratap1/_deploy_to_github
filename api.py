@@ -597,6 +597,8 @@ def _health_detail() -> dict:
             durable.probe() if config.durable_is_configured()
             else {"configured": False, "reachable": False, "kind": "local file (lost on restart on a free host)"}
         ),
+        # Where the admin panel's own settings and integrations are kept (docs/supabase_stage6_settings.sql).
+        "settings_storage": store.settings_storage(),
         # Pay-first: whether Razorpay is switched on, test or live, never any key.
         "payments": passes.health(),
         # Accounts: whether e-mail sign-in is switched on (no secrets).
@@ -1218,11 +1220,21 @@ def v1_horoscope(
 @app.get("/v1/usage", tags=["business"])
 def v1_usage(principal: deps.Principal = Depends(deps.require_api_key)):
 
+    # The limit the admin set on THIS key (API keys tab / CRM) is the one that is enforced
+    # (deps.enforce_quota), so it is the one to report; the plan's default applies only
+    # when the key has none. Reporting the plan's figure told a client "unlimited" while
+    # their 8th call was being refused.
+    key_limit = 0
+    for row in store.list_api_keys():
+        if row.get("id") == principal.key_id:
+            key_limit = int(row.get("monthly_limit") or 0)
+            break
+
     return {
         "key": principal.label,
         "plan": principal.plan_id,
         "calls_this_month": store.usage_this_month(principal.id),
-        "monthly_limit": principal.plan.reports_per_month or "unlimited",
+        "monthly_limit": key_limit or principal.plan.reports_per_month or "unlimited",
     }
 
 

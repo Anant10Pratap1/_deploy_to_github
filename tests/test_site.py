@@ -313,5 +313,30 @@ class BrowserCode(unittest.TestCase):
                 self.assertEqual(_js("formatDetail", value), want)
 
 
+class WhatsApp(unittest.TestCase):
+    """Click-to-chat on every visitor-facing page (web/whatsapp.js reads the number from /api/site)."""
+
+    def test_every_visitor_page_loads_the_whatsapp_button(self):
+        skip = {"admin", "demo", "about"}           # admin panel; demo has its own button; about is a redirect
+        for name in _served_pages():
+            if name in skip or not (WEB / f"{name}.html").exists():
+                continue
+            self.assertIn('src="/static/whatsapp.js"', (WEB / f"{name}.html").read_text(encoding="utf-8"), name)
+        import rashifal_pages
+        self.assertIn("/static/whatsapp.js", rashifal_pages._foot("https://x.test"))
+
+    def test_number_becomes_a_wa_me_link(self):
+        import integrations
+        self.assertEqual(integrations._digits("+91 7454951900"), "917454951900")
+        self.assertEqual(integrations._digits("7454951900"), "917454951900")   # saved without +91
+        self.assertEqual(integrations._digits("+44 20 7946 0958"), "442079460958")
+
+    def test_script_puts_nothing_personal_in_the_message(self):
+        js = (WEB / "whatsapp.js").read_text(encoding="utf-8")
+        for word in ("email", "date_of_birth", "birth_time", "STATE.user"):
+            self.assertNotIn(word, js.replace("no email", ""))
+        self.assertIn("encodeURIComponent", js)
+
+
 if __name__ == "__main__":
     unittest.main()

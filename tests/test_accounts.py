@@ -55,8 +55,10 @@ PAYMENTS_SQL_FILE = os.path.join(ROOT, "docs", "supabase_stage3_payments.sql")
 SETUP_SQL_FILE = os.path.join(ROOT, "docs", "supabase_setup.sql")
 STAGE4_SQL_FILE = os.path.join(ROOT, "docs", "supabase_stage4_access.sql")
 STAGE5_ADMIN_SQL_FILE = os.path.join(ROOT, "docs", "supabase_stage5_admin.sql")
+STAGE6_SETTINGS_SQL_FILE = os.path.join(ROOT, "docs", "supabase_stage6_settings.sql")
 # The order the README gives for a new Supabase project.
-ALL_SQL_FILES = (SETUP_SQL_FILE, SQL_FILE, USAGE_SQL_FILE, PAYMENTS_SQL_FILE, STAGE4_SQL_FILE, STAGE5_ADMIN_SQL_FILE)
+ALL_SQL_FILES = (SETUP_SQL_FILE, SQL_FILE, USAGE_SQL_FILE, PAYMENTS_SQL_FILE, STAGE4_SQL_FILE, STAGE5_ADMIN_SQL_FILE,
+                 STAGE6_SETTINGS_SQL_FILE)
 
 
 # ======================================================================

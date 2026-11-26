@@ -260,7 +260,8 @@ PROVIDER_TYPES: Dict[str, ProviderType] = {
             ),
             FieldSpec(
                 "auth_prefix", "Auth value prefix", default="Bearer ",
-                help='Prepended to the key. "Bearer " for most APIs.',
+                help='Prepended to the key. "Bearer " for most APIs; clear it when the service '
+                     'expects the bare key in its own header (for example X-API-Key).',
             ),
             FieldSpec(
                 "query_field", "Request field", default="query",
@@ -769,8 +770,10 @@ def set_whatsapp(number: str | None, message: str | None = None) -> None:
 
 
 def _digits(number: str) -> str:
-    """wa.me wants country code + digits only, e.g. 917454951900."""
-    return "".join(ch for ch in number if ch.isdigit())
+    """wa.me wants country code + digits only, e.g. 917454951900. A 10-digit
+    number saved without the country code is an Indian mobile: +91 is added."""
+    digits = "".join(ch for ch in number if ch.isdigit())
+    return "91" + digits if len(digits) == 10 else digits
 
 
 def whatsapp_config() -> Dict[str, str | None]:
@@ -886,7 +889,18 @@ def call_endpoint(resolved: Resolved, query: str) -> str:
 
     if api_key:
         header_name = resolved.get("auth_header", "Authorization") or "Authorization"
-        prefix = resolved.get("auth_prefix", "")
+        # A prefix the admin cleared on purpose stays empty: services that take the raw
+        # token in their own header (X-API-Key: abc123) reject "Bearer abc123". Only a
+        # prefix that was never set falls back to the default "Bearer ".
+        if "auth_prefix" in resolved.values and resolved.values["auth_prefix"] is not None:
+            prefix = str(resolved.values["auth_prefix"])
+        else:
+            prefix = resolved.get("auth_prefix", "")
+        # The panel trims what is typed, so "Bearer " arrives as "Bearer": a prefix that
+        # ends in a letter or digit is a scheme word and needs its space back
+        # ("Bearer abc123", not "Bearerabc123"). "key=" or "Token:" are left as typed.
+        if prefix and prefix[-1].isalnum():
+            prefix += " "
         headers[header_name] = f"{prefix}{api_key}"
 
     try:

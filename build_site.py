@@ -223,6 +223,7 @@ def tail(page: dict) -> str:
     scripts = page.get("scripts", "")
     return f"""<script src="/static/app.js"></script>
 {scripts}
+<script src="/static/whatsapp.js"></script>
 </body>
 </html>
 """

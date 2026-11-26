@@ -17,6 +17,7 @@ here are the seam to swap in Postgres.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import secrets
 import sqlite3
@@ -349,6 +350,10 @@ def init() -> None:
 
     _initialised = True
 
+    # Admin settings and integrations live in permanent storage when it is configured
+    # (docs/supabase_stage6_settings.sql); bring this instance's copy up to date.
+    sync_settings(force=True)
+
 
 # ======================================================================
 # API KEYS
@@ -478,6 +483,9 @@ def _lookup_durable(plaintext: str) -> Optional[Dict[str, Any]]:
         try:
             durable.update_where("api_keys", [("id", "eq", row["id"])], {"last_used_at": stamp})
             row["last_used_at"] = stamp
+            global _keys_cache
+            with _cache_lock:
+                _keys_cache = (0.0, None)          # the admin list shows the new "last used" at once
         except durable.DurableError:
             pass                                   # a missed timestamp must never fail a customer's call
 
@@ -1416,7 +1424,181 @@ def update_meeting_booking_status(booking_id: int, status: str) -> bool:
 # SETTINGS
 # ======================================================================
 
+# Admin settings (the agent's instructions, the WhatsApp number) and integrations (model
+# providers and "your own services", credentials already vault-encrypted) used to exist
+# only in the SQLite file, which a free host empties on every restart and deploy - so they
+# silently went back to the defaults. With permanent storage configured, every change is
+# written there first (sd_app_settings, docs/supabase_stage6_settings.sql) and the local
+# file is a copy, refreshed when the server starts and at most once a minute after that.
+# An integration is kept as one JSON value under "integration:<provider_key>".
+
+INTEGRATION_PREFIX = "integration:"
+SETTINGS_REFRESH_SECONDS = 60.0
+
+_settings_state: Dict[str, Any] = {"status": "not_configured", "problem": "", "pulled_at": 0.0}
+_settings_lock = threading.RLock()        # held by a refresh and by every write, so they never interleave
+
+_INTEGRATION_FIELDS = ("provider_key", "provider_type", "label", "config_json", "secret_enc",
+                       "enabled", "created_at", "updated_at", "last_test_at", "last_test_ok",
+                       "last_test_message")
+
+
+def settings_storage() -> Dict[str, Any]:
+    """For the admin panel: where settings and integrations are kept. Never includes a key."""
+    if not durable.configured():
+        return {"permanent": False, "status": "not_configured",
+                "detail": "local file only (lost on restart on a free host)"}
+    state = dict(_settings_state)
+    return {"permanent": state["status"] == "ok", "status": state["status"],
+            "detail": state.get("problem") or ""}
+
+
+def _settings_problem(error: Exception) -> str:
+    text = str(error)
+    if "HTTP 404" in text:
+        return "missing_schema"
+    return "unreachable"
+
+
+def _local_settings_snapshot() -> Dict[str, str]:
+    """The local settings and integrations in the remote shape {key: value}."""
+    out: Dict[str, str] = {}
+    with _connect() as connection:
+        for row in connection.execute("SELECT key, value FROM settings").fetchall():
+            out[row["key"]] = row["value"]
+        for row in connection.execute("SELECT * FROM integrations").fetchall():
+            item = {f: row[f] for f in _INTEGRATION_FIELDS if f in row.keys()}
+            out[INTEGRATION_PREFIX + item["provider_key"]] = json.dumps(item, sort_keys=True)
+    return out
+
+
+def _mirror_into_local(remote: Dict[str, str]) -> None:
+    """Make the local copy exactly what permanent storage holds."""
+    now = _now()
+    with _connect() as connection:
+        connection.execute("DELETE FROM settings")
+        connection.execute("DELETE FROM integrations")
+        for key, value in remote.items():
+            if key.startswith(INTEGRATION_PREFIX):
+                try:
+                    item = json.loads(value)
+                except ValueError:
+                    logger.error("integration %s in permanent storage is not valid JSON; skipped", key)
+                    continue
+                cols = [f for f in _INTEGRATION_FIELDS if f in item]
+                if "provider_key" not in cols:
+                    continue
+                for required, fallback in (("provider_type", "custom"), ("label", item["provider_key"]),
+                                           ("config_json", "{}"), ("created_at", now), ("updated_at", now)):
+                    if required not in item or item[required] is None:
+                        item[required] = fallback
+                        if required not in cols:
+                            cols.append(required)
+                connection.execute(
+                    f"INSERT INTO integrations ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})",
+                    [item[c] for c in cols],
+                )
+            else:
+                connection.execute("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)",
+                                   (key, value, now))
+
+
+def sync_settings(force: bool = False) -> None:
+    """
+    Refresh the local copy of settings and integrations from permanent storage.
+
+    The first time a deployment connects (remote empty, local file not), the local
+    values are copied up instead, so nothing already configured is lost. Never raises:
+    a failure is logged, shown on the admin panel, and the local copy is used.
+    """
+    if not durable.configured():
+        _settings_state.update(status="not_configured", problem="")
+        return
+    if force:
+        _pull_settings()
+        return
+    # A routine refresh runs in the background, so no visitor's request ever waits on it.
+    if time.monotonic() - _settings_state["pulled_at"] < SETTINGS_REFRESH_SECONDS:
+        return
+    if _settings_state.get("running"):
+        return
+    _settings_state["pulled_at"] = time.monotonic()
+    threading.Thread(target=_pull_settings, name="settings-sync", daemon=True).start()
+
+
+def _pull_settings() -> None:
+    with _settings_lock:
+        _settings_state["pulled_at"] = time.monotonic()
+        _settings_state["running"] = True
+        try:
+            ensure_schema()
+            remote = durable.rpc("sd_settings_all", {}) or {}
+            if not isinstance(remote, dict):
+                raise durable.DurableError("sd_settings_all returned an unexpected shape")
+            if not remote:
+                local = _local_settings_snapshot()
+                for key, value in local.items():          # first connection: keep what exists
+                    durable.rpc("sd_setting_put", {"p_key": key, "p_value": value})
+                remote = local
+            _mirror_into_local({k: str(v) for k, v in remote.items()})
+            _settings_state.update(status="ok", problem="")
+        except durable.DurableError as error:
+            kind = _settings_problem(error)
+            _settings_state.update(status=kind, problem=str(error)[:300])
+            if kind == "missing_schema":
+                logger.error("Admin settings are NOT permanent: run docs/supabase_stage6_settings.sql "
+                             "in Supabase (%s)", error)
+            else:
+                _durable_failed("load admin settings", error)
+        except Exception:                                   # never take the site down
+            logger.exception("could not refresh admin settings from permanent storage")
+        finally:
+            _settings_state["running"] = False
+
+
+def _push_setting(key: str, value: Optional[str], best_effort: bool = False) -> None:
+    """
+    Write one setting (or an integration's JSON) to permanent storage; None deletes it.
+
+    A configured store that does not answer makes the admin's save fail with "try again"
+    (DurableUnavailable -> HTTP 503) rather than pretend: a setting kept only in the local
+    file would quietly revert on the next restart. When the table has not been created
+    yet the save is kept locally and the admin panel says so (status "missing_schema").
+    """
+    if not durable.configured():
+        return
+    try:
+        if value is None:
+            durable.rpc("sd_setting_delete", {"p_key": key})
+        else:
+            durable.rpc("sd_setting_put", {"p_key": key, "p_value": value})
+        if _settings_state["status"] != "ok":
+            _settings_state.update(status="ok", problem="")
+    except durable.DurableError as error:
+        kind = _settings_problem(error)
+        _settings_state.update(status=kind, problem=str(error)[:300])
+        if kind == "missing_schema":
+            logger.error("Admin setting %s saved locally only: run docs/supabase_stage6_settings.sql", key)
+            return
+        _durable_failed(f"save admin setting {key}", error)
+        if not best_effort:
+            raise DurableUnavailable("permanent storage did not answer") from None
+
+
+def _push_integration(provider_key: str, best_effort: bool = False) -> None:
+    with _connect() as connection:
+        row = connection.execute("SELECT * FROM integrations WHERE provider_key = ?",
+                                 (provider_key,)).fetchone()
+    if row is None:
+        _push_setting(INTEGRATION_PREFIX + provider_key, None, best_effort)
+        return
+    item = {f: row[f] for f in _INTEGRATION_FIELDS if f in row.keys()}
+    _push_setting(INTEGRATION_PREFIX + provider_key, json.dumps(item, sort_keys=True), best_effort)
+
+
 def get_setting(key: str, default: str = "") -> str:
+
+    sync_settings()
 
     def read():
         with _connect() as connection:
@@ -1430,6 +1612,12 @@ def get_setting(key: str, default: str = "") -> str:
 
 def set_setting(key: str, value: str) -> None:
     ensure_schema()
+    with _settings_lock:
+        _set_setting_locked(key, value)
+
+
+def _set_setting_locked(key: str, value: str) -> None:
+    _push_setting(key, value)              # permanent storage first: a failure changes nothing
     with _connect() as connection:
         connection.execute(
             """
@@ -1444,6 +1632,8 @@ def set_setting(key: str, value: str) -> None:
 
 
 def all_settings() -> Dict[str, str]:
+
+    sync_settings()
 
     def read():
         with _connect() as connection:
@@ -1465,6 +1655,8 @@ def all_settings() -> Dict[str, str]:
 
 def list_integrations() -> List[Dict[str, Any]]:
 
+    sync_settings()
+
     def read():
         with _connect() as connection:
             rows = connection.execute(
@@ -1476,6 +1668,8 @@ def list_integrations() -> List[Dict[str, Any]]:
 
 
 def get_integration(provider_key: str) -> Optional[Dict[str, Any]]:
+
+    sync_settings()
 
     def read():
         with _connect() as connection:
@@ -1499,8 +1693,17 @@ def save_integration(
     """Create or replace one integration, keeping its created_at."""
 
     ensure_schema()
+    with _settings_lock:
+        _save_integration_locked(provider_key, provider_type, label, config_json, secret_enc, enabled)
 
+
+def _save_integration_locked(provider_key, provider_type, label, config_json, secret_enc, enabled) -> None:
     now = _now()
+
+    with _connect() as connection:
+        before = connection.execute("SELECT * FROM integrations WHERE provider_key = ?",
+                                    (provider_key,)).fetchone()
+        before = dict(before) if before else None
 
     with _connect() as connection:
         connection.execute(
@@ -1524,24 +1727,58 @@ def save_integration(
             ),
         )
 
+    try:
+        _push_integration(provider_key)
+    except DurableUnavailable:
+        _restore_integration(provider_key, before)          # nothing changed, as the 503 says
+        raise
+
+
+def _restore_integration(provider_key: str, before: Optional[Dict[str, Any]]) -> None:
+    with _connect() as connection:
+        connection.execute("DELETE FROM integrations WHERE provider_key = ?", (provider_key,))
+        if before:
+            cols = [c for c in before if c != "id"]
+            connection.execute(
+                f"INSERT INTO integrations ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})",
+                [before[c] for c in cols],
+            )
+
 
 def delete_integration(provider_key: str) -> bool:
-    with _connect() as connection:
-        cursor = connection.execute(
-            "DELETE FROM integrations WHERE provider_key = ?",
-            (provider_key,),
-        )
-        return cursor.rowcount > 0
+    with _settings_lock:
+        _push_setting(INTEGRATION_PREFIX + provider_key, None)   # permanent storage first
+        with _connect() as connection:
+            cursor = connection.execute(
+                "DELETE FROM integrations WHERE provider_key = ?",
+                (provider_key,),
+            )
+            return cursor.rowcount > 0
 
 
 def set_integration_enabled(provider_key: str, enabled: bool) -> bool:
+    with _settings_lock:
+        return _set_enabled_locked(provider_key, enabled)
+
+
+def _set_enabled_locked(provider_key: str, enabled: bool) -> bool:
     with _connect() as connection:
+        before = connection.execute("SELECT * FROM integrations WHERE provider_key = ?",
+                                    (provider_key,)).fetchone()
+        before = dict(before) if before else None
         cursor = connection.execute(
             "UPDATE integrations SET enabled = ?, updated_at = ? "
             "WHERE provider_key = ?",
             (1 if enabled else 0, _now(), provider_key),
         )
-        return cursor.rowcount > 0
+        changed = cursor.rowcount > 0
+    if changed:
+        try:
+            _push_integration(provider_key)
+        except DurableUnavailable:
+            _restore_integration(provider_key, before)
+            raise
+    return changed
 
 
 def record_integration_test(
@@ -1549,7 +1786,7 @@ def record_integration_test(
 ) -> None:
     """Remember the last connectivity test so the panel can show it."""
 
-    with _connect() as connection:
+    with _settings_lock, _connect() as connection:
         connection.execute(
             """
             UPDATE integrations
@@ -1558,6 +1795,7 @@ def record_integration_test(
             """,
             (_now(), 1 if ok else 0, message[:500], provider_key),
         )
+    _push_integration(provider_key, best_effort=True)       # a test result is not worth a 503
 
 
 # ======================================================================

@@ -823,10 +823,16 @@
         }
         if (res.status === "failed") {
           clear(target).appendChild(note("bad", "The payment failed" + (res.reason ? ": " + res.reason : "") + ". Nothing was charged for Premium; you can try again."));
+          var help = payHelp(orderId);
+          if (help) { target.appendChild(help); }
           return;
         }
         if (Date.now() - started < (until || 15 * 60 * 1000)) { setTimeout(tick, 4000); }
-        else { target.appendChild(note("warn", "Still waiting for the payment. If you paid, refresh this page in a minute.")); }
+        else {
+          target.appendChild(note("warn", "Still waiting for the payment. If you paid, refresh this page in a minute."));
+          var help = payHelp(orderId);
+          if (help) { target.appendChild(help); }
+        }
       }).catch(function () { setTimeout(tick, 6000); });
     }
     tick();
@@ -854,6 +860,16 @@
     ]);
   }
 
+  // "Need help?" with a WhatsApp link (web/whatsapp.js), shown after a failed or stuck
+  // payment. The message names the order so support can look it up; nothing personal.
+  function payHelp(orderId) {
+    var wa = window.SDWhatsApp;
+    if (!wa || !wa.link) { return null; }
+    var text = "Namaste Sanatan Drishti, I need help with a payment" + (orderId ? " (order " + orderId + ")" : "") + ".";
+    return el("p", { cls: "sd-wa-help" }, ["Need help with this payment? ",
+      el("a", { href: wa.link(text), target: "_blank", rel: "noopener", text: "Chat with us on WhatsApp" }), "."]);
+  }
+
   function payWithCheckout(plan, target, button) {
     busy(button, true, "Opening the payment window…");
     api("POST", "/api/payments/create-order", { plan_id: plan.id }).then(function (order) {
@@ -877,6 +893,8 @@
           clear(target).appendChild(note("bad", "Payment failed" + (why ? ": " + why : "") +
             ". Premium was not activated and nothing was charged. You can try again."));
           if (STATE.payment_mode === "test") { target.appendChild(testModeHelp()); }
+          var help = payHelp(order.order_id);
+          if (help) { target.appendChild(help); }
         });
         rzp.open();
       });
