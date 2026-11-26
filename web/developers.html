@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Business API — Sanatan Drishti</title>
+<meta name="description" content="Sanatan Drishti Business API: authentication, endpoints, errors, limits and examples.">
+<style>
+body{margin:0;background:#fbf7ef;color:#2a1a14;font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:900px;margin:0 auto;padding:28px 18px 60px}
+h1{font-family:Georgia,serif;color:#4a0f1f;font-size:2rem;margin-top:0} h2{font-family:Georgia,serif;color:#4a0f1f;margin-top:2.2em;border-bottom:1px solid #e8dcc6;padding-bottom:6px}
+h3{color:#4a0f1f} a{color:#7a1d33}
+code{background:#f1e7d6;padding:1px 5px;border-radius:4px;font-size:.88em}
+pre{background:#1f1412;color:#f4e8d2;padding:14px;border-radius:10px;overflow:auto} pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;font-size:.92rem;display:block;overflow-x:auto} th,td{border:1px solid #e8dcc6;padding:7px 9px;text-align:left;vertical-align:top} th{background:#f4ead8}
+.top{background:#4a0f1f;color:#f4e8d2;padding:12px 18px} .top a{color:#e8d5a5;text-decoration:none;font-weight:600}
+</style></head>
+<body><div class="top"><a href="/">&larr; Sanatan Drishti</a> &middot; Business API</div>
+<main>
+<h1>Sanatan Drishti Business API</h1>
+<p>Vedic astrology for your product: birth charts calculated from real ephemeris data (sidereal,
+Lahiri ayanamsa, whole-sign houses) and written readings in English, Hindi and eight other Indian
+languages.</p>
+<ul>
+<li><strong>Base URL:</strong> <code>https://sanatan-drishti.onrender.com</code></li>
+<li><strong>Format:</strong> JSON over HTTPS</li>
+<li><strong>Machine-readable spec:</strong> <code>GET /v1/openapi.json</code> (OpenAPI 3, business endpoints only)</li>
+</ul>
+<h2>How it works</h2>
+<pre><code>Your website  -&gt;  YOUR backend (holds the API key)  -&gt;  Sanatan Drishti API
+                                                       1. checks your API key
+                                                       2. calculates the chart (astronomy engine)
+                                                       3. writes the reading (AI, on our servers)
+                                                       4. returns JSON
+Your website  &lt;-  YOUR backend  &lt;-  JSON report
+</code></pre>
+<p>The planetary positions are astronomical calculations. The written reading is traditional Jyotish
+interpretation produced by an AI model from those calculated values; it is offered for reflection
+and does not predict guaranteed events. Present it to your customers that way.</p>
+<h2>Authentication</h2>
+<p>Every business call carries your API key in a header:</p>
+<pre><code>X-API-Key: sd_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+</code></pre>
+<p><code>Authorization: Bearer sd_live_...</code> is accepted too.</p>
+<ul>
+<li>You receive the key <strong>once</strong>, when it is issued. We store only a hash of it and cannot show it again;
+  if it is lost, ask for a new one (the old one is revoked).</li>
+<li><strong>Keep the key on your server.</strong> Never put it in browser JavaScript, a mobile app or a public
+  repository: anyone who has it can spend your credits. Call the API from your backend and pass the
+  result to your page.</li>
+<li>A revoked or unknown key gets <code>401</code> immediately.</li>
+</ul>
+<h2>Endpoints</h2>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>What it does</th>
+<th>Uses AI</th>
+<th>Credits</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>POST</td>
+<td><code>/v1/astrology/report</code></td>
+<td>Full report for one customer (recommended)</td>
+<td>yes</td>
+<td>1</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/v1/report</code></td>
+<td>Same report, older flat format</td>
+<td>yes</td>
+<td>1</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/v1/chart</code></td>
+<td>Calculated chart only (planets, houses, nakshatras, dasha)</td>
+<td>no</td>
+<td>1</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/v1/kundli</code></td>
+<td>Kundli chart image (SVG)</td>
+<td>no</td>
+<td>1</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/v1/guna-milan</code></td>
+<td>36-point Ashtakoot marriage matching</td>
+<td>no</td>
+<td>1</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/v1/horoscope</code></td>
+<td>Daily / monthly / yearly horoscope from real transits</td>
+<td>yes</td>
+<td>1</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/v1/usage</code></td>
+<td>This key's calls this month and its limit</td>
+<td>no</td>
+<td>0</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/health</code></td>
+<td>Service status (no key needed)</td>
+<td>no</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+<h2>Generate a report</h2>
+<p><code>POST /v1/astrology/report</code></p>
+<pre><code class="language-json">{
+  &quot;customer&quot;: {
+    &quot;name&quot;: &quot;Test Customer&quot;,
+    &quot;date_of_birth&quot;: &quot;1995-05-15&quot;,
+    &quot;time_of_birth&quot;: &quot;10:30&quot;,
+    &quot;place_of_birth&quot;: &quot;Meerut, Uttar Pradesh, India&quot;,
+    &quot;gender&quot;: &quot;male&quot;
+  },
+  &quot;language&quot;: &quot;English&quot;
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Format</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>customer.name</code></td>
+<td>yes</td>
+<td>1-120 characters</td>
+</tr>
+<tr>
+<td><code>customer.date_of_birth</code></td>
+<td>yes</td>
+<td><code>YYYY-MM-DD</code> or <code>DD-MM-YYYY</code></td>
+</tr>
+<tr>
+<td><code>customer.time_of_birth</code></td>
+<td>yes</td>
+<td><code>HH:MM</code> (24-hour) or <code>10:30 AM</code>, local time at the birthplace</td>
+</tr>
+<tr>
+<td><code>customer.place_of_birth</code></td>
+<td>yes</td>
+<td>City, state, country. The time zone (including historical and daylight-saving rules) is worked out from the place.</td>
+</tr>
+<tr>
+<td><code>customer.gender</code></td>
+<td>no</td>
+<td><code>male</code>, <code>female</code>, <code>other</code>, <code>unspecified</code>. Echoed back for your records; a Vedic birth chart does not depend on it.</td>
+</tr>
+<tr>
+<td><code>language</code></td>
+<td>no (English)</td>
+<td><code>English</code>, <code>Hindi</code>, or a code: <code>en hi ta te mr ml kn or bn gu</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Success (200)</strong></p>
+<pre><code class="language-json">{
+  &quot;success&quot;: true,
+  &quot;request_id&quot;: &quot;9f1c2d...&quot;,
+  &quot;data&quot;: {
+    &quot;customer&quot;: {&quot;name&quot;: &quot;Test Customer&quot;, &quot;gender&quot;: &quot;male&quot;},
+    &quot;language&quot;: &quot;en&quot;,
+    &quot;report&quot;: &quot;## 1. Birth Profile\n...&quot;,
+    &quot;sections&quot;: [&quot;...&quot;],
+    &quot;reading_complete&quot;: true,
+    &quot;reading_unavailable&quot;: false,
+    &quot;missing_sections&quot;: [],
+    &quot;model&quot;: &quot;gemini-3.6-flash&quot;,
+    &quot;chart&quot;: {&quot;ascendant&quot;: {}, &quot;planets&quot;: {}, &quot;houses&quot;: {}, &quot;dasha&quot;: {}, &quot;...&quot;: &quot;...&quot;}
+  },
+  &quot;usage&quot;: {&quot;credits_consumed&quot;: 1, &quot;calls_this_month&quot;: 12, &quot;monthly_limit&quot;: 500, &quot;remaining_this_month&quot;: 488},
+  &quot;meta&quot;: {&quot;processing_ms&quot;: 21400, &quot;api_version&quot;: &quot;2026-11-26&quot;}
+}
+</code></pre>
+<p>Billing rules:</p>
+<ul>
+<li>A complete report costs 1 credit.</li>
+<li>The same request repeated within a few minutes is answered from cache and costs 0.</li>
+<li>If the AI could not complete every section, the report is still returned with
+  <code>reading_complete: false</code> and the missing sections named, and it costs 0.</li>
+<li>If the AI is unavailable, you get the full calculated chart with <code>reading_unavailable: true</code>,
+  and it costs 0.</li>
+<li>Failed calls (bad input, errors) are recorded for your support history but never charged.</li>
+</ul>
+<p>A full report takes about 15-60 seconds (the AI writes 14 sections). Set your HTTP timeout to at
+least 120 seconds.</p>
+<h2>Errors</h2>
+<p>Every error from <code>/v1/astrology/report</code> (and every unknown <code>/v1/...</code> path) has the same shape:</p>
+<pre><code class="language-json">{
+  &quot;success&quot;: false,
+  &quot;request_id&quot;: &quot;9f1c2d...&quot;,
+  &quot;error&quot;: {&quot;code&quot;: &quot;invalid_request&quot;, &quot;status&quot;: 422, &quot;message&quot;: &quot;customer.date_of_birth: Field required&quot;,
+            &quot;details&quot;: [{&quot;field&quot;: &quot;customer.date_of_birth&quot;, &quot;message&quot;: &quot;Field required&quot;}]}
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>HTTP</th>
+<th><code>error.code</code></th>
+<th>Meaning</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>401</td>
+<td><code>unauthorized</code></td>
+<td>Missing, unknown or revoked key</td>
+<td>Check the <code>X-API-Key</code> header</td>
+</tr>
+<tr>
+<td>404</td>
+<td><code>not_found</code></td>
+<td>No such endpoint</td>
+<td>Check the path</td>
+</tr>
+<tr>
+<td>422</td>
+<td><code>invalid_request</code></td>
+<td>A field is missing or impossible (a date that does not exist, an unknown place)</td>
+<td>Show <code>error.message</code> to the user</td>
+</tr>
+<tr>
+<td>422</td>
+<td><code>unsupported_language</code></td>
+<td>Language not supported</td>
+<td>Use one listed above</td>
+</tr>
+<tr>
+<td>429</td>
+<td><code>rate_limited</code></td>
+<td>Too many requests this minute</td>
+<td>Wait <code>Retry-After</code> seconds</td>
+</tr>
+<tr>
+<td>429</td>
+<td><code>monthly_limit_reached</code></td>
+<td>The key used its monthly allowance</td>
+<td>Ask us to raise the limit</td>
+</tr>
+<tr>
+<td>503</td>
+<td><code>service_unavailable</code></td>
+<td>Temporary outage (AI provider or database)</td>
+<td>Retry after <code>Retry-After</code>; nothing was charged</td>
+</tr>
+<tr>
+<td>500</td>
+<td><code>server_error</code></td>
+<td>Unexpected error</td>
+<td>Retry once; quote the <code>request_id</code> to support</td>
+</tr>
+</tbody>
+</table>
+<p>The other <code>/v1/*</code> endpoints return the same HTTP statuses with a <code>{"detail": "..."}</code> body.</p>
+<h2>Limits, request IDs and headers</h2>
+<ul>
+<li><strong>Per minute:</strong> 60 requests per key by default (can differ per contract). Every keyed response
+  carries <code>X-RateLimit-Limit</code> and <code>X-RateLimit-Remaining</code>; a <code>429</code> carries <code>Retry-After</code>.</li>
+<li><strong>Per month:</strong> set per key. Check it any time with <code>GET /v1/usage</code>, or read the <code>usage</code> block of
+  each report.</li>
+<li><strong>Request IDs:</strong> every response carries <code>X-Request-ID</code>. Send your own <code>X-Request-ID</code> (8-64 characters:
+  letters, digits, <code>.</code> <code>_</code> <code>-</code>) to link our logs to your order number. Quote it when you contact support.</li>
+</ul>
+<h2>Integration steps</h2>
+<ol>
+<li>Ask Sanatan Drishti for a business key, with your business name and expected monthly volume.</li>
+<li>Store the key as a secret on your server, for example in the <code>SANATAN_DRISHTI_API_KEY</code> environment variable.</li>
+<li>Check the connection: <code>GET /api/health</code> and <code>GET /v1/usage</code> with the key. Both should return 200.</li>
+<li>Collect name, date, time and place of birth (plus optional gender and language) in your own form.</li>
+<li>From your backend, call <code>POST /v1/astrology/report</code> with a timeout of at least 120 seconds.</li>
+<li>If <code>success</code> is <code>true</code>, show <code>data.report</code> (Markdown) and store <code>request_id</code>. If <code>false</code>, show
+   <code>error.message</code> and log <code>request_id</code>.</li>
+<li>Watch <code>usage.remaining_this_month</code>, and handle <code>429</code> by waiting <code>Retry-After</code> seconds.</li>
+</ol>
+<h2>Examples</h2>
+<h3>cURL</h3>
+<pre><code class="language-bash">curl -sS https://sanatan-drishti.onrender.com/v1/astrology/report \
+  -H &quot;X-API-Key: $SANATAN_DRISHTI_API_KEY&quot; \
+  -H &quot;Content-Type: application/json&quot; \
+  --max-time 150 \
+  -d '{&quot;customer&quot;:{&quot;name&quot;:&quot;Test Customer&quot;,&quot;date_of_birth&quot;:&quot;1995-05-15&quot;,&quot;time_of_birth&quot;:&quot;10:30&quot;,
+       &quot;place_of_birth&quot;:&quot;Meerut, Uttar Pradesh, India&quot;,&quot;gender&quot;:&quot;male&quot;},&quot;language&quot;:&quot;Hindi&quot;}'
+</code></pre>
+<h3>Python (server side)</h3>
+<pre><code class="language-python">import os
+import requests
+
+API = &quot;https://sanatan-drishti.onrender.com&quot;
+KEY = os.environ[&quot;SANATAN_DRISHTI_API_KEY&quot;]          # never hard-code it
+
+def astrology_report(name, dob, tob, place, language=&quot;English&quot;, gender=None, order_id=None):
+    reply = requests.post(
+        f&quot;{API}/v1/astrology/report&quot;,
+        headers={&quot;X-API-Key&quot;: KEY, **({&quot;X-Request-ID&quot;: order_id} if order_id else {})},
+        json={&quot;customer&quot;: {&quot;name&quot;: name, &quot;date_of_birth&quot;: dob, &quot;time_of_birth&quot;: tob,
+                           &quot;place_of_birth&quot;: place, &quot;gender&quot;: gender}, &quot;language&quot;: language},
+        timeout=150,
+    )
+    body = reply.json()
+    if not body.get(&quot;success&quot;):
+        raise RuntimeError(f&quot;{body['error']['code']}: {body['error']['message']} &quot;
+                           f&quot;(request {body['request_id']})&quot;)
+    return body[&quot;data&quot;][&quot;report&quot;], body[&quot;usage&quot;]
+</code></pre>
+<h3>Node.js (server side, Node 18+)</h3>
+<pre><code class="language-javascript">const API = &quot;https://sanatan-drishti.onrender.com&quot;;
+
+export async function astrologyReport(customer, language = &quot;English&quot;) {
+  const reply = await fetch(`${API}/v1/astrology/report`, {
+    method: &quot;POST&quot;,
+    headers: { &quot;X-API-Key&quot;: process.env.SANATAN_DRISHTI_API_KEY, &quot;Content-Type&quot;: &quot;application/json&quot; },
+    body: JSON.stringify({ customer, language }),
+    signal: AbortSignal.timeout(150000),
+  });
+  const body = await reply.json();
+  if (!body.success) {
+    const retry = reply.headers.get(&quot;retry-after&quot;);
+    throw new Error(`${body.error.code}: ${body.error.message} (request ${body.request_id}${retry ? `, retry in ${retry}s` : &quot;&quot;})`);
+  }
+  return body; // body.data.report, body.usage
+}
+</code></pre>
+<h2>Demo client</h2>
+<p><code>b2b_demo_portal/</code> is a working example client: a separate website, with its own backend holding
+the key, a customer form, a response viewer and a 12-test dashboard. See its README.</p>
+<h2>Support</h2>
+<p>Quote the <code>request_id</code> of the call. Sanatan Drishti never asks for your API key in email or chat.</p>
+</main></body></html>

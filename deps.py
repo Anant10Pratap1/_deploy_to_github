@@ -124,6 +124,9 @@ async def get_principal(
         # monthly quota is enforced separately (enforce_quota).
         per_minute = record.get("rate_per_minute") or config.API_KEY_RATE_PER_MINUTE
         allowed, retry = _WINDOWS.hit(f"apikey:{record['id']}", int(per_minute), 60.0)
+        # Read by api.py's request-ID middleware: X-RateLimit-Limit / X-RateLimit-Remaining.
+        request.state.sd_rate = (int(per_minute),
+                                 max(0, int(per_minute) - _WINDOWS.count(f"apikey:{record['id']}", 60.0)))
         if not allowed:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,

@@ -219,12 +219,35 @@ async def _security_headers(request: Request, call_next):
     return response
 
 
+_REQUEST_ID = __import__("re").compile(r"^[A-Za-z0-9._-]{8,64}$")
+
+
+@app.middleware("http")
+async def _request_id(request: Request, call_next):
+    """
+    Every response carries X-Request-ID (the caller's own, if it sent a sane one, else a new one),
+    so a business can quote it when something goes wrong and it can be found in the server log.
+    Calls made with a business key also get their per-minute rate-limit headers.
+    """
+    incoming = request.headers.get("x-request-id", "")
+    request.state.request_id = incoming if _REQUEST_ID.match(incoming) else uuid.uuid4().hex
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = request.state.request_id
+    rate = getattr(request.state, "sd_rate", None)
+    if rate:
+        response.headers["X-RateLimit-Limit"] = str(rate[0])
+        response.headers["X-RateLimit-Remaining"] = str(rate[1])
+    return response
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.CORS_ORIGINS,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["*"],
+    # Without this a business's browser code cannot read these headers on a cross-origin answer.
+    expose_headers=["X-Request-ID", "X-RateLimit-Limit", "X-RateLimit-Remaining", "Retry-After"],
 )
 
 
@@ -417,6 +440,22 @@ async def chart_error_handler(request: Request, error: ChartError):
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         content={"detail": str(error)},
     )
+
+
+from starlette.exceptions import HTTPException as _StarletteHTTPException  # noqa: E402
+
+
+@app.exception_handler(_StarletteHTTPException)
+async def http_error_handler(request: Request, error: _StarletteHTTPException):
+    """Unchanged for the website. A business calling an endpoint that does not exist under /v1/
+    gets the business API's JSON envelope (with the request ID) instead of a bare 404."""
+    if error.status_code in (404, 405) and request.url.path.startswith("/v1/"):
+        import b2b_api
+        return b2b_api.error_envelope(
+            request, error.status_code,
+            f"No endpoint {request.method} {request.url.path}. See /developers for the list.")
+    from fastapi.exception_handlers import http_exception_handler
+    return await http_exception_handler(request, error)
 
 
 @app.exception_handler(store.DurableUnavailable)
@@ -956,9 +995,11 @@ def _run_report(
         ) from error
 
     except ValueError as error:
+        # Birth details the engine cannot use (an impossible date, an unknown place) and an
+        # unsupported language both land here; the log used to call all of them "bad language".
         store.record_usage(
             principal.id, endpoint, principal.plan_id, False,
-            principal.key_id, f"bad language: {error}",
+            principal.key_id, f"invalid input: {error}",
         )
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -1249,7 +1290,11 @@ def admin_summary(_: deps.Principal = Depends(deps.require_admin)):
 
 @app.get("/admin/keys", tags=["admin"])
 def admin_list_keys(_: deps.Principal = Depends(deps.require_admin)):
-    return {"keys": store.list_api_keys()}
+    keys = store.list_api_keys()
+    for key in keys:                       # this month: billable (ok) and failed calls per key
+        summary = store.key_month_summary(f"key:{key['id']}")
+        key["calls_this_month"], key["failed_this_month"] = summary["ok"], summary["failed"]
+    return {"keys": keys}
 
 
 @app.post("/admin/keys", tags=["admin"])
@@ -1301,6 +1346,17 @@ app.include_router(crm_routes.router)
 import public_routes  # noqa: E402
 
 app.include_router(public_routes.router)
+
+# Stage 7 (26 Nov 2026): the consistent business endpoint and its public OpenAPI document.
+import b2b_api  # noqa: E402
+
+app.include_router(b2b_api.router)
+
+
+@app.get("/developers", include_in_schema=False)
+def developers_page():
+    """The business API guide (docs/B2B_API.md rendered as a page) - public, no secrets."""
+    return FileResponse(WEB_DIR / "developers.html", media_type="text/html")
 
 
 # ======================================================================

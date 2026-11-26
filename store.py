@@ -698,6 +698,27 @@ def usage_this_month(identity: str, exclude_chat: bool = False) -> int:
     return int(row["n"]) + _durable_usage(identity, month, False if exclude_chat else None)
 
 
+def key_month_summary(identity: str) -> Dict[str, int]:
+    """Successful and failed calls this month for one business key (the admin's API keys tab).
+    Only successful calls count against the key's monthly limit."""
+    month = datetime.now(timezone.utc).strftime("%Y-%m")
+    out = {"ok": 0, "failed": 0}
+    with _connect() as connection:
+        for row in connection.execute(
+                "SELECT ok, COUNT(*) AS n FROM usage WHERE identity = ? AND created_at >= ? "
+                "AND created_at < ? GROUP BY ok", (identity, *_prefix_range(month))).fetchall():
+            out["ok" if row["ok"] else "failed"] += int(row["n"])
+    if durable.configured() and identity.startswith("key:"):
+        start, end = _period_bounds(month)
+        base = [("identity", "eq", identity), ("created_at", "gte", start), ("created_at", "lt", end)]
+        try:
+            out["ok"] += durable.count("usage", base + [("ok", "eq", 1)])
+            out["failed"] += durable.count("usage", base + [("ok", "eq", 0)])
+        except durable.DurableError as error:
+            _durable_failed("count API key usage for the admin panel", error)
+    return out
+
+
 def usage_today(identity: str, exclude_chat: bool = False) -> int:
     """
     Successful calls by this identity since midnight UTC.

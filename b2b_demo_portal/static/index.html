@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>B2B API Demo Portal — Sanatan Drishti</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="/static/portal.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-in">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">SD</span>
+      <div>
+        <div class="title">SANATAN DRISHTI — B2B API DEMO PORTAL</div>
+        <div class="sub">A separate client application showing how a business integrates the Sanatan Drishti API</div>
+      </div>
+    </div>
+    <span class="badge" id="conn-badge">Not connected</span>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="flow" aria-label="How a request travels">
+    <span>Customer's browser</span><b>→</b><span>This portal's backend<em>holds the API token</em></span><b>→</b>
+    <span>Sanatan Drishti API<em>authenticates the token</em></span><b>→</b><span>Astrology engine</span><b>→</b>
+    <span>AI (Gemini, on Sanatan Drishti's server)</span><b>→</b><span>JSON report back here</span>
+  </div>
+
+  <section class="card" id="access-card" hidden>
+    <h2>Portal access</h2>
+    <p class="muted">This demo portal is protected so strangers cannot spend the business's API credits.</p>
+    <form id="access-form" class="row">
+      <label>Access code <input id="access-code" type="password" autocomplete="off" required></label>
+      <button class="btn" type="submit">Unlock</button>
+    </form>
+  </section>
+
+  <div class="grid">
+    <!-- A. API configuration -->
+    <section class="card" id="config-card">
+      <h2><span class="step">A</span> API configuration</h2>
+      <form id="config-form">
+        <label>API Base URL
+          <input id="base-url" type="url" placeholder="https://sanatan-drishti.onrender.com" required>
+        </label>
+        <label>Business API Token
+          <input id="api-token" type="password" autocomplete="off" placeholder="sd_live_…  (leave blank to keep the stored one)">
+        </label>
+        <p class="hint">The token is sent once to this portal's backend and kept there. It is never returned to
+          the browser and never appears in page JavaScript.</p>
+        <div class="row">
+          <button class="btn" type="submit">Save configuration</button>
+          <button class="btn ghost" type="button" id="test-conn">Test API connection</button>
+        </div>
+      </form>
+      <dl class="kv" id="conn-kv">
+        <dt>Token</dt><dd id="kv-token">—</dd>
+        <dt>Connection status</dt><dd id="kv-conn">—</dd>
+        <dt>Authentication status</dt><dd id="kv-auth">—</dd>
+        <dt>HTTP status code</dt><dd id="kv-status">—</dd>
+        <dt>Response time</dt><dd id="kv-time">—</dd>
+        <dt>Last API response</dt><dd id="kv-last" class="mono small">—</dd>
+      </dl>
+    </section>
+
+    <!-- B. Customer form + C. Generate -->
+    <section class="card" id="customer-card">
+      <h2><span class="step">B</span> Customer birth details</h2>
+      <form id="customer-form" novalidate>
+        <label>Customer name <input id="c-name" required maxlength="120" value="Test Customer"></label>
+        <div class="two">
+          <label>Date of birth <input id="c-dob" type="date" required value="1995-05-15"></label>
+          <label>Time of birth <input id="c-tob" type="time" required value="10:30"></label>
+        </div>
+        <label>Place of birth <input id="c-pob" required maxlength="200" value="Meerut, Uttar Pradesh, India"></label>
+        <div class="two">
+          <label>Gender
+            <select id="c-gender"><option value="male">Male</option><option value="female">Female</option>
+              <option value="other">Other</option><option value="">Prefer not to say</option></select>
+          </label>
+          <label>Preferred language
+            <select id="c-lang"><option>English</option><option>Hindi</option></select>
+          </label>
+        </div>
+        <p class="error" id="form-error" role="alert" hidden></p>
+        <button class="btn big" type="submit" id="gen-btn"><span class="step light">C</span> GENERATE ASTROLOGY REPORT</button>
+      </form>
+    </section>
+  </div>
+
+  <!-- D. Response viewer -->
+  <section class="card" id="response-card">
+    <h2><span class="step">D</span> API response viewer</h2>
+    <div class="stats">
+      <div><span>Status</span><b id="r-status">—</b></div>
+      <div><span>HTTP code</span><b id="r-code">—</b></div>
+      <div><span>Request duration</span><b id="r-time">—</b></div>
+      <div><span>Request ID</span><b id="r-id" class="mono small">—</b></div>
+      <div><span>Credits used</span><b id="r-credits">—</b></div>
+    </div>
+    <p class="error" id="r-error" role="alert" hidden></p>
+    <div class="tabs" role="tablist">
+      <button class="tab on" data-view="report" role="tab">Generated report</button>
+      <button class="tab" data-view="formatted" role="tab">Formatted JSON</button>
+      <button class="tab" data-view="raw" role="tab">Raw JSON</button>
+    </div>
+    <div class="view on" id="view-report"><p class="muted">Generate a report to see it here.</p></div>
+    <pre class="view mono" id="view-formatted"></pre>
+    <pre class="view mono" id="view-raw"></pre>
+  </section>
+
+  <!-- E. Testing dashboard -->
+  <section class="card" id="tests-card">
+    <div class="row between">
+      <h2><span class="step">E</span> API testing dashboard</h2>
+      <div class="row">
+        <span class="summary" id="t-summary"></span>
+        <button class="btn" id="run-all" type="button">Run all 12 tests</button>
+      </div>
+    </div>
+    <p class="muted small">Every verdict comes from a real call to the configured API. Tests 5, 10 and 11
+      use the customer above and consume API credits (10 and 11 call the AI).</p>
+    <table class="tests">
+      <thead><tr><th>#</th><th>Test</th><th>Expected</th><th>HTTP</th><th>Time</th><th>Result</th><th></th></tr></thead>
+      <tbody id="t-body"></tbody>
+    </table>
+  </section>
+</main>
+<footer class="wrap foot">Demo client application · not part of the Sanatan Drishti website ·
+  API guide: <a id="dev-link" href="#" target="_blank" rel="noopener">/developers</a></footer>
+<script src="/static/portal.js"></script>
+</body>
+</html>
