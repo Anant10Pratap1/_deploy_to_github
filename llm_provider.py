@@ -535,6 +535,7 @@ def invoke_active(
     attempt_timeout: float | None = None,
     thinking_level: str | None = None,
     temperature: float | None = None,
+    prefer: Sequence[str] | None = None,
 ) -> tuple[Any, str]:
     """
     Send `messages` to whichever provider is active, walking that
@@ -570,6 +571,10 @@ def invoke_active(
     Google rejects a request whose deadline is under 10 s (HTTP 400), so a call
     with 5 s left could only fail (seen in the Stage 2 live test).
 
+    `prefer` moves these models (only ones already in the provider's chain) to the
+    front, in that order; the rest keep their order as fallbacks. The AI Astrologer's
+    quick answers use it to start with the fastest model (see config.AI_QUICK_MODELS).
+
     Returns (response, model_name). Raises ModelMisconfigured, ModelUnavailable
     or InvalidModelOutput.
     """
@@ -592,6 +597,9 @@ def invoke_active(
         return budget - (_clock() - started)
 
     chain = active_chain(chosen)
+    if prefer:
+        front = [n for n in prefer if n in chain]
+        chain = front + [n for n in chain if n not in front]
     problems: List[str] = []
     dead: set = set()
     best = None            # (rank, response, model, check)

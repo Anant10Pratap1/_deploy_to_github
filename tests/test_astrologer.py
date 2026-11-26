@@ -199,6 +199,56 @@ class Provider(unittest.TestCase):
             integrations.active_llm, P.build_chat_model = saved
         self.assertEqual(calls, [{"temperature": 0.25}])
 
+    def test_prefer_puts_the_fast_model_first_and_keeps_the_rest_as_fallbacks(self):
+        import integrations
+        import llm_provider as P
+        tried = []
+
+        class Model:
+            def __init__(self, name):
+                self.name = name
+
+            def invoke(self, messages):
+                if self.name == "lite":
+                    raise RuntimeError("504 DEADLINE_EXCEEDED")
+                return type("R", (), {"content": "ok"})()
+
+        def build(chosen, model_name=None, **kw):
+            tried.append(model_name)
+            return Model(model_name)
+
+        chain = {"model": "flash", "fallback_models": "flash-old,lite"}
+        resolved = type("Res", (), {"type": "google_gemini", "label": "Gemini",
+                                     "get": lambda self, k, d=None: chain.get(k, d)})()
+        saved = (integrations.active_llm, P.build_chat_model)
+        integrations.active_llm, P.build_chat_model = (lambda: resolved), build
+        try:
+            _, used = P.invoke_active(["hi"], prefer=["lite", "not-in-chain"])
+        finally:
+            integrations.active_llm, P.build_chat_model = saved
+        self.assertEqual(tried, ["lite", "flash"])            # lite first; on failure, the usual order
+        self.assertEqual(used, "flash")
+
+    def test_quick_answers_prefer_the_configured_fast_models(self):
+        import astrologer
+        import llm_provider
+        seen = {}
+
+        def fake(messages, **kw):
+            seen.update(kw)
+            return type("R", (), {"content": "ok", "usage_metadata": {}})(), "m"
+
+        saved = llm_provider.invoke_active
+        llm_provider.invoke_active = fake
+        try:
+            astrologer._agent_answer("When will my career improve?", [], "en", None, "quick")
+            import config
+            self.assertEqual(seen["prefer"], config.AI_QUICK_MODELS)
+            astrologer._agent_answer("When will my career improve?", [], "en", None, "detailed")
+            self.assertIsNone(seen["prefer"])
+        finally:
+            llm_provider.invoke_active = saved
+
 
 class Modes(unittest.TestCase):
     @classmethod

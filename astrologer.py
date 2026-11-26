@@ -326,7 +326,8 @@ def _agent_answer(message: str, history: List[Dict[str, str]], language: str,
     response, model_name = llm_provider.invoke_active(
         messages, max_output_tokens=cfg["tokens"], deadline_seconds=ANSWER_DEADLINE_SECONDS,
         attempt_timeout=ANSWER_ATTEMPT_SECONDS, thinking_level=ANSWER_THINKING or None,
-        temperature=config.AI_TEMPERATURE)
+        temperature=config.AI_TEMPERATURE,
+        prefer=config.AI_QUICK_MODELS if mode == "quick" else None)
     t2 = time.perf_counter()
     text = _as_text(response.content)
 

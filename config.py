@@ -169,6 +169,12 @@ AI_QUICK_TOKENS = _env_number("SD_AI_QUICK_TOKENS", 700, int, 200, 8192)
 AI_DETAILED_TOKENS = _env_number("SD_AI_DETAILED_TOKENS", 1600, int, 300, 8192)
 AI_ATTEMPT_SECONDS = _env_number("SD_AI_ATTEMPT_SECONDS", 16.0, float, 10.0, 60.0)
 AI_DEADLINE_SECONDS = _env_number("SD_AI_DEADLINE_SECONDS", 45.0, float, 15.0, 120.0)
+# SD_AI_QUICK_MODELS: models tried FIRST for a quick AI Astrologer answer (comma separated; only
+# names already in the active provider's chain count; the rest stay as fallbacks). Measured on the
+# live site 26 Nov 2026: gemini-3.6-flash and gemini-3.5-flash both hit Google's 504 deadline
+# (~15 s each) while gemini-3.5-flash-lite answered in 3 s - 35 s in all for one quick answer.
+AI_QUICK_MODELS = [m.strip() for m in (os.getenv("SD_AI_QUICK_MODELS") or
+                                        "gemini-3.5-flash-lite").split(",") if m.strip()]
 AI_THINKING_LEVEL = (os.getenv("SD_AI_THINKING_LEVEL") or "low").strip().lower()
 if AI_THINKING_LEVEL not in ("", "minimal", "low", "medium", "high"):
     AI_THINKING_LEVEL = "low"
